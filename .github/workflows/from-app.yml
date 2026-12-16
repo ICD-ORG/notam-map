@@ -1,0 +1,39 @@
+name: עדכון נוטמים מאפליקציית הצוות
+
+# (16.12.2026) אפליקציית הצוות שומרת notam-raw.json (עובד פתח את דף הנוטמים של רש"ת ולחץ "שלח לאפליקציה").
+# כאן הוא מעובד בדיוק כמו משיכה מהאתר: תרגום, קטגוריות, "חדש"/"ירד" -> notam-data.json + notam-all.json.
+on:
+  push:
+    paths: ['notam-raw.json']
+  workflow_dispatch: {}
+
+permissions:
+  contents: write
+
+concurrency:
+  group: notam-from-app
+  cancel-in-progress: false
+
+jobs:
+  from-app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: עיבוד הנוטמים מהאפליקציה
+        run: python updater.py --from-raw
+      - name: שמירה
+        run: |
+          git config user.name "notam-bot"
+          git config user.email "bot@users.noreply.github.com"
+          git add notam-data.json notam-all.json
+          if git diff --cached --quiet; then echo "אין שינויים"; exit 0; fi
+          git commit -m "עדכון נוטמים מהאפליקציה $(date -u +'%d/%m/%Y %H:%M UTC')"
+          for i in 1 2 3 4; do
+            git pull --rebase -X theirs origin "${GITHUB_REF_NAME}" && git push && exit 0
+            sleep $((i * 5))
+          done
+          exit 1

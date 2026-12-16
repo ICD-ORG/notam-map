@@ -7,7 +7,7 @@ updater.py — תוכנית ב': מחולל notam-data.json מאתר רש"ת
 פלט:  notam-data.json (להעלאה לאתר לצד notam-map.html)
 תזמון אוטומטי: Windows Task Scheduler / cron, פעם ביום.
 """
-import re, json, time, urllib.request, urllib.parse, datetime, html as H
+import re, json, sys, time, urllib.request, urllib.parse, datetime, html as H
 
 LIST_URL = 'https://brin.iaa.gov.il/aeroinfo/AeroInfo.aspx?msgType=Notam'
 HDRS = {'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', 'Referer': LIST_URL}
@@ -151,7 +151,27 @@ def load_previous(path='notam-data.json'):
     except Exception:
         return None
 
+def from_raw(path='notam-raw.json'):
+    """(16.12.2026) מקור חלופי: notam-raw.json שנשלח מאפליקציית הצוות (עובד פתח את דף הנוטמים של רש"ת ולחץ "שלח לאפליקציה").
+    מחזיר את אותם מבנים שהמשיכה מהאתר מחזירה; fetch_detail מוחלף בקריאה מהקובץ."""
+    with open(path, encoding='utf-8') as f:
+        d = json.load(f)
+    raw = {it['id']: it['raw'] for it in d.get('items', []) if it.get('id') and it.get('raw')}
+    if len(raw) < 5:
+        raise SystemExit('שגיאה: notam-raw.json ריק או חלקי')
+    globals()['fetch_detail'] = lambda fields0, num: raw.get(num)
+    locs = {it['id']: it.get('loc', '') for it in d.get('items', []) if it.get('id')}
+    return {k: k for k in raw}, dict(raw), locs, {}
+
 def main():
+    if '--from-raw' in sys.argv:
+        print('קורא נוטמים מ-notam-raw.json (נשלח מאפליקציית הצוות)...')
+        num_map, previews, locs, fields0 = from_raw()
+    else:
+        num_map, previews, locs, fields0 = from_site()
+    _process(num_map, previews, locs, fields0)
+
+def from_site():
     print('מושך רשימת נוטמים...')
     page = http_get(LIST_URL)
     if 'NotamID' not in page:
@@ -173,11 +193,12 @@ def main():
         elif typ == 'MsgText' and cur and val and val != '&nbsp;':
             previews[cur] += ' ' + val
         i += 1
+    return num_map, previews, locs, collect_fields(page)
 
+def _process(num_map, previews, locs, fields0):
     uas = [k for k, v in previews.items() if re.search(r'\bUAS\b|\bUAV\b', v)]
     print(f'סה"כ {len(previews)} נוטמים, מהם {len(uas)} כטב"מ. מושך פרטים מלאים...')
 
-    fields0 = collect_fields(page)
     notams = []
     for k, nid in enumerate(uas, 1):
         num = num_map.get(nid)
