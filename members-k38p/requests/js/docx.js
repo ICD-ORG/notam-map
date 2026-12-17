@@ -283,6 +283,38 @@
     return pack(body, [], m);
   }
 
+  /* ---------- נוהל סיכונים לפי SORA 2.5 (Word נפרד) ---------- */
+  // d = ReqSora.docModel(...): {title, subtitle, blocks:[{t:"h",text} | {t:"p",text,size,bold,color} | {t:"list",items} | {t:"kv",rows:[[תווית,ערך]]} | {t:"table",head,rows,w}]}. טקסט רגיל בלבד (esc ב-runsOf); בלי תמונות
+  // כל מחרוזת שנכנסת למסמך (שמות כלי טיס, שם אתר, מטרה… — קלט משתמש) נשטפת: ללא תווי שליטה (כולל U+000B), ללא תווי כיווניות מפורשים (LRE/RLE/PDF/LRO/RLO ו-LRI/RLI/FSI/PDI — שמבלבלים את סדר הקריאה), ומקוצרת — הגבלה על עבודת הפיענוח
+  const SORA_MAX = 3000;
+  const sClean = v => String(v == null ? "" : v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069]/g, "").slice(0, SORA_MAX);
+  function soraBody(d) {
+    const out = [], W = CONTENT_W, scale = ws => { const t = ws.reduce((a, c) => a + c, 0); const r = ws.map(x => Math.floor(x * W / t)); r[r.length - 1] += W - r.reduce((a, c) => a + c, 0); return r; };
+    const lines = (v, o) => sClean(v).split("\n").map(t => Object.assign({ t }, o || {}));
+    out.push(textParaS(sClean(d.title), { bold: true, size: 32, after: 40 }));
+    if (d.subtitle) out.push(textParaS(sClean(d.subtitle), { size: 22, color: "444444", after: 100 }));
+    (d.blocks || []).forEach(b => {
+      if (b.t === "h") out.push(headingS(sClean(b.text)));
+      else if (b.t === "p") out.push(textParaS(sClean(b.text), { size: b.size || 20, bold: !!b.bold, color: b.color, after: 80 }));
+      else if (b.t === "list") (b.items || []).forEach(x => out.push(textParaS("• " + sClean(x), { size: 20, after: 40 })));
+      else if (b.t === "kv") {
+        const cw = scale([3000, 6300]);
+        out.push(tableXml(cw, (b.rows || []).map(r => ({ cells: [cell(cellLines(lines(r[0], { b: true }), 19), cw[0], { valign: "top", fill: "F2F2F2" }), cell(cellLines(lines(r[1]), 19), cw[1], { valign: "top" })] })), { strict: true }));
+        out.push(textParaS("", { size: 8, after: 40 }));
+      } else if (b.t === "table") {
+        const cw = scale(b.w && b.w.length === b.head.length ? b.w : b.head.map(() => 1));
+        out.push(tableXml(cw, [hdrRow(b.head.map(sClean), cw)].concat((b.rows || []).map(r => ({ cells: r.map((v, i) => cell(cellLines(lines(v), 18), cw[i], { valign: "top" })) }))), { strict: true }));
+        out.push(textParaS("", { size: 8, after: 40 }));
+      }
+    });
+    return out;
+  }
+  async function buildSora(d, m) {
+    if (!d || !Array.isArray(d.blocks)) throw new Error("buildSora: חסר מודל מסמך");
+    m = m || {};
+    return pack(soraBody(d), [], { docTitle: sClean(d.title), creator: sClean(m.creator) });
+  }
+
   // אורז גוף מסמך (מערך XML של פסקאות/טבלאות) + תמונות לקובץ docx
   async function pack(body, imgs, m) {
     m = m || {};
@@ -302,5 +334,5 @@
     return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   }
 
-  return { build, buildRecheck, pack, runsOf, htmlRuns, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
+  return { build, buildRecheck, buildSora, pack, runsOf, htmlRuns, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
 });

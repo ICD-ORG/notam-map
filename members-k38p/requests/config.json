@@ -94,8 +94,35 @@
  "features": {
   "myreq": true,
   "parties": true,
-  "recheck": true
+  "recheck": true,
+  "sora": true
  },
  "sync_retry_ms": 30000,
- "sync_interval_ms": 900000
+ "sync_interval_ms": 900000,
+ "sora": {
+  "aircraft": {
+   "DJI Matrice 350 RTK": {
+    "dim": 1.43,
+    "speed": 23,
+    "mtom": 9.2
+   },
+   "DJI Mavic 4 Pro": {
+    "dim": 0.46,
+    "speed": 25,
+    "mtom": 1.06
+   },
+   "DJI Agras T100": {
+    "dim": 3.1,
+    "speed": 13.8,
+    "mtom": 149.9
+   }
+  },
+  "defaults": {
+   "gpsM": 3,
+   "reactionS": 4,
+   "windMs": 8,
+   "termination": "ballistic"
+  },
+  "aircraft_verify": "ערכי ברירת המחדל של כלי הטיס (מימד אופייני כולל להבים, מהירות מרבית, מסת המראה) הוזנו להערכה ראשונית — יש לאמת אותם מול נתוני היצרן ולתקן במידת הצורך."
+ }
 }

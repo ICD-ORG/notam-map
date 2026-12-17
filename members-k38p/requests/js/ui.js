@@ -517,7 +517,7 @@
   // (ניווט היסטוריה, שחזור לשונית) מנוקה — שלא ייכנס לבקשה של המטיס שנכנס עכשיו (שכבת הגנה נוספת על autocomplete="off" ב-index.html). כניסה חוזרת של אותו משתמש באותו דף (למשל בלי התנתקות) לא מגיעה לכאן
   function enterUser(u) {
     S.uk = C.userHash(u);
-    partiesReset();   // ״דיווח לגורמים נוספים״: לא נשאר מצב ממשתמש קודם
+    partiesReset(); soraReset();   // ״דיווח לגורמים נוספים״ ו״נוהל סיכונים״: לא נשאר מצב ממשתמש קודם
     resetFormFields();
     resetRoute();   // נתיב: מצב ברירת המחדל (נקודה ורדיוס) וללא נקודות — לא נשאר נתיב ממשתמש קודם
     adoptLegacyStorage();
@@ -546,6 +546,7 @@
       ["osm_near", "osm_far", "osm_ext", "map"].forEach(k => { S.statuses[k] = { ok: false, msg: "לא הושלם" }; });   // סטטוסי ההרצה האחרונה
       step(clearOutcome);   // מקדם את S.rev: שמירה או שליחה של הקודם שעדיין באוויר נעצרת בבדיקת הגרסה
       step(partiesReset);   // ״דיווח לגורמים נוספים״: הרשימה והסימונים נמחקים מהזיכרון ומהדף (האחסון בדפדפן נשאר שמור לכניסה הבאה של המשתמש)
+      step(soraReset);   // נוהל סיכונים: הכרטיס והבחירות נמחקים (בזיכרון בלבד)
       step(() => window.ReqAuth.closeModal());
       step(clearPersonFields);
       step(resetFormFields);
@@ -1097,7 +1098,7 @@
     $("resultsSec").style.display = "block";
     syncPending();
     const g = C.gate(S.statuses);
-    S.ready = g.ready && !S.stale && !S.pending;     // pending = הדמיות המפה נבנות מחדש אחרי עריכה — עד שהסתיימו אסור לשמור או לשלוח (התמונות עדיין של הגרסה הקודמת)
+    S.ready = g.ready && !S.stale && !S.pending; soraRefresh();     // pending = הדמיות המפה נבנות מחדש אחרי עריכה — עד שהסתיימו אסור לשמור או לשלוח (התמונות עדיין של הגרסה הקודמת)
     // באנר ״מעדכן את ההדמיות״ רק כשההמתנה היא להדמיות (שם האתר שונה או בנייה רצה); עריכה רכה אחרת שממתינה לרינדור נועלת את הלחצנים בלבד, והבאנר נשאר כפי שהיה
     // הודעת השער ליד כפתורי ההפקה (#declGate, סעיף 5) כל עוד ההצהרה לא אושרה; נגזרת מסטטוס "review" (נכשל סגור: בלי סטטוס — מוצגת). textContent רק כשהשתנה, כדי שקורא מסך לא יקריא שוב בכל רינדור
     { const dg = $("declGate"), rv = S.statuses.review, t = rv && rv.ok ? "" : O.DECLARATION.gate; if (dg && dg.textContent !== t) dg.textContent = t; }
@@ -1359,8 +1360,21 @@
   const mailOpts = () => { try { const U = PUI(); return (U && S.res && U.mailOpts(S.res)) || undefined; } catch (e) { return undefined; } };
   const partiesRecord = () => { try { const U = PUI(); return (U && S.res && U.record(S.res)) || null; } catch (e) { return null; } };
   const partiesReset = () => { try { const U = PUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
+  /* ---------- נוהל סיכונים לפי SORA 2.5 (features.sora; הלוגיקה והכרטיס ב-js/sora.js, js/soraui.js) ---------- */
+  // הוספה בלבד: דגל כבוי / מודול לא נטען ← אין כרטיס ואין קובץ. הקובץ נפרד מהבקשה: לא נכנס ל-requestFiles (דרייב ומייל נוטאם) — הורדה ידנית, או ב-ZIP האישי כשסומן. כשל בתוספת נבלע ולעולם לא עוצר הרצה, שמירה או שליחה
+  const SUI = () => window.ReqSoraUI || null;
+  const soraUpdate = () => { try { const U = SUI(); if (U && S.res) U.update(S.res); } catch (e) { /* תוספת */ } };
+  const soraRefresh = () => { try { const U = SUI(); if (U && U.refresh) U.refresh(); } catch (e) { /* תוספת */ } };
+  const soraReset = () => { try { const U = SUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
+  const soraZipFile = async () => { try { const U = SUI(); return (U && S.res && (await U.zipFile())) || null; } catch (e) { return null; } };
+  function soraInfo() {
+    const inp = S.res.inp, a = C.parseDate(inp.dateFrom), b = C.parseDate(inp.dateTo), win = S.res.sun && S.res.sun.length ? S.res.sun[0].start + "–" + S.res.sun[0].end : inp.timeFrom + "–" + inp.timeTo;
+    const when = C.ddmmyyyy(a) + (inp.dateTo !== inp.dateFrom ? " עד " + C.ddmmyyyy(b) : "") + " · " + win + " (שעון מקומי)";
+    return { site: inp.siteName || "", when, purpose: inp.purpose || "", org: inp.requesterOrg || "", requester: [inp.requesterName, inp.requesterOrg, inp.requesterPhone].filter(x => x && String(x).trim()).join(" · "),
+      contacts: (inp.contacts || []).filter(c => c && (c.name || c.phone)).map(c => [c.name, c.phone].filter(Boolean).join(" ")).join("; ") };
+  }
   /* ---------- הדוח ---------- */
-  function renderAll() { if (!S.res || S.resetting) return; S.report = true; refreshGate(); renderLimits(); const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())); $("btnMail").href = m.mailto; $("mailInfo").textContent = "נושא: " + (m.subjectFull || m.subject); }
+  function renderAll() { if (!S.res || S.resetting) return; S.report = true; refreshGate(); renderLimits(); const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())); $("btnMail").href = m.mailto; $("mailInfo").textContent = "נושא: " + (m.subjectFull || m.subject); soraUpdate(); }
   // מגבלות המקורות הן כלי פנימי (תצוגה מתקדמת): למי שאין לו — התיבה מוסתרת (applyRole) וגם ריקה
   function renderLimits() { if (!isAdv()) { $("limits").innerHTML = ""; return; } $("limits").innerHTML = O.sourceNotes(S.res, S.data.zones ? { zones: S.data.zones, inpa: S.data.inpa } : {}, S.cfg).concat("זריחה ושקיעה לפי חישוב אסטרונומי לנקודה, לא לוח רשמי. ההתייחסות לגובה ולתנאים זהה ביום ובלילה.").map(x => "<li>" + esc(x) + "</li>").join(""); }
   const reportData = () => ({ zones: S.data.zones, inpa: S.data.inpa, agri: S.data.agri, notamFetchedIso: S.data.notamFetchedIso, near: S.data.near });
@@ -1527,6 +1541,7 @@
     try {
       const zip = new window.JSZip();
       (await requestFiles(false)).forEach(f => zip.file(f.name, f.b64, { base64: true }));
+      const sf = await soraZipFile(); if (sf) zip.file(sf.name, sf.b64, { base64: true });   // נוהל הסיכונים (אם סומן): רק בארכיון האישי, לא בדרייב ולא במייל
       const blob = await zip.generateAsync({ type: "blob" }), name = baseName() + " — בקשה לסגירה אווירית.zip";
       if (S.rev !== rev0 || S.res !== res0) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
       download(name, "application/zip", blob);
@@ -1933,6 +1948,7 @@
     try { if (window.ReqRecheckUI) window.ReqRecheckUI.hook({ analyze: recheckAnalyze, loadUpdate: recheckLoadUpdate, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״בדיקה חוזרת״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     // ״דיווח לגורמים נוספים״ (js/partiesui.js): דגל features.parties כבוי / מודול לא נטען ← לא נוצר דבר בדף. changed = onSoftInputChange (אותו תזמון של כל שדה רך), store = אחסון לפי המשתמש
     try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
+    try { const U = SUI(); if (U && okCfg) { U.hook({ info: soraInfo, base: baseName, download, authed, rev: () => S.rev, stale: () => !!S.stale }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     window.ReqAuth.init(S.cfg);
     ["radius", "height", "dateFrom", "dateTo", "timeFrom", "timeTo"].forEach(id => $(id).addEventListener("input", () => { if (id === "radius") drawCircles(); onScanInputChange(); }));
     // נתיב: סוג האזור, הרוחב, כפתורי ״מחק אחרונה״ ו״נקה״, הדבקת רשימה, ועריכה / הסרה של נקודה בשורה (ייצוג אחד, delegation); עריכת שורה ב-change (לא input) — הקלדה חלקית לא מזיזה את הנתיב

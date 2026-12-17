@@ -4236,13 +4236,13 @@ try {
 
     /* ---- ג. בקשה בלי תמונת מצב (נשלחה במצב בדיקה, לפני שהמערכת שמרה תמונות): הבדיקה רצה ומציגה את הממצאים הנוכחיים בלבד; שגיאת שמירה מוצגת ואפשר לנסות שוב; חזרה לרשימה ---- */
     {
-      const idC = seed("ava.pilot", "אתר בלי תמונה — 05.11.2026", goodRec({ dateFrom: "2026-11-05", dateTo: "2026-11-05", heightM: 60 })); sentTest("ava.pilot", idC);
+      const idC = seed("ava.pilot", "אתר בלי תמונה — 05.11.2036", goodRec({ dateFrom: "2036-11-05", dateTo: "2036-11-05", heightM: 60 })); sentTest("ava.pilot", idC);
       const { ctx, page, popts } = await openAs("ava.pilot"), bodies = tapBodies(page);
       await openDlg(page); const snap0 = driveSnap(), ov0 = page._calls.overpass;
       await doRecheck(page, idC);
       const T = await rcText(page), btns = await page.evaluate(() => [...document.querySelectorAll(".rcBtns > .hw > button:not(.hbtn), .rcBtns > button")].map(b => b.textContent));
       check("בדיקה חוזרת, בקשה בלי תמונת מצב: ״אין בסיס להשוואה — הבקשה נשלחה לפני שהמערכת שמרה תמונת מצב.״ + ״מוצגים הממצאים הנוכחיים בלבד״ — עם הבאנר ״לא צורף״ (ב-10.10.2026, כשנשלחה בבדיקה)", T.includes("אין בסיס להשוואה — הבקשה נשלחה לפני שהמערכת שמרה תמונת מצב. מוצגים הממצאים הנוכחיים בלבד.") && T.includes("דוח זה לא צורף לבקשה שנשלחה למודיעין טיס ב-" + SENT_TXT) && T.includes("הבקשה הזו נשלחה במצב בדיקה בלבד (לא נשלחה למודיעין טיס).") && !/נמצאו \d+ שינויים|לא נמצאו שינויים/.test(T), T.slice(0, 160));
-      check("בדיקה חוזרת, בלי תמונת מצב: מוצגים הממצאים הנוכחיים (נוטמים, אזורי איסור — LLU20 במרחק 525 מ׳, מכשולים ותשתיות עם מרחקים), הקלט הנעול מהרשומה (גובה 60, תאריך 05.11.2026), ואין ״הכן בקשה מעודכנת״ — רק שמור / הורד / חזרה", T.includes("הממצאים הנוכחיים") && /נוטמים \(\d+\)/.test(T) && /LLU20[^\n]*525 מ׳/.test(T) && /מכשולים ותשתיות \(\d+\)/.test(T) && /גובה\s+60 מ׳/.test(T) && T.includes("05.11.2026 · 14:30–17:30") && btns.join("|") === "שמור דוח בדרייב|הורד|חזרה לרשימה", btns.join("|"));
+      check("בדיקה חוזרת, בלי תמונת מצב: מוצגים הממצאים הנוכחיים (נוטמים, אזורי איסור — LLU20 במרחק 525 מ׳, מכשולים ותשתיות עם מרחקים), הקלט הנעול מהרשומה (גובה 60, תאריך 05.11.2036), ואין ״הכן בקשה מעודכנת״ — רק שמור / הורד / חזרה", T.includes("הממצאים הנוכחיים") && /נוטמים \(\d+\)/.test(T) && /LLU20[^\n]*525 מ׳/.test(T) && /מכשולים ותשתיות \(\d+\)/.test(T) && /גובה\s+60 מ׳/.test(T) && T.includes("05.11.2036 · 14:30–17:30") && btns.join("|") === "שמור דוח בדרייב|הורד|חזרה לרשימה", btns.join("|"));
       check("בדיקה חוזרת, בלי תמונת מצב: אותה בדיקה טרייה (שלוש שאילתות OSM, getRequest אחד), ושום כתיבה בדרייב; בלי הערת ״מועד שעבר״ (התאריך עתידי)", page._calls.overpass === ov0 + 3 && driveSnap() === snap0 && !T.includes("מועד הפעילות שנבדק כבר עבר"), "");
       // שגיאת שרת בשמירה: מוצגת (עם הסבר), הכפתור נשאר פעיל ולא נכתב דבר; ניסיון חוזר מצליח
       popts.intercept = b => (b.action === "saveRecheck" ? { ok: false, error: "recheck_limit", message: "הגעתם למספר הבדיקות המרבי לבקשה זו — פנו לתמיכה" } : undefined);
@@ -5103,6 +5103,162 @@ try {
   /* UIFIX-END */
   }
   /* ROUTE-END */
+  /* SORA-BEGIN */
+  {
+    /* ===== נוהל סיכונים לפי SORA 2.5 (features.sora): כרטיס, אישור מפעיל, הורדת Word נפרד, ZIP אופציונלי, ובלי דרייב ומייל ===== */
+    const errs = [];
+    const { ctx, page } = await newPage(browser);
+    page.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
+    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+    const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js"));
+    const flat = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");   // טקסט המסמך בלי רווחים ובלי תווי כיווניות (המסמך מפצל ריצות)
+    check("נוהל סיכונים: לפני הרצה הכרטיס מוסתר", await page.evaluate(() => { const b = document.getElementById("soraBox"); return !!b && b.hidden; }));
+    await readyRequest(page, {});
+    check("נוהל סיכונים: אחרי הרצה הכרטיס מוצג לפני סעיף ההפקות, סגור כברירת מחדל", await page.evaluate(() => { const b = document.getElementById("soraBox"), a = document.getElementById("actions"); return !b.hidden && !b.open && !!(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING); }));
+    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
+    const aircraft = await page.evaluate(() => window.__REQ.S.res.inp.aircraft[0]);
+    const acIn = k => page.locator('#soraBody input[data-k="' + k + '"]').first();
+    check("נוהל סיכונים: כלי הטיס שנבחר מופיע עם ערכי ברירת המחדל מההגדרות (מימד, מהירות, מסה)", await page.evaluate(([n]) => { const q = k => [...document.querySelectorAll('#soraBody input[data-k="' + k + '"]')].find(i => i.dataset.n === n), c = window.__REQ.S.cfg.sora.aircraft[n]; return !!q("dim") && !!c && parseFloat(q("dim").value) === c.dim && parseFloat(q("speed").value) === c.speed && parseFloat(q("mtom").value) === c.mtom; }, [aircraft]), aircraft);
+    const sum = () => page.evaluate(() => document.getElementById("soraSummary").textContent);
+    check("נוהל סיכונים: הסיכום החי מציג GRC, ARC ו-SAIL", /iGRC \d+/.test(await sum()) && /SAIL מכריע: ?[IVX]+/.test(await sum()) && /ARC שיורי/.test(await sum()), (await sum()).slice(0, 200));
+    check("נוהל סיכונים: אין בורר VLOS/BVLOS ואין סימון ״מעל 150 מ׳״ בכרטיס — סוג ההפעלה והגובה נלקחים מטופס הבקשה", await page.evaluate(() => !document.getElementById("soraOp") && !document.querySelector('#soraBody [data-air="above150m"]') && /VLOS/.test(document.getElementById("soraOpLine").textContent) && /80 מ׳/.test(document.getElementById("soraOpLine").textContent) && /עד 150 מ׳/.test(document.getElementById("soraOpLine").textContent)), await page.textContent("#soraOpLine"));
+    check("נוהל סיכונים: ליד שדה תעופה סיווג המרחב ברירת מחדל שמרנית (מבוקר B/C/D) ויש הסבר שהמערכת אינה בודקת מרחב אווירי", await page.evaluate(() => { const r = window.__REQ.S.res, af = (r.airfields || []).some(a => !a.inactive && /^(aerodrome|heliport)$/.test(a.type) && a.d <= 5000), c = document.querySelector('#soraBody [data-air="classBCD"]'); return (!af || c.checked) && /אינה בודקת את סיווג המרחב/.test(document.getElementById("soraBody").textContent); }));
+    const sail0 = (/SAIL מכריע: ?([IVX]+)/.exec(await sum()) || [])[1], grc0 = (/← GRC (\d+)/.exec(await sum()) || [])[1];
+    // אישור המפעיל: כל שינוי בכרטיס מבטל אותו
+    await page.check("#soraOk");
+    await page.selectOption("#soraMit_m1a", "medium");
+    check("נוהל סיכונים: שינוי בכרטיס (הפחתה) מבטל את אישור המפעיל", await page.evaluate(() => !document.getElementById("soraOk").checked));
+    const grc1 = (/← GRC (\d+)/.exec(await sum()) || [])[1];
+    check("נוהל סיכונים: טענה להפחתה M1(A) מורידה את ה-GRC בסיכום", +grc1 < +grc0, grc0 + " → " + grc1);
+    await page.selectOption("#soraMit_m1a", "none");
+    // קלט לא חוקי חוסם הורדה
+    await acIn("dim").fill(""); await acIn("dim").dispatchEvent("change");
+    check("נוהל סיכונים: מימד חסר מציג אזהרה ונועל את ההורדה", await page.evaluate(() => document.getElementById("soraDl").disabled && /חסרים מימד/.test(document.getElementById("soraSummary").textContent)));
+    await acIn("dim").fill("1e3"); await acIn("dim").dispatchEvent("change");
+    check("נוהל סיכונים: מספר בכתיב מדעי (1e3) נדחה — קלט קפדני", await page.evaluate(() => document.getElementById("soraDl").disabled), "");
+    await acIn("dim").fill("1.43"); await acIn("dim").dispatchEvent("change");
+    check("נוהל סיכונים: תיקון הקלט משחרר את ההורדה", await page.evaluate(() => !document.getElementById("soraDl").disabled));
+    // צפיפות: הצעה מול בחירה, ושינוי מבטל אישור
+    const dens0 = await page.evaluate(() => document.getElementById("soraDens").value), hint0 = await page.textContent("#soraDensHint");
+    check("נוהל סיכונים: הצפיפות מוצעת אוטומטית ומוצגת כהצעה", /הצעת המערכת/.test(hint0) && !/שונה מההצעה/.test(hint0), hint0.slice(0, 120));
+    await page.selectOption("#soraDens", String((+dens0 + 1) % 7));
+    check("נוהל סיכונים: בחירת צפיפות שונה מהצעת המערכת — הרמז מתעדכן (״שונה מההצעה״)", /שונה מההצעה/.test(await page.textContent("#soraDensHint")), await page.textContent("#soraDensHint"));
+    await page.selectOption("#soraDens", dens0);
+    check("נוהל סיכונים: חזרה להצעה — הרמז חוזר לנוסח הרגיל", !/שונה מההצעה/.test(await page.textContent("#soraDensHint")));
+    // בלי אישור — אין הורדה
+    let got = false; page.once("download", () => { got = true; });
+    await page.click("#soraDl"); await page.waitForTimeout(600);
+    check("נוהל סיכונים: בלי אישור המפעיל אין הורדה והודעה מתאימה", !got && /יש לאשר את הנתונים/.test(await page.textContent("#soraErr")), await page.textContent("#soraErr"));
+    // ZIP: סימון בלי אישור — מוסבר, לא נבלע
+    await page.check("#soraZip");
+    check("נוהל סיכונים: סימון ZIP בלי אישור — מוצגת הודעה שהנוהל לא ייכלל", /לא ייכלל ב-ZIP/.test(await page.textContent("#soraZipNote")), await page.textContent("#soraZipNote"));
+    await page.check("#soraOk");
+    check("נוהל סיכונים: אחרי האישור הודעת ה-ZIP נעלמת", (await page.textContent("#soraZipNote")) === "");
+    // הורדה: בקשה שהפכה ישנה — נחסמת
+    await page.fill("#radius", "250"); await page.dispatchEvent("#radius", "change");
+    await page.waitForFunction(() => window.__REQ.S.stale === true, null, { timeout: 10000 });
+    check("נוהל סיכונים: אחרי שינוי בטופס ללא הרצה (הבקשה ישנה) — ההורדה נחסמת עם הסבר", await page.evaluate(() => document.getElementById("soraDl").disabled && /הטופס שונה מאז הרצת הבדיקות/.test(document.getElementById("soraSummary").textContent)), await sum());
+    await page.fill("#radius", "200"); await page.dispatchEvent("#radius", "change");
+    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
+    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner") && !window.__REQ.S.stale, null, { timeout: 150000 });
+    await page.check("#reviewOk").catch(() => {});
+    check("נוהל סיכונים: אחרי הרצה מחדש על אותו אזור — הבחירות נשמרות, ההורדה פתוחה", await page.evaluate(() => !document.getElementById("soraDl").disabled && document.getElementById("soraDens").value !== ""), "");
+    if (!(await page.isChecked("#soraOk"))) await page.check("#soraOk");
+    const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]);
+    const nm = dl.suggestedFilename(), zp = path.join(OUT, "sora-" + nm.length + ".docx"); await dl.saveAs(zp);
+    const wz = await JZ.loadAsync(fs.readFileSync(zp)), wxml = await wz.file("word/document.xml").async("string"), wplain = wxml.replace(/<[^>]+>/g, " ");
+    check("נוהל סיכונים: מורד קובץ Word עם שם ״… — נוהל סיכונים SORA 2.5.docx״, תקין ומכיל את הסעיפים", /נוהל סיכונים SORA 2\.5\.docx$/.test(nm) && /<w:tbl>/.test(wxml) && wplain.includes("OSO#01") && wplain.includes("SAIL " + sail0) && wplain.includes("Flight Geography") && wplain.includes("לאמת אותם מול המסמך הרשמי"), nm + " | sail " + sail0);
+    check("נוהל סיכונים: המסמך מציג VLOS כפי שבבקשה, ואת הצעת המערכת לצפיפות", /VLOS—בטווחראייה/.test(flat(wplain)) && /הצעתהמערכת/.test(flat(wplain)), wplain.replace(/\s+/g, " ").match(/סוג הפעלה.{0,60}/) ? wplain.replace(/\s+/g, " ").match(/סוג הפעלה.{0,60}/)[0] : "");
+    // אינו נכנס לדרייב ולמייל — כשהנוהל מסומן לכלול ב-ZIP ומאושר (בדיקה לא ריקה): שמירה בדרייב ושליחת בדיקה
+    check("נוהל סיכונים: לפני הבדיקה — הסימון והאישור פעילים", await page.evaluate(() => document.getElementById("soraZip").checked && document.getElementById("soraOk").checked));
+    const zipNames = async () => { await openMore(page); const [d] = await Promise.all([page.waitForEvent("download"), page.click("#btnZip")]); const p2 = path.join(OUT, "sora-zip-" + Date.now() + ".zip"); await d.saveAs(p2); const z = await JZ.loadAsync(fs.readFileSync(p2)); return Object.keys(z.files).filter(x => !z.files[x].dir); };
+    await page.uncheck("#soraZip"); const z0 = await zipNames(); await page.check("#soraZip");
+    check("נוהל סיכונים: ברירת המחדל (בלי סימון) — ה-ZIP האישי בלי הנוהל", z0.length === 6 && !z0.some(n => /SORA/.test(n)), z0.join(" ; "));
+    await page.click("#btnDrive");
+    await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
+    { const folder = reqFolders(page._env)[0], names = folder ? folder.files.filter(f => !f.trashed).map(f => f.name) : [];
+      check("נוהל סיכונים: שמירה בדרייב (כשהנוהל מסומן ומאושר) לא כוללת את קובץ הנוהל — 7 הקבצים הרגילים בלבד", names.length === 7 && !names.some(n => /SORA|נוהל סיכונים/.test(n)), names.join(" ; ")); }
+    await page.click("#btnSend"); await page.waitForSelector(".sendBox");
+    await page.check("#sendOk"); await page.click("#sendGo");
+    await page.waitForFunction(() => /נשלח במצב בדיקה|נשלח|נכשלה/.test(document.querySelector("#sendProg").textContent), null, { timeout: 120000 });
+    { const mails = page._env.mails, att = mails.length ? mails[0].attachments.map(a => a.name) : [];
+      check("נוהל סיכונים: מייל השליחה (כשהנוהל מסומן ומאושר) לא כולל את קובץ הנוהל", mails.length === 1 && att.length === 6 && !att.some(n => /SORA|נוהל סיכונים/.test(n)), mails.length + " מיילים; " + att.join(" ; ")); }
+    { const folder = reqFolders(page._env)[0], names = folder ? folder.files.filter(f => !f.trashed).map(f => f.name) : [];
+      check("נוהל סיכונים: גם אחרי השליחה בתיקיית הבקשה אין קובץ נוהל", !names.some(n => /SORA|נוהל סיכונים/.test(n)), names.join(" ; ")); }
+    await page.click("#mdClose"); await page.waitForSelector("#authModal", { state: "detached" });
+    const z1 = await zipNames();
+    check("נוהל סיכונים: עם הסימון והאישור — הנוהל נכלל ב-ZIP האישי (7 קבצים), ושאר הקבצים כרגיל", z1.length === 7 && z1.filter(n => /SORA 2\.5\.docx$/.test(n)).length === 1 && z1.filter(n => /\.kml$/.test(n)).length === 1, z1.join(" ; "));
+    // שינוי אזור והרצה מחדש: האישור מתבטל; מצב נתיב: המסמך מתאר נתיב
+    await page.fill("#coord", "32.099228, 34.816717"); await page.dispatchEvent("#coord", "change");
+    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
+    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner"), null, { timeout: 150000 });
+    check("נוהל סיכונים: אחרי הרצה על אזור אחר — אישור המפעיל וסימון ה-ZIP מתבטלים", await page.evaluate(() => !document.getElementById("soraOk").checked && !document.getElementById("soraZip").checked));
+    // סוג ההפעלה נלקח מהבקשה: שינוי ל-BVLOS (אחרי הרצה) מתבטא בכרטיס ובמסמך, ומבטל אישור
+    await page.check("#soraOk");
+    await page.selectOption("#vlos", "no");
+    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
+    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner"), null, { timeout: 150000 });
+    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
+    check("נוהל סיכונים: שינוי קשר עין בבקשה ל-BVLOS והרצה מחדש — הכרטיס מציג BVLOS ואישור המפעיל מתבטל", await page.evaluate(() => /BVLOS/.test(document.getElementById("soraOpLine").textContent) && !document.getElementById("soraOk").checked), await page.textContent("#soraOpLine"));
+    await page.check("#soraOk");
+    { const [bd] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]); const bp = path.join(OUT, "sora-bvlos.docx"); await bd.saveAs(bp);
+      const bplain = (await (await JZ.loadAsync(fs.readFileSync(bp))).file("word/document.xml").async("string")).replace(/<[^>]+>/g, " ");
+      check("נוהל סיכונים: מסמך BVLOS — ״BVLOS — מעבר לטווח ראייה״ ו-TMPR של BVLOS", (f => /BVLOS—מעברלטווחראייה/.test(f) && /TMPR\(Step#6\)/.test(f) && /BVLOS:TMPR/.test(f))(flat(bplain)), bplain.replace(/\s+/g, " ").match(/TMPR.{0,60}/) ? bplain.replace(/\s+/g, " ").match(/TMPR.{0,60}/)[0] : ""); }
+    await page.selectOption("#vlos", "yes");
+    // מצב נתיב: הכרטיס מתעדכן, והמסמך מתאר נתיב (לא עיגול)
+    await page.click("#akRoute"); await page.fill("#rtText", "32.0991, 34.8160\n32.0995, 34.8170\n32.1002, 34.8178"); await page.click("#rtApply");
+    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
+    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner"), null, { timeout: 150000 });
+    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
+    await page.check("#soraOk");
+    const [rd] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]);
+    const rp = path.join(OUT, "sora-route.docx"); await rd.saveAs(rp);
+    const rplain = (await (await JZ.loadAsync(fs.readFileSync(rp))).file("word/document.xml").async("string")).replace(/<[^>]+>/g, " ");
+    check("נוהל סיכונים: מצב נתיב — המסמך מתאר נתיב באורך ובכמות נקודות", /נתיב באורך\s+\d/.test(rplain) && !/עיגול ברדיוס/.test(rplain), rplain.replace(/\s+/g, " ").match(/נתיב באורך[^;]{0,60}/) ? rplain.replace(/\s+/g, " ").match(/נתיב באורך[^;]{0,60}/)[0] : "");
+    check("נוהל סיכונים: אין שגיאת JS בדף", errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0, errs.join(" | "));
+    console.log("console errors:", errs.length ? errs.join(" | ") : "none");
+    await ctx.close();
+  }
+  { // כלי טיס בשמות עוינים: מוצגים כטקסט, בלי הרצת קוד ובלי זיהום אב-טיפוס; כמה כלי טיס יחד
+    const errs = [], { ctx, page } = await newPage(browser);
+    page.on("console", m => { if (m.type() === "error") errs.push(m.text()); }); page.on("dialog", d => { errs.push("dialog: " + d.message()); d.dismiss(); });
+    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+    const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js"));
+    const flat = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
+    const HOSTILE = ["<img src=x onerror=window.__pwn=1>", "__proto__", "constructor"];
+    for (const n of HOSTILE) { await page.fill("#acNew", n); await page.click("#acAdd"); }
+    await readyRequest(page, { aircraft: false });
+    const names = await page.evaluate(() => window.__REQ.S.res.inp.aircraft);
+    check("נוהל סיכונים: כלי טיס בשמות עוינים נבחרו בבקשה (יחד עם כלי נוסף)", names.length >= 3 && HOSTILE.every(h => names.includes(h)), JSON.stringify(names));
+    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
+    check("נוהל סיכונים: השמות העוינים מוצגים כטקסט — אין תגית img בכרטיס, אין הרצת קוד, ואין זיהום אב-טיפוס", await page.evaluate(() => !document.querySelector("#soraBody img") && window.__pwn === undefined && ({}).dim === undefined && Object.prototype.hasOwnProperty.call(Object.prototype, "dim") === false && /<img src=x onerror/.test(document.getElementById("soraBody").textContent)));
+    const nIn = await page.locator('#soraBody input[data-k="dim"]').count();
+    check("נוהל סיכונים: שורת קלט לכל כלי טיס שנבחר", nIn === names.length, nIn + " מול " + names.length);
+    for (let i = 0; i < nIn; i++) for (const [k, v] of [["dim", "1.2"], ["speed", "20"], ["mtom", "5"]]) { const el = page.locator('#soraBody input[data-k="' + k + '"]').nth(i); await el.fill(v); await el.dispatchEvent("change"); }
+    check("נוהל סיכונים: אחרי מילוי הערכים לכל כלי הטיס — הסיכום מציג שורה לכל כלי והורדה אפשרית", await page.evaluate(n => document.querySelectorAll("#soraSummary div").length >= n + 2 && !document.getElementById("soraDl").disabled, names.length), await page.textContent("#soraSummary"));
+    await page.check("#soraOk");
+    const [d1] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]); const p1 = path.join(OUT, "sora-hostile.docx"); await d1.saveAs(p1);
+    const x1 = await (await JZ.loadAsync(fs.readFileSync(p1))).file("word/document.xml").async("string");
+    check("נוהל סיכונים: ב-Word השמות העוינים מוצפנים כטקסט (אין תגית גולמית), וכל כלי טיס מופיע", !/<img/.test(x1) && flat(x1.replace(/<[^>]+>/g, "")).includes("<imgsrc=xonerror=window.__pwn=1>") && flat(x1.replace(/<[^>]+>/g, "")).includes("__proto__") && flat(x1.replace(/<[^>]+>/g, "")).includes("constructor"), "");
+    // כלי אחד שונה (ערך מחוץ ל-SORA): ההערכה כולה חסומה והסיבה מוצגת
+    await page.locator('#soraBody input[data-k="dim"]').first().fill("60"); await page.locator('#soraBody input[data-k="dim"]').first().dispatchEvent("change");
+    await page.locator('#soraBody input[data-k="speed"]').first().fill("30"); await page.locator('#soraBody input[data-k="speed"]').first().dispatchEvent("change");
+    check("נוהל סיכונים: כלי טיס אחד מחוץ ל-SORA — אזהרה, בלי SAIL מכריע, והורדה נעולה", await page.evaluate(() => { const t = document.getElementById("soraSummary").textContent; return /מחוץ ל-SORA/.test(t) && /SAIL מכריע: ?לא נקבע/.test(t) && document.getElementById("soraDl").disabled; }), (await page.textContent("#soraSummary")).slice(0, 300));
+    // התנתקות: הדף נטען מחדש והכרטיס מוסתר וריק
+    await page.click("#ubOut"); await page.waitForSelector("#authForm"); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+    await login(page);
+    check("נוהל סיכונים: אחרי התנתקות וכניסה מחדש הכרטיס מוסתר וריק", await page.evaluate(() => { const b = document.getElementById("soraBox"); return !!b && b.hidden && document.getElementById("soraBody").innerHTML === ""; }));
+    check("נוהל סיכונים: אין שגיאת JS ואין חלון קופץ (כלי טיס עוינים)", errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0, errs.join(" | "));
+    await ctx.close();
+  }
+  { // דגל features.sora=false: אין כרטיס כלל
+    const { ctx, page } = await newPage(browser, { features: { sora: false } });
+    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+    await readyRequest(page, {});
+    check("נוהל סיכונים: דגל כבוי ← אין כרטיס בדף", await page.evaluate(() => !document.getElementById("soraBox")));
+    await ctx.close();
+  }
+  /* SORA-END */
   check("שרת ההתחברות נקרא רק ב'בקשות פשוטות' (text/plain) — אפס OPTIONS ואפס Content-Type אחר (Apps Script אמיתי אינו תומך ב-preflight)", API_STATS.posts > 0 && API_STATS.preflight === 0 && API_STATS.nonSimple === 0, JSON.stringify(API_STATS));
 } finally {
   await browser.close(); server.close();
