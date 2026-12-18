@@ -6,13 +6,14 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { dataHash } from "../scripts/export-zones.mjs";
+import { forceFlagsOn } from "./helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (ראו helpers/config.mjs)
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const S = require(path.join(ROOT, "members-k38p", "requests", "js", "sync.js"));
 const J = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
 const html = fs.readFileSync(path.join(ROOT, "members-k38p", "index.html"), "utf8");
-const zones = J("members-k38p/data/zones.json"), meta = J("members-k38p/pamat-meta.json"), cfg = J("members-k38p/requests/config.json");
+const zones = J("members-k38p/data/zones.json"), meta = J("members-k38p/pamat-meta.json"), cfg = forceFlagsOn(J("members-k38p/requests/config.json"));
 const T = "2026-10-17T06:00:00Z";
 const base = () => ({ html, meta: { ...meta }, zones, cfg, mapNotam: { fetched_iso: T }, notamAll: { fetched_iso: T } });
 

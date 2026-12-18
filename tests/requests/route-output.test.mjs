@@ -1,10 +1,11 @@
 /* נתיב (קו) כאזור פעילות — פלטים: שדה 8 בטופס, דף הבדיקות, KML, מייל, מודל ה-Word, בדיקה חוזרת ודיווח לגורמים נוספים. המעגל נשמר בייט-בבייט (golden.test.mjs) — כאן רק הנתיב. */
 import test, { after } from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url"; import { createRequire } from "node:module"; import { spawnSync } from "node:child_process";
+import { forceFlagsOn } from "../helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (בלי תלות בערכים שנשלחו; ראו helpers/config.mjs)
 const require = createRequire(import.meta.url), ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REQ = "members-k38p/requests/";
 const C = require(path.join(ROOT, REQ, "js/core.js")), O = require(path.join(ROOT, REQ, "js/output.js")), D = require(path.join(ROOT, REQ, "js/docx.js")), PP = require(path.join(ROOT, REQ, "js/parties.js")), JSZip = require(path.join(ROOT, REQ, "vendor/jszip.min.js"));
 const J = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
-const cfg = J(REQ + "config.json"), exp = J(REQ + "selftest/expected.json");
+const cfg = forceFlagsOn(J(REQ + "config.json")), exp = J(REQ + "selftest/expected.json");
 const zones = J("members-k38p/data/zones.json"); zones.rules09 = J("members-k38p/data/pmt-b09-rules.json");
 const inpa = J("members-k38p/data/inpa-zones.json"), agri = J("members-k38p/data/agri-airstrips.json"), snap = J(REQ + "selftest/notam-data.snap.json");
 const fixture = n => ({ near: J(`${REQ}selftest/${n}/near.json`), far: J(`${REQ}selftest/${n}/far.json`), ext: J(`${REQ}selftest/${n}/ext.json`), reverse: J(`${REQ}selftest/${n}/reverse.json`) });

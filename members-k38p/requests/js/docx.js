@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* הפקת קובץ Word (.docx) ניתן לעריכה מהבקשה: טופס נספח ג׳ (17 שדות), ארבע תמונות (תצ״א תקריב, מפת רחובות תקריב, הדמיה במבט כללי, מפת אזור מרוחקת) ודף בדיקות; בשלב ב׳ — עמוד "דיווח לגורמים נוספים" (model.parties) ודוח "בדיקה חוזרת" נפרד (buildRecheck).
    בלי תלות חיצונית מלבד JSZip (request/vendor/jszip.min.js). רץ בדפדפן וב-Node. */
 (function (root, factory) {
@@ -25,9 +26,16 @@
   // o.strictBidi (עמודי שלב ב׳ בלבד): ריצה לטינית מסתיימת באות/ספרה האחרונה שלה — רווח, פיסוק וסוגר סוגר שאחריה עוברים לריצת ה-RTL הבאה, כך ש"(LLU)" ו-"OpenStreetMap (שדות תעופה)" אינם מתהפכים.
   // סוגר שנפתח בתוך הריצה הלטינית ("OpenStreetMap (phone, website)") נשאר בה עם הסוגר שלו. בלי strictBidi — הפלט כפי שהיה בשלב א׳ בדיוק
   const TAIL = /[\s()\[\]{}.,;:!?'"״׳\-–—…]+$/;
-  function tailsOut(parts) {
+  // o.pullOpen (נוהל הסיכונים בלבד; פרמטר, לא מצב גלובלי — כך שום בנייה אחרת, גם אחרי כשל, אינה מושפעת): "(" שבסוף הריצה הקודמת עובר אל ריצה לטינית שסוגרת אותו באמצעה ("(ConOps) — Step #1") — כך הגוש הלטיני כולו, כולל הסוגריים, מוצג משמאל לימין כיחידה ולא כ-"(Step #1 — ConOps)"
+  const unmatchedClosers = s => { let d = 0, u = 0; for (const ch of s) { if (ch === "(") d++; else if (ch === ")") { if (d > 0) d--; else u++; } } return u; };
+  function tailsOut(parts, pullOpen) {
     for (let i = 0; i < parts.length; i++) {
-      const p = parts[i], m = p.t === "L" && LATIN_LETTER.test(p.s) ? TAIL.exec(p.s) : null; if (!m) continue;
+      const p = parts[i];
+      if (pullOpen && i > 0 && p.t === "L" && LATIN_LETTER.test(p.s) && /\($/.test(parts[i - 1].s)) {
+        const m0 = TAIL.exec(p.s);
+        if (unmatchedClosers(m0 ? p.s.slice(0, m0.index) : p.s) > 0) { parts[i - 1].s = parts[i - 1].s.slice(0, -1); p.s = "(" + p.s; }
+      }
+      const m = p.t === "L" && LATIN_LETTER.test(p.s) ? TAIL.exec(p.s) : null; if (!m) continue;
       let core = p.s.slice(0, m.index), tail = m[0], open = (core.match(/\(/g) || []).length - (core.match(/\)/g) || []).length;
       while (open-- > 0 && tail[0] === ")") { core += ")"; tail = tail.slice(1); }
       if (!tail) { p.s = core; continue; }
@@ -46,8 +54,8 @@
       if (!cur) { cur = { t: "N", s: "" }; parts.push(cur); }
       cur.s += ch;
     }
-    if (o.strictBidi) tailsOut(parts);
-    return parts.map(p => {
+    if (o.strictBidi) tailsOut(parts, !!o.pullOpen);
+    return (o.pullOpen ? parts.filter(p => p.s !== "") : parts).map(p => {
       const rtl = p.t !== "L" && p.t !== "N" ? "<w:rtl/>" : p.t === "N" ? "<w:rtl/>" : "";
       const rpr = "<w:rPr>" + FONT + (o.bold ? "<w:b/><w:bCs/>" : "") + (o.italic ? "<w:i/><w:iCs/>" : "") + (o.color ? '<w:color w:val="' + o.color + '"/>' : "") +
         '<w:sz w:val="' + size + '"/><w:szCs w:val="' + size + '"/>' + rtl + "</w:rPr>";
@@ -79,7 +87,7 @@
       }
       if (sep) return;
       const txt = decode(tok); if (!txt) return;
-      out += runsOf(txt, { bold, italic, size: small ? Math.max(16, (o.size || 22) - 4) : o.size, color: o.color, strictBidi: o.strictBidi });
+      out += runsOf(txt, { bold, italic, size: small ? Math.max(16, (o.size || 22) - 4) : o.size, color: o.color, strictBidi: o.strictBidi, pullOpen: o.pullOpen });
     });
     return out;
   }
@@ -124,11 +132,11 @@
   const htmlParaS = (html, o) => paraS(htmlRuns(html, Object.assign({}, o, { color: hex((o || {}).color) || undefined, strictBidi: true })), o);
   const headingS = (text, o) => textParaS(text, Object.assign({ bold: true, size: 26, before: 160, after: 80, keepNext: true }, o));
   // שורות תא: [{t, b (מודגש), s (קטן), m (אפור), c (צבע)}] — כל שורה בפסקה משלה, בלי HTML; base = גודל הגופן הרגיל (חצאי נקודות)
-  const cellLines = (lines, base) => {
+  const cellLines = (lines, base, pullOpen) => {
     const ls = (Array.isArray(lines) ? lines : []).filter(l => l && l.t != null && String(l.t) !== "");
-    return (ls.length ? ls : [{ t: "" }]).map((l, i) => textParaS(l.t, { size: l.s ? Math.max(14, base - 3) : base, bold: !!l.b, color: hex(l.c) || (l.m ? "666666" : ""), after: i === ls.length - 1 ? 0 : 20, line: 245 })).join("");
+    return (ls.length ? ls : [{ t: "" }]).map((l, i) => textParaS(l.t, { size: l.s ? Math.max(14, base - 3) : base, bold: !!l.b, color: hex(l.c) || (l.m ? "666666" : ""), after: i === ls.length - 1 ? 0 : 20, line: 245, pullOpen: !!pullOpen })).join("");
   };
-  const hdrRow = (cols, w) => ({ header: true, cells: cols.map((t, i) => cell(textParaS(t, { bold: true, size: 19, after: 0 }), w[i], { fill: "EEEEEE" })) });
+  const hdrRow = (cols, w, pullOpen) => ({ header: true, cells: cols.map((t, i) => cell(textParaS(t, { bold: true, size: 19, after: 0, pullOpen: !!pullOpen }), w[i], { fill: "EEEEEE" })) });
 
   function imageXml(rid, id, wEmu, hEmu, name, descr) {
     return '<w:p><w:pPr><w:bidi/><w:spacing w:before="60" w:after="60"/><w:jc w:val="center"/></w:pPr><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="' + wEmu + '" cy="' + hEmu + '"/><wp:docPr id="' + id + '" name="' + esc(name) + '" descr="' + esc(descr) + '"/>' +
@@ -283,6 +291,54 @@
     return pack(body, [], m);
   }
 
+  /* ---------- נוהל סיכונים לפי SORA 2.5 (Word נפרד) ---------- */
+  // d = ReqSora.docModel(...): {title, subtitle, blocks:[{t:"h",text} | {t:"p",text,size,bold,color,keep} | {t:"list",items} | {t:"kv",rows:[[תווית,ערך]]} | {t:"table",head,rows,w}]}. טקסט רגיל בלבד (esc ב-runsOf); בלי תמונות
+  // כל מחרוזת שנכנסת למסמך (שמות כלי טיס, שם אתר, מטרה… — קלט משתמש) נשטפת: ללא תווי שליטה (כולל U+000B), ללא תווי כיווניות מפורשים (LRE/RLE/PDF/LRO/RLO ו-LRI/RLI/FSI/PDI — שמבלבלים את סדר הקריאה), ללא סימוני כיוון סמויים ותווי פורמט בלתי נראים, ומקוצרת — הגבלה על עבודת הפיענוח
+  // CRLF / CR / NEL / LS / PS הופכים ל-\n (שורה חדשה אחת), כדי שתא עם \r\n לא ישאיר \r גולמי ב-XML ולא יוצג כשורה כפולה
+  // תווי הפורמט שנמחקים — ואין להם שימוש לגיטימי במסמך הזה: U+200E/U+200F/U+061C (סימוני כיוון סמויים: LRM/RLM/ALM — docx.js מוסיף RLM משלו בשלב ה-XML, אחרי הניקוי, ולכן סימון שהגיע בקלט רק יכול לשבש את סדר הקריאה), U+200B (רווח ברוחב אפס),
+  // U+2060–U+2064 (מחבר מילים ואופרטורים סמויים), U+FEFF (BOM), U+FFF9–U+FFFB (עוגני הערה בין-שורתית — מוצגים כסימן נראה) ותווי ה-Tag (U+E0000–U+E007F; טקסט סמוי שאינו נראה לעין).
+  // במכוון לא נמחקים U+200C (ZWNJ) ו-U+200D (ZWJ): הם דרושים לצורת האותיות בערבית ובפרסית (ושרשראות אימוג׳י), ושמות מ-OpenStreetMap עשויים להכיל אותם; הם אינם משנים את סדר הקריאה
+  const SORA_MAX = 3000;
+  const sClean = v => String(v == null ? "" : v).replace(/\r\n?|[\u0085\u2028\u2029]/g, "\n").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\u202A-\u202E\u2066-\u2069\u200B\u200E\u200F\u061C\u2060-\u2064\uFEFF\uFFF9-\uFFFB]|[\u{E0000}-\u{E007F}]/gu, "").slice(0, SORA_MAX);
+  const SORA_SIZE_MIN = 8, SORA_SIZE_MAX = 96;   // גודל גופן בחצאי נקודות (4–48 נק׳)
+  const bad = what => { throw new Error("buildSora: מודל המסמך אינו תקין — " + what); };
+  const needArr = (v, what) => (Array.isArray(v) ? v : bad(what));
+  // תכונות עיצוב נכנסות כמאפייני XML: רק ערכים שעברו אימות (6 ספרות הקס; מספר שלם בטווח) — אחרת המודל נדחה (נכשל סגור), לא נכתב ל-XML כמות שהוא
+  const checkSize = v => (v == null ? 20 : Number.isInteger(v) && v >= SORA_SIZE_MIN && v <= SORA_SIZE_MAX ? v : bad("גודל גופן אינו מספר שלם בין " + SORA_SIZE_MIN + " ל-" + SORA_SIZE_MAX));
+  const checkColor = v => (v == null || v === "" ? undefined : typeof v === "string" && HEX6.test(v) ? v.toUpperCase() : bad("צבע אינו 6 ספרות הקס"));
+  function soraBody(d) {
+    const out = [], W = CONTENT_W, scale = ws => { const t = ws.reduce((a, c) => a + c, 0); const r = ws.map(x => Math.floor(x * W / t)); r[r.length - 1] += W - r.reduce((a, c) => a + c, 0); return r; };
+    const PULL = { pullOpen: true }, T = (text, o) => textParaS(text, Object.assign({}, o, PULL)), HD = text => headingS(text, PULL);
+    const lines = (v, o) => sClean(v).split("\n").map(t => Object.assign({ t }, o || {}));
+    const one = v => sClean(v).replace(/\s*\n+\s*/g, " ");   // פסקה/כותרת/כיתוב: שורה אחת (שורה חדשה גולמית בתוך w:t אינה מוצגת כשבירת שורה); תאי טבלה ו-kv מתפצלים לפסקאות
+    const okWidths = (w, n) => Array.isArray(w) && w.length === n && w.every(x => typeof x === "number" && isFinite(x) && x > 0);   // רוחבי עמודות הם רמז עיצוב: לא תקין ← רוחב שווה לכל העמודות
+    out.push(T(one(d.title), { bold: true, size: 32, after: 40 }));
+    if (d.subtitle) out.push(T(one(d.subtitle), { size: 22, color: "444444", after: 100 }));
+    needArr(d.blocks, "blocks חסר").forEach(b => {
+      if (!b || typeof b !== "object") bad("בלוק אינו אובייקט");
+      if (b.t === "h") out.push(HD(one(b.text)));
+      else if (b.t === "p") out.push(T(one(b.text), { size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color), after: 80, keepNext: !!b.keep }));
+      else if (b.t === "list") needArr(b.items, "items חסר").forEach(x => out.push(T("• " + one(x), { size: 20, after: 40 })));
+      else if (b.t === "kv") {
+        const cw = scale([3000, 6300]), rows = needArr(b.rows, "rows חסר").map(r => { needArr(r, "שורת kv אינה מערך"); return { cells: [cell(cellLines(lines(r[0], { b: true }), 19, true), cw[0], { valign: "top", fill: "F2F2F2" }), cell(cellLines(lines(r[1]), 19, true), cw[1], { valign: "top" })] }; });
+        if (rows.length) { out.push(tableXml(cw, rows, { strict: true })); out.push(T("", { size: 8, after: 40 })); }   // טבלה בלי שורות אינה תקינה ב-Word — לא נכתבת
+      } else if (b.t === "table") {
+        const head = needArr(b.head, "head חסר");
+        if (!head.length) bad("טבלה בלי כותרות");
+        const cw = scale(okWidths(b.w, head.length) ? b.w : head.map(() => 1));
+        out.push(tableXml(cw, [hdrRow(head.map(one), cw, true)].concat(needArr(b.rows, "rows חסר").map(r => { if (!Array.isArray(r) || r.length !== head.length) bad("שורת טבלה שמספר תאיה שונה ממספר הכותרות"); return { cells: r.map((v, i) => cell(cellLines(lines(v), 18, true), cw[i], { valign: "top" })) }; })), { strict: true }));
+        out.push(T("", { size: 8, after: 40 }));
+      } else bad("סוג בלוק לא מוכר: " + clipT(b.t));
+    });
+    return out;
+  }
+  const clipT = v => String(v).replace(/[^\w.-]/g, "?").slice(0, 20);
+  async function buildSora(d, m) {
+    if (!d || !Array.isArray(d.blocks)) throw new Error("buildSora: חסר מודל מסמך");
+    m = m || {};
+    return pack(soraBody(d), [], { docTitle: sClean(d.title), creator: sClean(m.creator) });
+  }
+
   // אורז גוף מסמך (מערך XML של פסקאות/טבלאות) + תמונות לקובץ docx
   async function pack(body, imgs, m) {
     m = m || {};
@@ -302,5 +358,5 @@
     return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   }
 
-  return { build, buildRecheck, pack, runsOf, htmlRuns, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
+  return { build, buildRecheck, buildSora, pack, runsOf, htmlRuns, sClean, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
 });

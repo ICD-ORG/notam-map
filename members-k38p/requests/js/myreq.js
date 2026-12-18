@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* ReqMyReq — "הבקשות שלי" (שלב ב׳): רשימת הבקשות של המשתמש המחובר (שרת: myRequests), "הצג" (סיכום קריאה-בלבד מהקובץ השמור, דרך ReqRecheck) ו"השתמש כבסיס לבקשה חדשה" (שרת: getRequest;
    הטעינה לטופס עצמה נעשית ב-ui.js דרך hook), וצילום תמונת המצב של הניתוח לתוך קובץ נתוני הבקשה (withSnapshot). UMD כמו core.js: הליבה (מודלים, HTML מוגן, טקסטים) טהורה ורצה גם ב-Node; ממשק החלון — בדפדפן בלבד.
    כללי ברזל: (1) דגל config.features.myreq === false או שרת שלא מדווח myRequests ← הכפתור לא מופיע, אין חלון ואין קריאת רשת (מפתח חסר = פעיל); (2) כל מחרוזת מהשרת או מהקובץ השמור נכנסת ל-HTML רק דרך E, או ל-DOM דרך textContent;
@@ -124,7 +125,7 @@
   const api = { LIMITS, STR, STATE_LABEL, HELP, enabled, available, rowModel, listModel, listHtml, extraActs, statusText, errText, noteText, libCfg, withSnapshot };
   if (typeof document === "undefined" || typeof window === "undefined") return api;
 
-  /* ================= ממשק החלון (דפדפן) ================= */
+  /* ================= ממשק החלון (דפדפן) ·7adec9· ================= */
   const $ = id => document.getElementById(id);
   const ST = { hooks: null, ext: null, seq: 0, who: "", modal: null, rows: [], total: 0, view: null, pending: null, busy: false };
   // ההרחבה (recheckui.js): actions() ← פעולות נוספות לשורות, onAction(act, id, row) ← לחיצה עליהן. כשל בהרחבה לא פוגע ברשימה

@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /**
  * שרת בקשות הטיסה של הארגון הישראלי לרחפנים — Google Apps Script (רץ בחשבון של הבעלים).
  *  - התחברות נפרדת בשם משתמש וסיסמה (לא קשורה לשער חברי האתר).
@@ -8,6 +9,9 @@
  *  - שליחה במייל, עם הקבצים מהתיקייה: למשרד נוטאם (הכתובות הקבועות מפמ"ת א-11 סעיף 6(א) בלבד) או רק למבקש עצמו.
  *    המבקש = המשתמש המחובר, בכתובת המייל ששמורה אצלו (נרשמה ואומתה בקוד). כתובת הארגון (CFG.ADMIN_COPY_TO) מקבלת עותק: סמוי (BCC) ממטיס עצמאי, גלוי (CC) מחשבון ארגוני בכל שליחה (חיה, בדיקה ו״לעצמי״; אם אינה כתובת המשתמש עצמו).
  *  - "הבקשות שלי" (myRequests), טעינת בקשה שנשמרה (getRequest) ושמירת דוח בדיקה חוזרת בתת-תיקייה של הבקשה (saveRecheck) — פעולות נוספות בלבד, השמירה והשליחה אינן משתנות.
+ *  - גיבוי מלא (backupFile): כל קובץ שהדף בונה ומורידים (Word, KML, תמונות, JSON, ZIP, דוחות…) נשמר גם בעץ גיבוי נפרד בדרייב — "גיבוי 01012027" ← "רישום בקשות טיסה" ← "<שם המבקש> — <dd.mm.yyyy>" לכל בקשה.
+ *    העץ נוצר לצד תיקיית הבקשות (תחת CFG.BACKUP_PARENT_FOLDER_ID אם הוגדר, ואחרת תחת תיקיית האב שלה — והוא יורש את השיתוף שלה: חובה לבדוק בפריסה, ראו README), לא בתוכה: שמירה, שליחה, "הבקשות שלי" ובדיקה חוזרת לא מגיעות אליו, שום מייל לא מצרף ממנו קובץ, ומטיס לא מקבל ממנו מזהה או קישור ולא יכול לקרוא, לרשום או למחוק בו דבר.
+ *    גרסאות נשמרות (קובץ ששונה מקבל "(גרסה N)" ולא נדרס), בייטים זהים לא נכתבים פעמיים (גיבוב sha256), ושום דבר לא נשלח לפח ולא נמחק. תיקיית הבקשה נמצאת לפי ה-rid (זיכרון במטמון וב-Script Properties, מאומת מול הדרייב), ועלות כל קריאה חסומה מפני שהיא רצה תחת נעילת הסקריפט הכללית. פריסת השרת צריכה להקדים את פרסום הדף (שרת שלא נפרס מחדש מחזיר bad_action והדף לא מוריד).
  * התקנה: ראו apps-script/README.md. הקוד אינו מכיל סיסמאות או מזהים סודיים; הם נשמרים ב-Script Properties בלבד.
  */
 
@@ -74,6 +78,34 @@ var CFG = {
   MAX_RECHECKS_PER_REQUEST: 20,            // דוחות בדיקה חוזרת לבקשה אחת
   MAX_RECHECK_FOLDER_BYTES: 16 * 1024 * 1024,   // נפח כולל של תת-התיקייה
   MAX_RECHECK_SAVES_PER_HOUR: 10,          // שמירות בדיקה חוזרת בשעה לכל משתמש (מנהל פטור); בנוסף נספרות בתקציבי ההעלאה (MAX_UPLOAD_BYTES_PER_HOUR / PER_DAY)
+  // --- גיבוי מלא (backupFile). עץ נפרד לצד תיקיית הבקשות (תחת ההורה הראשון של ROOT_FOLDER_ID, ובלעדיו תחת שורש הדרייב של הבעלים) — לעולם לא בתוכה, ולכן requestFolder_ דוחה אותו (bad_folder בכל פעולת בקשה).
+  // כל הקבועים כאן "נדיבים אבל סופיים": מטיס רגיל לא מתקרב אליהם; הם נועדו לעצור לולאה או התעללות לפני שהדרייב של הבעלים מתמלא. מנהל פטור מתקרות הקצב והתקציבים האישיים — לא מתקרות התיקייה.
+  BACKUP_FOLDER_NAME: 'גיבוי 01012027',         // תיקיית הגיבוי (נוצרת לפי דרישה, ללא כפילויות; תיקייה שבפח מדולגת)
+  BACKUP_REGISTRY_NAME: 'רישום בקשות טיסה',     // בתוכה: תיקייה לכל בקשה, "<שם המבקש> — <dd.mm.yyyy>" (שם מתנגש: " (2)", " (3)"…)
+  BACKUP_WHO_MAX: 60,             // אורך שם המבקש בשם התיקייה (אחרי ניקוי); ריק — שם החשבון המחובר
+  BACKUP_DAYS_BACK: 3,            // התאריך (day) מותר עד כך ימים אחורה ...
+  BACKUP_DAYS_FWD: 1,             // ... ועד כך ימים קדימה, לפי שעון ישראל — בקשה שהתחילה לפני חצות ממשיכה אחריו, ותאריך שרירותי נדחה (bad_day)
+  BACKUP_PARENT_FOLDER_ID: '',    // ריק = ההורה הראשון של ROOT_FOLDER_ID (ובלעדיו שורש הדרייב). אחרת: מזהה תיקייה פרטית של הבעלים שבה ייווצר עץ הגיבוי — חייבת להיות מחוץ לעץ הבקשות (ROOT_FOLDER_ID ומה שבתוכו) ולא משותפת מעבר לבעלים; ראו README, "בדיקת שיתוף" — הדבקת Code.gs חדש מאפסת אותו לריק: אם הגדרתם, מחזירים (README, "עדכון גרסת השרת", שלב 4)
+  // החיפוש לפי שם מתבצע רק כשהבקשה אינה זכורה (ראו BACKUP_MEMO_*), ומוגבל: לכל שם עד BACKUP_MAX_SAME_NAME תיקיות נבדקות, ועד BACKUP_MAX_CANDIDATES+1 שמות — כלומר לכל היותר (BACKUP_MAX_CANDIDATES+1)*(1+BACKUP_MAX_SAME_NAME) קריאות דרייב
+  BACKUP_MAX_CANDIDATES: 20,      // חיפוש תיקיית הבקשה: "<שם>", "<שם> (2)"… עד כך שמות, ואחריהם שם שנגזר מה-rid ("<שם> [<8 תווים>]") — בלי סריקת הרישום כולו
+  BACKUP_GAP_TOLERANCE: 2,        // שמות חסרים ברצף שמותר לחצות בחיפוש לפני שעוצרים: תיקייה שנזרקה לפח באמצע הרצף ("<שם> (3)") אינה מסתירה את "<שם> (4)". הבקשה החדשה נוצרת בשם החסר הראשון
+  BACKUP_MAX_SAME_NAME: 3,        // כמה תיקיות באותו שם נבדקות (לפי התיאור) בחיפוש — תקרה לכמות הקריאות
+  BACKUP_VERSION_PROBES: 5,       // מספר גרסה: מונה התיקייה + 1, ובדיקת פנוי עד כך פעמים; אחר כך מעבר אחד על רשימת הקבצים (חסום) — לא סריקה מ-1
+  BACKUP_MAX_FILES: 300,          // קבצים (כל הגרסאות) בתיקיית גיבוי אחת של בקשה
+  BACKUP_MAX_BYTES: 400 * 1024 * 1024,           // נפח כולל (כל הגרסאות) בתיקיית גיבוי אחת של בקשה
+  BACKUP_MAX_NEW_FOLDERS_PER_HOUR: 60,           // חיפושי שם בשעה לכל משתמש (מנהל פטור) = בקשות חדשות, וגם בקשות ישנות שרשומת הזיכרון שלהן נגרעה; כתיבה לבקשה זכורה אינה נספרת. חיפוש שם הוא החלק היקר (עד כ-99 קריאות דרייב תחת הנעילה), ולכן זו תקרה קשיחה עליו; מי שמיצה אותה (או את תקציב הכתיבות / הנפח), ובקשתו אינה זכורה, נדחה (rate) לפני החיפוש
+  // תקציב נפח הגיבוי האישי (נפרד מ-MAX_UPLOAD_BYTES_PER_*, שאותו הוא אינו צורך): נספרים רק בייטים שנכתבו בפועל (קובץ זהה שכבר גובה — לא). מנהל פטור. גבוה ב-50% מתקציב השמירה בבקשה, כי הגיבוי מקבל גם קבצים שאינם נשמרים בתיקיית הבקשה (דוח SORA, ZIP, בדיקה חוזרת)
+  BACKUP_MAX_BYTES_PER_HOUR: 600 * 1024 * 1024,
+  BACKUP_MAX_BYTES_PER_DAY: 1500 * 1024 * 1024,
+  // קצב (לא נפח), לכל משתמש; מנהל פטור. כל קריאה לשרת רצה תחת נעילת הסקריפט הכללית ועלולה לעלות עד כעשר קריאות דרייב (דחייה — 0 עד 4, חיפוש שם — עד כ-99; ראו backupFile), ולכן גם קריאה ש"אינה עושה כלום" (same / forbidden / חיפוש בלבד) נספרת — אחרת לולאה אחת הייתה מרעיבה את כל המטיסים ("השרת עסוק").
+  // מחזור הורדה אחד של בקשה הוא כ-8-14 קריאות (Word, KML, 4 תמונות, JSON, ZIP, SORA): 300 קריאות בשעה הן 20+ מחזורים — נדיב, אך סופי. כתיבות (קובץ חדש או גרסה) נספרות בנפרד מהבייטים: אלפי קבצים זעירים לא עוברים את תקרות הנפח
+  BACKUP_MAX_CALLS_PER_HOUR: 300,    // כל קריאת backupFile שעברה אימות, בכל תוצאה (גם bad_*, same, forbidden)
+  BACKUP_MAX_WRITES_PER_HOUR: 200,   // כתיבות בפועל (created / versioned) בשעה
+  BACKUP_MAX_WRITES_PER_DAY: 1000,   // ... וביום (שעון ישראל)
+  // זיכרון rid ← מזהה תיקיית הבקשה (CacheService ל-6 שעות, וגם Script Properties — קטן, חסום וגזום): הקריאה הבאה מאמתת את המזהה (getFolderById + ה-rid בתיאור) ולא מחפשת לפי שם.
+  // כך גם אינדקס החיפוש של דרייב, שמתעדכן באיחור של שניות, לא יוצר תיקיית בקשה כפולה; ו"הבקשה" היא ה-rid — לא השם
+  BACKUP_MEMO_MAX: 100,              // רשומות ב-Script Properties (מאפיין אחד, עד 9KB; כ-65 בייטים לרשומה). מעבר לכך נגרעות הישנות ביותר
+  BACKUP_MEMO_DAYS: 7,               // רשומה שלא נכתבה מחדש כל כך הרבה זמן נגרעת בכתיבה הבאה
   // --- מנוי מטיס מסחרי: כרטיס "בקשת אישורי טיסה" באתר הארגון (Wix Events). הרשמה רק למי שיש לו הזמנה ששולמה בפועל.
   WIX_SITE_ID: '29dca6d8-08d4-4679-a6e5-c5f4f3317d90',        // icd.org.il
   WIX_EVENT_ID: 'fbcb2cc1-4dc7-4545-b9d5-08febf9f8153',       // האירוע "בקשת אישורי טיסה"
@@ -336,7 +368,10 @@ function doPost(e) {
     if (!locked) return fail_('busy', 'השרת עסוק, נסו שוב');
     var req;
     try { req = JSON.parse((e && e.postData && e.postData.contents) || '{}'); } catch (err) { return fail_('bad_request'); }
-    var h = ACTIONS[req.action];
+    // גוף שאינו אובייקט (null / מערך / מספר / טקסט / true) — שגיאה מקודדת ולא הודעת מנוע גולמית ("Cannot read properties of null"). הפעולה חייבת להיות טקסט ומפתח עצמי של ACTIONS:
+    // מפתחות שבשרשרת האב (constructor / toString / __proto__ / hasOwnProperty …) אינם פעולות, וערך שאינו טקסט (מערך שהופך ל"login") אינו שם פעולה
+    if (!req || typeof req !== 'object' || Array.isArray(req)) return fail_('bad_request');
+    var h = (typeof req.action === 'string' && Object.prototype.hasOwnProperty.call(ACTIONS, req.action)) ? ACTIONS[req.action] : null;
     if (!h) return fail_('bad_action');
     return json_(h(req));
   } catch (err) {
@@ -487,8 +522,9 @@ function noTicketWrite_(log, h, t0) {
 // בעת מחיקת משתמש: מונים שעתיים/יומיים ששמורים לפי שם המשתמש לא עוברים למי שיתפוס את השם אחריו
 function clearUserCounters_(name) {
   var c = CacheService.getScriptCache(), uh = sha256Hex_(name).slice(0, 16), h = Math.floor(now_() / 3600000);
-  ['nf:' + uh + ':' + h, 'up:' + uh + ':' + h, 'sends:u:o:' + uh + ':' + h, 'sends:u:c:' + uh + ':' + h, 'sends:t:' + uh + ':' + h].forEach(function (k) { c.remove(k); });
+  ['nf:' + uh + ':' + h, 'up:' + uh + ':' + h, 'sends:u:o:' + uh + ':' + h, 'sends:u:c:' + uh + ':' + h, 'sends:t:' + uh + ':' + h, 'bnf:' + uh + ':' + h, 'bup:' + uh + ':' + h, 'bkw:' + uh + ':' + h, 'bkc:' + uh + ':' + h].forEach(function (k) { c.remove(k); });
   props_().deleteProperty('B:' + uh);
+  props_().deleteProperty('BK:' + uh);      // תקציב הגיבוי היומי (backupFile): נפח וכתיבות
 }
 // תוקף חדש אחרי הוספת הזמנות: כל הזמנה מוסיפה VALID_MONTHS, מהמאוחר מבין (סוף התקופה הנוכחית, יום ההזמנה)
 function applyOrders_(until, orders) {
@@ -1259,6 +1295,99 @@ var ACTIONS = {
     var out = { ok: true, name: name, rechecks: rc.length };
     if (admin) out.url = file.getUrl();
     return out;
+  },
+
+  // ----- גיבוי מלא: כל קובץ שהדף בונה נשמר גם בעץ גיבוי נפרד בדרייב. בקשה: { token, rid, who, day, name, mime, b64 } (mime מתעלמים ממנו — הסוג נקבע בשרת לפי הסיומת). -----
+  // המיקום: <CFG.BACKUP_PARENT_FOLDER_ID, ואם ריק — ההורה הראשון של ROOT_FOLDER_ID, ובלעדיו שורש הדרייב> / BACKUP_FOLDER_NAME / BACKUP_REGISTRY_NAME / "<who> — <dd.mm.yyyy>" — מחוץ לעץ הבקשות, ולכן requestFolder_ דוחה כל תיקייה בו
+  // (saveFile / saveEnd / sendRequest / getRequest / saveRecheck מחזירות bad_folder), המייל מצרף רק מתיקיות בקשה, ו-myRequests / היומן אינם יודעים עליו. אין פעולה שמוחקת, מפרטת או קוראת ממנו — לאף מטיס.
+  // מי רואה את העץ נקבע בשיתוף של תיקיית ההורה, שהעץ יורש — לא בקוד. בדיקת שיתוף חובה בפריסה: README, "בדיקת שיתוף".
+  // תיקיית הבקשה נמצאת לפי ה-rid: קודם הזיכרון (rid ← מזהה תיקייה, מטמון ו-Script Properties; מאומת ב-getFolderById + ה-rid בתיאור), ורק כשאין — חיפוש לפי שם, חסום: "<שם>", "<שם> (2)"… עד BACKUP_MAX_CANDIDATES (בלי סריקת הרישום כולו).
+  // תיקייה שבתיאור שלה {rid, acct, n, b, v} ה-rid הזה היא התיקייה. acct = החשבון שפתח אותה (עקבת ביקורת; who הוא תווית תצוגה בלבד) — חשבון אחר שאינו מנהל מקבל forbidden ולא כותב דבר.
+  // n, b = כמה קבצים וכמה בייטים נכתבו אליה (בלי סריקה בכל קריאה; הם גם מקור התקרות), v = מספר הגרסה הגבוה ביותר שנתנו בה (בלי סריקה ליצירת מספר הגרסה הבא).
+  // הקובץ: sha256 של הבייטים בתיאורו. אותו שם ואותם בייטים — status:'same' בלי כתיבה; אותו שם ובייטים אחרים — הישן משנה שם ל-"<שם> (גרסה N)<סיומת>" והחדש נכתב בשם הרגיל (status:'versioned'); אחרת 'created'. לעולם לא נמחק ולא נשלח לפח דבר.
+  // תשובה: { ok, status, name, folder } — folder = שם התיקייה לתצוגה (למי שאינו מנהל: בלי סיומת (2) שנגרמה מבקשה של מישהו אחר); url של התיקייה — למנהל בלבד. אף מזהה או קישור דרייב לא חוזרים למטיס, גם לא בשגיאה.
+  // כשל דרייב/מכסה מוחזר כ-backup_failed / backup_quota בעברית, בלי הודעת החריגה הגולמית (היא נרשמת ביומן ההרצה בלבד). כל הפעולה רצה תחת נעילת הסקריפט של doPost, ולכן עלות הדרייב לקריאה חסומה במבנה:
+  // בקשה זכורה ≈ 10 קריאות; בקשה חדשה ≤ (BACKUP_MAX_CANDIDATES+1)*(1+BACKUP_MAX_SAME_NAME) + 15; גרסה — O(1) בלי קשר למספר הגרסאות. בנוסף: BACKUP_MAX_CALLS_PER_HOUR (כל קריאה נספרת), BACKUP_MAX_WRITES_PER_HOUR / PER_DAY, ותקציבי הנפח.
+  // סדר הדחיות — מהזולה ליקרה, כך שמי שכבר חרג אינו יכול להחזיק את הנעילה: (0 קריאות דרייב) תקרת הקריאות, קלט פסול, בעלות מהמטמון (forbidden), ובקשה שאינה זכורה של משתמש שחרג מתקציב הכתיבות / הנפח / התיקיות החדשות (rate) — כל אלה לפני רישום וחיפוש שם;
+  // (2 קריאות) forbidden מהזיכרון; (3-4 קריאות) תקציב כתיבות / נפח של בקשה זכורה ותקרות התיקייה — אחרי בדיקת 'same', שאינה צורכת תקציב; (עד ~99) חיפוש שם, רק לבקשה חדשה או שנגרעה מהזיכרון, רק למי שבתוך התקציבים, ולא יותר מ-BACKUP_MAX_NEW_FOLDERS_PER_HOUR בשעה לכל משתמש.
+  backupFile: function (r) {
+    var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
+    var admin = a.user.role === 'admin';
+    try {
+      // תקרת קריאות לשעה: נספרת לפני כל בדיקה אחרת, ולכן גם קריאה פסולה / same / forbidden צורכת ממנה. מנהל פטור
+      if (!admin && readRateHit_('bkc', a.name, CFG.BACKUP_MAX_CALLS_PER_HOUR)) return backupRate_('יותר מדי פעולות גיבוי בשעה האחרונה — נסו שוב בעוד זמן מה');
+      // קלט: הכול נבדק לפני כל קריאת דרייב, ורק מחרוזות (מערך/אובייקט במקום טקסט נדחה). כל מה שאחרי האימות בתוך try אחד: שום חריגה גולמית לא יוצאת (ראו backupFail_)
+      var rid = typeof r.rid === 'string' ? r.rid : '';
+      if (!/^[a-f0-9]{16,64}$/.test(rid)) return backupErr_('bad_rid', 'מזהה הבקשה אינו תקין');
+      var dd = backupDay_(r.day);
+      if (!dd) return backupErr_('bad_day', 'תאריך הבקשה אינו תקין');
+      var fname = backupFileName_(r.name);
+      if (!fname) return backupErr_('bad_file', 'סוג הקובץ אינו נתמך בגיבוי');
+      var b64 = typeof r.b64 === 'string' ? r.b64 : '';
+      // base64 תקני בלבד: אלף-בית, ריפוד רק בסוף, ואורך שהוא כפולה של 4. Utilities.base64Decode האמיתי עלול לזרוק על אורך אחר (וההדמיה מפענחת בסלחנות), ולכן הבדיקה כאן — דטרמיניסטית, לפני כל פענוח וכל קריאת דרייב, ועם bad_file ולא backup_failed. בלי סבלנות לרווחים (כמו saveRecheck)
+      if (!b64 || b64.length > CFG.MAX_FILE_B64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+\/]+={0,2}$/.test(b64)) return backupErr_('bad_file', 'הקובץ ריק, גדול מדי או אינו תקין');
+      var who = backupText_(typeof r.who === 'string' ? r.who : '', CFG.BACKUP_WHO_MAX) || backupText_(a.name, CFG.BACKUP_WHO_MAX) || CFG.SENDER_FALLBACK;
+      var base = who + ' — ' + dd, cache = CacheService.getScriptCache(), ownerKey = 'bko:' + sha256Hex_(rid).slice(0, 24);
+      // שכבת הגנה נוספת (מיטב המאמץ, עד 6 שעות — המטמון אינו מתמיד): מזהה בקשה שכבר נפתח בידי חשבון אחר נדחה בלי שום קריאת דרייב, גם כשהתווית who שונה.
+      // הבדיקה המתמדת היא ה-acct בתיאור התיקייה למטה (גם כשהתיקייה נמצאה לפי הזיכרון ולא לפי השם). מנהל פטור
+      var owner = cache.get(ownerKey);
+      if (owner && owner !== a.name && !admin) return backupErr_('forbidden', 'מזהה הבקשה שייך למשתמש אחר');
+      var bytes = Utilities.base64Decode(b64), size = bytes.length;
+      if (!size) return backupErr_('bad_file', 'הקובץ ריק');
+      var hash = bytesToHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, bytes));
+      // איתור תיקיית הבקשה: זיכרון (מאומת) ← אחרת חיפוש לפי שם. הרישום (והחיפוש) נדרשים רק כשהבקשה אינה זכורה
+      var folder = null, meta = null, registry = null, free = '', remembered = backupMemoGet_(rid, cache);
+      if (remembered) { var mf = backupMemoFolder_(remembered, rid); if (mf) { folder = mf.folder; meta = mf.meta; } }
+      var up = admin ? null : uploadUsed_(a.name, true);      // תקציבי הכתיבות והנפח של המשתמש: מטמון + Script Properties בלבד, בלי דרייב
+      if (!folder) {
+        // בקשה שאינה זכורה (אין רשומה, או שהיא לא אומתה מול הדרייב): כאן ורק כאן החיפוש לפי שם יקר (רישום + עד BACKUP_MAX_CANDIDATES+1 שמות). משתמש שכבר חרג מתקציב כתיבות / נפח / תיקיות חדשות נדחה לפניו, בלי שום קריאת דרייב:
+        // בקשה חדשה תיחסם בהמשך בכל מקרה, ובקשה ישנה שנגרעה מהזיכרון תקבל rate במקום 'same' עד שהתקציב מתאפס (בקשה זכורה אינה מושפעת: היא ממשיכה לקבל 'same' גם בתקרה). שום תוכן לא אובד — הקובץ נשאר אצל הדף ונשלח שוב. מנהל פטור
+        if (!admin) {
+          var over = backupBudgetHit_(up, size) || backupNewFolderHit_(a.name, cache);
+          if (over) return over;
+          var nk = backupNewKey_(a.name);
+          cache.put(nk, String((Number(cache.get(nk)) || 0) + 1), 3600);      // כל חיפוש שם נספר, גם כשנמצאה תיקייה קיימת (זיכרון שנגרע) או שהוא נגמר ב-forbidden: תקרה קשיחה על כמות החיפושים לשעה. נספר לפני החיפוש/היצירה (כמו saveBegin): כשל באמצע אינו מאפשר לולאה בלי תקרה
+        }
+        registry = backupRegistry_();
+        var found = backupFindFolder_(registry, base, rid); folder = found.folder; meta = found.meta; free = found.free;
+        if (folder) backupMemoPut_(rid, folder.getId(), cache);
+      }
+      if (folder && meta.acct !== a.name && !admin) return backupErr_('forbidden', 'מזהה הבקשה שייך למשתמש אחר');
+      if (!folder && !free) return backupErr_('backup_full', 'יש יותר מדי בקשות באותו שם ובאותו תאריך');
+      var hits = folder ? backupSameName_(folder, fname) : [], status = 'created';
+      var done = function (st) {
+        cache.put(ownerKey, meta.acct, 21600);
+        cache.put('bkf:' + backupMemoKey_(rid), folder.getId(), 21600);      // בקשה פעילה נשארת זכורה במטמון
+        var out = { ok: true, status: st, name: fname, folder: admin ? folder.getName() : backupDisplay_(folder.getName()) };
+        if (admin) out.url = folder.getUrl();
+        return out;
+      };
+      if (hits.some(function (f) { return backupSameBytes_(f, hash, size); })) return done('same');      // אותם בייטים כבר מגובים — בלי כתיבה ובלי צריכת תקציב
+      // מכאן כותבים (קובץ חדש או גרסה): תקציב הכתיבות והנפח האישי, תקרות התיקייה, ובתיקייה חדשה גם קצב פתיחת תיקיות
+      var budget = backupBudgetHit_(up, size); if (budget) return budget;
+      if (folder ? (meta.n >= CFG.BACKUP_MAX_FILES || meta.b + size > CFG.BACKUP_MAX_BYTES) : size > CFG.BACKUP_MAX_BYTES)
+        return backupErr_('backup_full', 'תיקיית הגיבוי של הבקשה מלאה (עד ' + CFG.BACKUP_MAX_FILES + ' קבצים או ' + Math.round(CFG.BACKUP_MAX_BYTES / 1048576) + 'MB) — פנו לתמיכה');
+      if (!folder) {
+        meta = { rid: rid, acct: a.name, n: 0, b: 0, v: 0 };
+        folder = registry.createFolder(free);
+        folder.setDescription(JSON.stringify(meta));
+        backupMemoPut_(rid, folder.getId(), cache);      // מיד אחרי היצירה: הקריאה הבאה (גם כשאינדקס החיפוש של דרייב עוד לא עודכן) מוצאת אותה לפי המזהה
+      }
+      if (hits.length) {      // אותו שם, בייטים אחרים: הישן נשמר בשם גרסה (לפני יצירת החדש — כשל באמצע משאיר הכול קיים, רק בשם אחר)
+        hits.forEach(function (f) { f.setName(backupVersionName_(folder, fname, meta)); });
+        status = 'versioned';
+      }
+      var file = folder.createFile(Utilities.newBlob(bytes, backupMime_(fname), fname));
+      // החיוב מיד אחרי הכתיבה ולפני כל פעולה אופציונלית: כשל ב-setDescription של הגיבוב (או בעדכון המונים) אינו משאיר כתיבה בלי חיוב, וכשל ב-createFile עצמו אינו מחויב.
+      // הגיבוב שלא נכתב אינו מאבד דבר: הניסיון החוזר מזהה את הקובץ לפי הבייטים ומחזיר 'same' (בלי כתיבה ובלי חיוב נוסף). מוני התיקייה נכתבים גם כשהגיבוב נכשל (finally), והכשל עצמו חוזר ללקוח כ-backup_failed
+      if (up) uploadAdd_(up, size);
+      meta.n++; meta.b += size;
+      try { file.setDescription('sha256:' + hash); }
+      finally { try { folder.setDescription(JSON.stringify(meta)); } catch (e1) { Logger.log('backupFile: עדכון המונים נכשל (הקובץ נשמר) — ' + String(e1 && e1.message || e1).slice(0, 300)); } }
+      return done(status);
+    } catch (err) {
+      return backupFail_(err);
+    }
   }
 };
 
@@ -1328,6 +1457,177 @@ function recheckStem_(t, sub, folder) {
   return stem;
 }
 
+/* ---------- גיבוי מלא (backupFile) — עזרים ---------- */
+function backupErr_(code, msg) { return { ok: false, error: code, message: msg }; }
+// חריגה מתקרת קצב/תקציב (קריאות, כתיבות, נפח, בקשות חדשות): אותו מבנה לכולן, kind 'backup' כדי שהדף יציג הודעת גיבוי ולא "יותר מדי שליחות"
+function backupRate_(msg) { return { ok: false, error: 'rate', scope: 'user', kind: 'backup', message: msg }; }
+// תקציב הכתיבות והנפח האישי (up = uploadUsed_(שם, true); null למנהל): null = בתוך התקציב, אחרת תשובת rate. מוכרע ממונים במטמון וב-Script Properties בלבד — בלי שום קריאת דרייב, ולכן אפשר לדחות בו לפני כל חיפוש
+function backupBudgetHit_(up, size) {
+  if (!up) return null;
+  if (up.wh >= CFG.BACKUP_MAX_WRITES_PER_HOUR || up.wd >= CFG.BACKUP_MAX_WRITES_PER_DAY)
+    return backupRate_('הגעתם למגבלת מספר הקבצים בגיבוי ה' + (up.wh >= CFG.BACKUP_MAX_WRITES_PER_HOUR ? 'שעתית (' + CFG.BACKUP_MAX_WRITES_PER_HOUR + ' בשעה)' : 'יומית (' + CFG.BACKUP_MAX_WRITES_PER_DAY + ' ביום)') + ' — נסו שוב מאוחר יותר');
+  if (up.h + size > CFG.BACKUP_MAX_BYTES_PER_HOUR || up.d + size > CFG.BACKUP_MAX_BYTES_PER_DAY)
+    return backupRate_('הגעתם למגבלת נפח הגיבוי ה' + (up.h + size > CFG.BACKUP_MAX_BYTES_PER_HOUR ? 'שעתית (' + Math.round(CFG.BACKUP_MAX_BYTES_PER_HOUR / 1048576) + 'MB בשעה)' : 'יומית (' + Math.round(CFG.BACKUP_MAX_BYTES_PER_DAY / 1048576) + 'MB ביום)') + ' — נסו שוב מאוחר יותר');
+  return null;
+}
+// מונה התיקיות החדשות של משתמש בשעה הנוכחית (מטמון). backupNewFolderHit_: null = יש עוד מקום, אחרת תשובת rate (גם זו מוכרעת מהמטמון בלבד)
+function backupNewKey_(name) { return 'bnf:' + sha256Hex_(name).slice(0, 16) + ':' + Math.floor(now_() / 3600000); }
+function backupNewFolderHit_(name, cache) {
+  return (Number(cache.get(backupNewKey_(name))) || 0) >= CFG.BACKUP_MAX_NEW_FOLDERS_PER_HOUR ? backupRate_('יותר מדי בקשות חדשות בשעה האחרונה — נסו שוב בעוד זמן מה') : null;
+}
+// כשל דרייב/מכסה: הודעה קבועה בעברית בלבד. חריגה גולמית (עם מזהים או פרטי שירות) נרשמת ביומן ההרצה ואינה חוזרת ללקוח — בניגוד ל-doPost, ששם מחזיר את הודעת החריגה (server)
+function backupFail_(err) {
+  var msg = String(err && err.message || err);
+  Logger.log('backupFile: ' + msg.slice(0, 300));
+  return /too many times|quota|storage|limit exceeded|rate limit/i.test(msg)
+    ? backupErr_('backup_quota', 'מכסת הדרייב של המערכת התמלאה זמנית — נסו שוב בעוד זמן מה, ואם זה חוזר פנו לתמיכה')
+    : backupErr_('backup_failed', 'הגיבוי בדרייב נכשל — נסו שוב בעוד רגע');
+}
+// סוגי הקבצים שהדף בונה ומוריד (Word, KML/KMZ, תמונות, JSON, ZIP, טקסט, PDF, CSV). הסוג (mime) נקבע בשרת לפי הסיומת — לא מהלקוח
+var BACKUP_EXT_RE_ = /\.(docx|kml|kmz|png|jpe?g|json|zip|txt|pdf|csv)$/;
+var BACKUP_MIME_ = { docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', kml: 'application/vnd.google-earth.kml+xml', kmz: 'application/vnd.google-earth.kmz', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg',
+  json: 'application/json', zip: 'application/zip', txt: 'text/plain', pdf: 'application/pdf', csv: 'text/csv' };
+function backupMime_(fname) { return BACKUP_MIME_[fname.slice(fname.lastIndexOf('.') + 1)] || 'application/octet-stream'; }
+// בנוסף ל-HIDDEN_RE_ (שמופעל ב-cleanFolderName_): תווי עיצוב בלתי נראים שנשארו — מקף רך, CGJ, מפריד תנועות מונגולי, U+2060-206F (מצרף מילים, מפעילים בלתי נראים), U+FFF9-FFFC, ותווי תגית (U+E0000-E007F, כזוג חלופי).
+// בנוי ב-fromCharCode כמו HIDDEN_CHARS_: הקוד עצמו אינו מכיל תווים בלתי נראים. LONE_SURROGATE_RE_ = חצי זוג חלופי בודד (נוצר מחיתוך אורך או מקלט פגום) — דרייב עלול לדחות שם כזה
+var BACKUP_HIDDEN_RE_ = new RegExp('[' + [[0xad, 0xad], [0x34f, 0x34f], [0x180e, 0x180e], [0x2060, 0x206f], [0xfff9, 0xfffc]].map(function (r) { return String.fromCharCode(r[0]) + (r[1] > r[0] ? '-' + String.fromCharCode(r[1]) : ''); }).join('')
+  + ']|' + String.fromCharCode(0xdb40) + '[' + String.fromCharCode(0xdc00) + '-' + String.fromCharCode(0xdc7f) + ']', 'g');
+var LONE_SURROGATE_RE_ = (function () {
+  var hi = '[' + String.fromCharCode(0xd800) + '-' + String.fromCharCode(0xdbff) + ']', lo = '[' + String.fromCharCode(0xdc00) + '-' + String.fromCharCode(0xdfff) + ']';
+  return new RegExp(hi + '(?!' + lo + ')|(?<!' + hi + ')' + lo, 'g');
+})();
+// שם מבקש לשם תיקייה: ללא מפרידי נתיב ותווים אסורים (cleanFolderName_), ללא בקרה/כיווניות/בלתי נראים, רווחים מכווצים, עד max תווים; ריק אם לא נשאר דבר
+function backupText_(s, max) {
+  var t = cleanFolderName_(String(s || '').slice(0, 500).replace(BACKUP_HIDDEN_RE_, ' ').replace(LONE_SURROGATE_RE_, '')).slice(0, max);
+  return t.replace(LONE_SURROGATE_RE_, '').trim();
+}
+// שם קובץ: cleanFileName_ (חותך את השם ולא את הסיומת) + ניקוי הבלתי נראים, ורק סיומת מהרשימה. שם ארוך בצורה מופרכת (מעל 4096 תווים) או סיומת אחרת — '' (נדחה)
+function backupFileName_(s) {
+  if (typeof s !== 'string' || s.length > 4096) return '';
+  var n = cleanFileName_(s.replace(BACKUP_HIDDEN_RE_, ' ').replace(LONE_SURROGATE_RE_, '')).replace(LONE_SURROGATE_RE_, '');
+  return BACKUP_EXT_RE_.test(n) ? n : '';
+}
+// day (YYYY-MM-DD) → "dd.mm.yyyy", או null: חייב להיות תאריך לוח אמיתי (30 בפברואר נדחה, ולא מתגלגל ל-1 במרץ) ובטווח [היום-BACKUP_DAYS_BACK, היום+BACKUP_DAYS_FWD] לפי שעון ישראל
+function backupDay_(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+  var ms = new Date(day + 'T00:00:00Z').getTime();
+  if (!(ms > 0) || new Date(ms).toISOString().slice(0, 10) !== day) return null;
+  var diff = Math.round((ms - new Date(dayKey_() + 'T00:00:00Z').getTime()) / 86400000);
+  return (diff >= -CFG.BACKUP_DAYS_BACK && diff <= CFG.BACKUP_DAYS_FWD) ? day.slice(8) + '.' + day.slice(5, 7) + '.' + day.slice(0, 4) : null;
+}
+// ההורה של עץ הגיבוי: CFG.BACKUP_PARENT_FOLDER_ID אם הוגדר, ואחרת ההורה הראשון של ROOT_FOLDER_ID (ובלעדיו שורש הדרייב של הבעלים). תמיד מחוץ לעץ הבקשות: אם ההגדרה שגויה עד כדי כך שההורה הוא התיקייה הראשית עצמה
+// (ROOT_FOLDER_ID הוא שורש הדרייב), או — כשהוגדר הורה — שהוא התיקייה הראשית או אחד מצאצאיה, נכשלים סגור ולא יוצרים גיבוי בתוך עץ הבקשות. הבדיקה רצה רק כשהרישום אינו זכור (יצירה / החלפת הגדרה)
+function backupParent_() {
+  var pid = String(CFG.BACKUP_PARENT_FOLDER_ID || ''), parent;
+  if (pid) parent = DriveApp.getFolderById(pid);
+  else { var ps = DriveApp.getFolderById(CFG.ROOT_FOLDER_ID).getParents(); parent = ps.hasNext() ? ps.next() : DriveApp.getRootFolder(); }
+  if (!parent || parent.getId() === CFG.ROOT_FOLDER_ID) throw new Error('backup_parent');
+  if (pid) {      // הורה מוגדר: אף אחד מאבותיו אינו התיקייה הראשית (עד 12 רמות; עמוק מזה — אי אפשר להוכיח, נכשלים סגור)
+    var cur = parent, depth = 0;
+    while (cur) {
+      if (cur.getId() === CFG.ROOT_FOLDER_ID || ++depth > 12) throw new Error('backup_parent');
+      var up = cur.getParents(); cur = up.hasNext() ? up.next() : null;
+    }
+  }
+  return parent;
+}
+// תיקיית הרישום: <הורה> / BACKUP_FOLDER_NAME / BACKUP_REGISTRY_NAME. נוצרת לפי דרישה ובלי כפילויות (childFolder_ מדלג על תיקיות שבפח; קריאה שנייה מוצאת ואינה יוצרת).
+// המזהה זכור (מטמון 6 שעות + Script Properties 'BKREG', מפתח = גיבוב ההגדרות, כך ששינוי שם/הורה/תיקייה ראשית מייצר עץ חדש) ומאומת (getFolderById, לא בפח, אותו שם): בלי זה, אינדקס החיפוש של דרייב שמתעדכן באיחור
+// היה יוצר עץ כפול בבקשה השנייה (childFolder_ מחפש לפי שם), וכל קריאה הייתה עולה ארבע-חמש קריאות דרייב מיותרות
+// שינוי הגדרה — גם איפוס לא מכוון של BACKUP_PARENT_FOLDER_ID בהדבקת Code.gs חדש — פותח עץ חדש בלי כשל ובלי אזהרה: אי אפשר להבדיל בין שינוי מכוון (README, "בדיקת שיתוף", סעיף 5) לאיפוס, ובקשות זכורות ממשיכות לעץ הקודם. לכן ה-README מורה לבדוק את ההורה והשיתוף אחרי כל עדכון
+function backupRegistry_() {
+  var cache = CacheService.getScriptCache(), rootName = cleanFolderName_(CFG.BACKUP_FOLDER_NAME) || 'גיבוי', regName = cleanFolderName_(CFG.BACKUP_REGISTRY_NAME) || 'רישום בקשות טיסה';
+  var ck = sha256Hex_([CFG.ROOT_FOLDER_ID, String(CFG.BACKUP_PARENT_FOLDER_ID || ''), rootName, regName].join('|')).slice(0, 16), id = cache.get('bkr:' + ck);
+  if (!id) { var p = readJsonProp_('BKREG'); if (p && p.k === ck && typeof p.id === 'string') id = p.id; }
+  if (id) { try { var g = DriveApp.getFolderById(id); if (!g.isTrashed() && g.getName() === regName) { cache.put('bkr:' + ck, id, 21600); return g; } } catch (e) { /* לא קיים / אין גישה — בונים מחדש */ } }
+  var none = {}, reg = childFolder_(childFolder_(backupParent_(), rootName, none), regName, none);
+  cache.put('bkr:' + ck, reg.getId(), 21600);
+  props_().setProperty('BKREG', JSON.stringify({ k: ck, id: reg.getId() }));
+  return reg;
+}
+// ----- זיכרון rid ← מזהה תיקיית הבקשה. מטמון ('bkf:', 6 שעות) ו-Script Properties ('BKM': {m: {<גיבוב-rid 16 תווים>: [מזהה, שעה]}} — עד BACKUP_MEMO_MAX רשומות ו-8KB, הישנות נגרעות) -----
+function backupMemoKey_(rid) { return sha256Hex_(rid).slice(0, 24); }
+function backupMemoGet_(rid, cache) {
+  var k = backupMemoKey_(rid), id = cache.get('bkf:' + k);
+  if (id) return id;
+  var o = readJsonProp_('BKM'), e = (o && o.m && typeof o.m === 'object') ? o.m[k.slice(0, 16)] : null;
+  return (Array.isArray(e) && typeof e[0] === 'string') ? e[0] : '';
+}
+// התיקייה הזכורה, אם היא עדיין תיקיית הבקשה הזו: קיימת, לא בפח (כולל בפח דרך הורה), ובתיאור שלה אותו rid. אחרת null — והחיפוש לפי שם ירוץ. הזיכרון נכתב רק בשרת, והאימות מגן גם מפני מזהה שהוחלף/נמחק
+function backupMemoFolder_(id, rid) {
+  var f; try { f = DriveApp.getFolderById(String(id)); } catch (e) { return null; }
+  if (!f || f.isTrashed()) return null;
+  var m = backupMeta_(f);
+  return (m && m.rid === rid) ? { folder: f, meta: m } : null;
+}
+function backupMemoPut_(rid, id, cache) {
+  var k = backupMemoKey_(rid), k16 = k.slice(0, 16), h = Math.floor(now_() / 3600000), oldest = h - CFG.BACKUP_MEMO_DAYS * 24;
+  cache.put('bkf:' + k, id, 21600);
+  var o = readJsonProp_('BKM'), m = (o && o.m && typeof o.m === 'object' && !Array.isArray(o.m)) ? o.m : {}, keys = [k16];
+  Object.keys(m).filter(function (x) { return x !== k16 && Array.isArray(m[x]) && typeof m[x][0] === 'string' && Number(m[x][1]) >= oldest; })
+    .sort(function (x, y) { return Number(m[y][1]) - Number(m[x][1]); }).forEach(function (x) { keys.push(x); });      // החדשה ראשונה, אחריה הצעירות ביותר
+  keys = keys.slice(0, Math.max(1, CFG.BACKUP_MEMO_MAX));
+  var out = {}, size = 0;
+  keys.forEach(function (x, i) { var e = x === k16 ? [id, h] : [String(m[x][0]), Number(m[x][1])], len = x.length + e[0].length + 16; if (i === 0 || size + len < 8000) { out[x] = e; size += len; } });
+  props_().setProperty('BKM', JSON.stringify({ m: out }));
+}
+// שם התיקייה כפי שמטיס רואה אותו: בלי הסיומת " (2)" / " [<8 תווים>]" (שהייתה מגלה שמטיס אחר פתח בקשה באותו שם ותאריך). השם תמיד מסתיים בתאריך, ולכן הסיומת אינה חלק מהשם עצמו
+function backupDisplay_(name) { return String(name).replace(/ \(\d+\)$| \[[a-f0-9]{8}\]$/, ''); }
+// תיאור תיקיית בקשה בגיבוי: {rid, acct, n, b, v} — או null (תיקייה שאינה שלנו / בלי תיאור תקין). n, b = קבצים ובייטים שנכתבו אליה, v = מספר הגרסה הגבוה ביותר שניתן בה
+function backupMeta_(folder) {
+  var o = null;
+  try { o = JSON.parse(String(folder.getDescription() || '')); } catch (e) { o = null; }
+  return (o && typeof o === 'object' && !Array.isArray(o) && typeof o.rid === 'string') ? { rid: o.rid, acct: String(o.acct || ''), n: Math.max(0, Number(o.n) || 0), b: Math.max(0, Number(o.b) || 0), v: Math.max(0, Math.floor(Number(o.v)) || 0) } : null;
+}
+// מחפש את תיקיית ה-rid ברישום לפי שמות המועמדים בלבד (כשהבקשה אינה זכורה): base, base (2), base (3)… עד BACKUP_MAX_CANDIDATES, ואחריהם שם שנגזר מה-rid עצמו — "base [<8 תווים ראשונים של ה-rid>]" —
+// כדי שמי שממלא את כל השמות של שם ותאריך מסוימים בבקשות משלו לא יחסום מטיס אחר באותו שם (ההורדה נחסמת כשהגיבוי נכשל).
+// שם שאין תיקייה (לא בפח) בשמו הוא "חסר": הראשון מהם הוא השם הפנוי ליצירה (free), אבל החיפוש ממשיך עוד BACKUP_GAP_TOLERANCE שמות — תיקייה שנזרקה לפח באמצע הרצף ("base (3)", ש-getFoldersByName אינו מחזיר,
+// או שהחזיר ואנו מדלגים עליה) אינה מסתירה את "base (4)". לכל שם נבדקות עד BACKUP_MAX_SAME_NAME תיקיות (לפי התיאור). אין סריקה של הרישום (מאות/אלפי תיקיות)
+// מחזיר {folder, meta} כשנמצאה; {folder:null, free:<שם פנוי>} כשלא; {folder:null, free:''} רק כשכל השמות תפוסים, גם זה הנגזר מה-rid (בתיקייה של בקשה אחרת)
+function backupFindFolder_(registry, base, rid) {
+  var free = '', gap = 0, last = CFG.BACKUP_MAX_CANDIDATES;
+  for (var i = 1; i <= last + 1; i++) {
+    var name = i === 1 ? base : i <= last ? base + ' (' + i + ')' : base + ' [' + rid.slice(0, 8) + ']', it = registry.getFoldersByName(name), any = false, seen = 0;
+    while (it.hasNext() && seen < CFG.BACKUP_MAX_SAME_NAME) {
+      var f = it.next();
+      if (f.isTrashed()) continue;
+      any = true; seen++;
+      var m = backupMeta_(f);
+      if (m && m.rid === rid) return { folder: f, meta: m, free: '' };
+    }
+    if (any) { gap = 0; continue; }
+    if (!free) free = name;
+    if (++gap > CFG.BACKUP_GAP_TOLERANCE) break;
+  }
+  return { folder: null, meta: null, free: free };
+}
+// קבצים (לא בפח) בשם הזה בתיקייה — בדרך כלל אחד או אפס
+function backupSameName_(folder, fname) {
+  var it = folder.getFilesByName(fname), out = [];
+  while (it.hasNext() && out.length < 20) { var f = it.next(); if (!f.isTrashed()) out.push(f); }
+  return out;
+}
+// האם הקובץ הקיים זהה בבייטים: לפי הגיבוב בתיאורו ("sha256:<hex>"). קובץ בלי גיבוב תקין (נוצר ידנית, או שהכתיבה נקטעה אחרי יצירתו) — משווים את הבייטים עצמם, רק כשהגודל זהה
+function backupSameBytes_(f, hash, size) {
+  var m = /^sha256:([0-9a-f]{64})$/.exec(String(f.getDescription() || ''));
+  if (m) return m[1] === hash;
+  if (f.getSize() !== size) return false;
+  return bytesToHex_(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, f.getBlob().getBytes())) === hash;
+}
+// "<שם> (גרסה N)<סיומת>": N = מונה התיקייה (meta.v, הגרסה הגבוהה ביותר שניתנה בה — לכל הקבצים יחד, ולכן המספרים אינם רצופים לכל קובץ) + 1, כך שמספר הגרסה אינו תלוי בכמות הגרסאות הקודמות.
+// שם שכבר תפוס (קובץ שנוצר ידנית, מונה שלא נשמר, תיקייה מגרסת קוד קודמת) — לא נדרס: בודקים עד BACKUP_VERSION_PROBES מספרים עוקבים, ואחר כך עוברים פעם אחת על רשימת הקבצים (חסום) ולוקחים את הגבוה ביותר + 1. meta.v מתעדכן
+function backupVersionName_(folder, fname, meta) {
+  var m = /^([\s\S]*)(\.[A-Za-z0-9]{1,5})$/.exec(fname), stem = m ? m[1] : fname, ext = m ? m[2] : '', n = (Number(meta.v) || 0) + 1;
+  var nm = function (k) { return stem + ' (גרסה ' + k + ')' + ext; };
+  for (var p = 0; p < CFG.BACKUP_VERSION_PROBES; p++, n++) {
+    if (!folder.getFilesByName(nm(n)).hasNext()) { meta.v = n; return nm(n); }
+  }
+  var max = n - 1, re = /\(גרסה (\d+)\)(?:\.[A-Za-z0-9]{1,5})?$/, it = folder.getFiles(), seen = 0;
+  while (it.hasNext() && seen++ < CFG.BACKUP_MAX_FILES * 2) { var x = re.exec(String(it.next().getName())); if (x) max = Math.max(max, Number(x[1]) || 0); }
+  meta.v = max + 1;
+  return nm(max + 1);
+}
+
 // הצהרת המבקש כפי שהדפדפן מדווח ב-saveEnd: {v: גרסת הנוסח (yyyy-mm-dd), at: מועד האישור ISO}. כל דבר אחר — null (הבקשה לא תסומן מוכנה)
 function declOf_(d) {
   if (!d || typeof d !== 'object') return null;
@@ -1366,13 +1666,17 @@ function folderUsage_(folder, exceptName) {
   return out;
 }
 // נפח העלאה של משתמש: שעתי (CacheService) ויומי (Script Properties, כי המטמון מוגבל ל-6 שעות). נמדדים בייטים שנכתבו (לא מה שנשמר): setTrashed לא מפנה מקום בדרייב
-function uploadUsed_(name) {
-  var uh = sha256Hex_(name).slice(0, 16), cache = CacheService.getScriptCache(), hk = 'up:' + uh + ':' + Math.floor(now_() / 3600000), bk = 'B:' + uh, day = dayKey_(), d = readJsonProp_(bk);
-  return { hk: hk, bk: bk, day: day, h: Number(cache.get(hk)) || 0, d: (d && d.d === day) ? Number(d.b) || 0 : 0 };
+// backup (לא חובה): true = תקציב הגיבוי (backupFile) — מפתחות נפרדים ('bup:' / 'BK:'), כך שגיבוי אינו צורך את תקציב השמירה בתיקיית הבקשה ולהפך.
+// בתקציב הגיבוי נספרות גם כתיבות (מספר קבצים, בנפרד מהנפח): wh = בשעה הנוכחית (מטמון, 'bkw:'), wd = ביום (באותה רשומת BK: שבה הנפח היומי)
+function uploadUsed_(name, backup) {
+  var uh = sha256Hex_(name).slice(0, 16), cache = CacheService.getScriptCache(), hour = Math.floor(now_() / 3600000), hk = (backup ? 'bup:' : 'up:') + uh + ':' + hour, bk = (backup ? 'BK:' : 'B:') + uh, day = dayKey_(), d = readJsonProp_(bk), cur = !!(d && d.d === day);
+  return { hk: hk, bk: bk, wk: 'bkw:' + uh + ':' + hour, day: day, backup: !!backup, h: Number(cache.get(hk)) || 0, d: cur ? Number(d.b) || 0 : 0, wh: backup ? Number(cache.get('bkw:' + uh + ':' + hour)) || 0 : 0, wd: (backup && cur) ? Number(d.w) || 0 : 0 };
 }
 function uploadAdd_(u, bytes) {
-  CacheService.getScriptCache().put(u.hk, String(u.h + bytes), 3600);
-  props_().setProperty(u.bk, JSON.stringify({ d: u.day, b: u.d + bytes }));
+  var cache = CacheService.getScriptCache(), rec = { d: u.day, b: u.d + bytes };
+  cache.put(u.hk, String(u.h + bytes), 3600);
+  if (u.backup) { cache.put(u.wk, String(u.wh + 1), 3600); rec.w = u.wd + 1; }
+  props_().setProperty(u.bk, JSON.stringify(rec));
 }
 // בקשות "פתוחות" של משתמש: לא נשלחו חי ונגעו בהן בתוך LOG_KEEP_DAYS הימים האחרונים
 function openRequests_(log, user, t) {

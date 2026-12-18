@@ -1,14 +1,17 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* הפקת הטופס (נספח ג׳), דף הבדיקות, KML וטקסט המייל מתוצאת הניתוח (request/core.js). בלי DOM — נבדק ב-Node. */
 (function (root, factory) {
-  // lazy(name): מודולי שלב ב׳ (parties, recheck) נטענים עצלנית ובאופן רופף — סקריפט חסר/שגוי = הפיצ׳ר כבוי (null), והפלט כמו בשלב א׳
+  // lazy(name): מודולי שלב ב׳ (parties, recheck) והודעות ותזכורות (advisory) נטענים עצלנית ובאופן רופף — סקריפט חסר/שגוי = הפיצ׳ר כבוי (null), והפלט כמו בשלב א׳
   if (typeof module === "object" && module.exports) module.exports = factory(require("./core.js"), n => { try { return require("./" + n + ".js"); } catch (e) { return null; } });
-  else root.ReqOut = factory(root.ReqCore, n => (n === "parties" ? root.ReqParties : n === "recheck" ? root.ReqRecheck : null) || null);
+  else root.ReqOut = factory(root.ReqCore, n => (n === "parties" ? root.ReqParties : n === "recheck" ? root.ReqRecheck : n === "advisory" ? root.ReqAdvisory : null) || null);
 })(typeof self !== "undefined" ? self : this, function (C, lazy) {
   "use strict";
   /* שלב ב׳ — ממשק (כל התוספות כבויות כשהדגל כבוי, כשהמודול לא נטען או כשהמתקשר לא מעביר את האפשרות: הפלט זהה לשלב א׳):
      docxModel(res, data, cfg, {…, parties: שורות ReqParties, partiesDropped, partiesFailed}) ← model.parties (טקסט רגיל) ← ReqDocx.build מוסיף את העמוד; partiesHtml(model.parties) ← עמוד המסך (div.paper.parties)
      mail(res, cfg, {parties: שורות | {total, done}, update: {sentAt}}) ← שורת "• דיווח לגורמים נוספים: …" ו/או מייל עדכון (subject = הנושא הרגיל לשרת; subjectFull = עם קידומת העדכון, ל-mailto/העתקה)
-     recheckDocxModel(res, data, cfg, ReqRecheck.sinceModel(…), {now, includeChecks}) ← ReqDocx.buildRecheck(model) = קובץ ה-Word של הבדיקה החוזרת (ZIP); null כשהדגל כבוי */
+     recheckDocxModel(res, data, cfg, ReqRecheck.sinceModel(…), {now, includeChecks}) ← ReqDocx.buildRecheck(model) = קובץ ה-Word של הבדיקה החוזרת (ZIP); null כשהדגל כבוי
+     הודעות ותזכורות לידיעת המבקש (features.advisories, ברירת מחדל פעיל): docxModel(res, data, cfg, {…, advisories: ReqAdvisory.compute(…), advisoryAck: {id:true}}) מוסיף בסוף model.checks (דף הבדיקות בלבד — לא שדות הטופס, לא המייל, לא ההצהרה) שורת פתיחה ושורה לכל הודעה
+       (״סומן אישור״ / ״לא אושר על ידי המבקש — באחריותו המלאה״; משפט האחריות כשיש הודעה שלא אושרה). בלי advisories (או דגל כבוי, או מודול חסר) המודל זהה לקודם בייט-בבייט; מסך ו-Word מציגים את אותן שורות (ui.js ו-docx.js מציגים model.checks כמות שהוא) */
   const E = C.esc;
   const dLabel = d => (d < 1 ? "בתוך השטח" : C.fmtDist(d));
 
@@ -359,7 +362,8 @@
     const wd = res.workingDays, r78 = rule09(data, "7ח");
     return (wd != null ? "ימים א׳–ה׳ מיום ההגשה (" + E(res.todayYmd.split("-").reverse().join(".")) + ") ועד תחילת הפעילות: <b>" + wd + "</b> (המערכת אינה מנכה חגים — אם יש חג בטווח, יש לספור ידנית). הנוהל (א-11 סעיף 6.ב) דורש לפחות " + cfg.thresholds.min_working_days + " ימי עבודה. " : "") +
       "א-11 סעיף 3.ד.4: ״יש להגיש את התכנית בשנית למודיעין טיס יום טרם ביצוע הטיסה במייל <span dir='ltr'>" + E(cfg.mail.fpl) + "</span>״. לעומת זאת בפרק ב-09 סעיף 6(ד) (מצוטט בדף הבדיקות): בסגירה אווירית מאושרת אין חובה להגיש תכנית טיסה, ונדרש אישור מראש מיחידת הנת״א ודיווח אחרי הנחיתה. המערכת אינה מכריעה איזה מהם חל על הפעילות — יש לבדוק מול מודיעין טיס." +
-      (r78 ? " הערה: " + E(r78.ref) + " מציין 5 ימי עבודה מראש (״" + E(r78.text) + "״), בעוד פרק א-11 סעיף 6.ב (עדכון 1/26) מחייב לפחות " + cfg.thresholds.min_working_days + "; הבדיקה כאן לפי " + cfg.thresholds.min_working_days + "." : "");
+      // הנוסח המלא של 7(ח) כבר מוצג כלשונו בשורה ״הפעלה שמחייבת בקשת סגירה אווירית״ שבדף הבדיקות — כאן הפניה בלבד (ציטוט אחד בדף). ההערה על 5 מול 7 ימי עבודה מופיעה פעם אחת, עם הפניית א-11 אחת (6.ב): במשפט הראשון כשיש ספירת ימים, אחרת בהערה עצמה
+      (r78 ? " הערה: " + E(r78.ref) + " מציין 5 ימי עבודה מראש (הנוסח המלא בשורה ״" + E(RULE_ROWS.find(x => x[0] === "7ח")[1]) + "״ בדף הבדיקות)" + (wd != null ? ", לעומת " + cfg.thresholds.min_working_days + " בנוהל א-11 שלמעלה" : ", בעוד הנוהל (א-11 סעיף 6.ב) דורש לפחות " + cfg.thresholds.min_working_days + " ימי עבודה") + "; הבדיקה כאן לפי " + cfg.thresholds.min_working_days + "." : "");
   }
   /* ---------- סיכום והגשה: סעיף 5 בדף הבדיקות למי שאין לו תצוגה מתקדמת ---------- */
   // במקום סעיף ההגשה המלא (submissionHtml, עם הפניות לנוהל) — סיכום קצר בנקודות: מה נמצא בסריקה וכמה ימי עבודה יש עד הפעילות. בלי שום הפניה לפרק, סעיף או עמוד בפמ״ת, ובלי הנחיה להגיש מחדש תכנית טיסה או לפנות למודיעין טיס (החלטת בעל המערכת).
@@ -393,6 +397,7 @@
     return "<b>הערות המבקש" + (d ? " (סיור באתר ב-" + C.ddmmyyyy(d) + ")" : "") + ":</b> " + E(notes).replace(/\r?\n/g, "<br>");
   }
   // o: {images:{aerial,street,overview,region} (כל אחד {bytes,w,h} או null), providerName, providerNames:{aerial,street,overview,region}, includeChecks, draft, review (טקסט), creator, adv (תצוגה מתקדמת של המבקש: true = סעיף ההגשה המלא; אחרת סיכום קצר),
+  //     advisories (מערך ReqAdvisory.compute) ו-advisoryAck ({id:true}) — שורות ״הודעות ותזכורות לידיעת המבקש״ בסוף דף הבדיקות (advisoryRows),
   //     parties (שלב ב׳: מערך שורות ReqParties — עמוד "דיווח לגורמים נוספים" אחרי התמונות ולפני דף הבדיקות; [] = עמוד עם "לא נמצאו גורמים"), partiesDropped (מספר שורות שנחתכו בתקרה), partiesFailed (בניית הרשימה נכשלה)}
   function docxModel(res, data, cfg, o) {
     o = o || {};
@@ -416,7 +421,7 @@
       includeChecks: !!o.includeChecks,
       checkPoint: C.dmsLat(inp.lat) + " " + C.dmsLon(inp.lon) + " · ירוק: " + res.R + " מ׳ · כתום: עד " + 2 * res.R + " מ׳ · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)",
       visitNote: visitNoteHtml(res),
-      checks: buildChecks(res, data, cfg).map(r => [r[0], r[1], r[2]]),
+      checks: buildChecks(res, data, cfg).map(r => [r[0], r[1], r[2]]).concat(advisoryRows(o, cfg, data)),
       coverage: (function () { const c = buildCoverage(res, data, cfg); return { groups: c.groups, censusOnly: c.censusOnly.map(i => ({ title: i.title, dist: dLabel(i.d) })), censusMore: c.censusMore }; })(),
       dayNightHead: ["תאריך", "זריחה", "שקיעה", "שעות יום בחלון", "שעות לילה בחלון"],
       dayNight: res.sun.map(r => ["יום " + r.dayName + " " + C.ddmmyyyy(r.date), r.sunrise, r.sunset, C.fmtHM(r.dayMin), C.fmtHM(r.nightMin)]),
@@ -434,6 +439,22 @@
     // דיווח לגורמים נוספים (שלב ב׳, features.parties): o.parties = מערך השורות (גם ריק). דגל כבוי / מודול לא נטען / o.parties חסר ← אין מפתח parties בכלל, והמודל זהה לשלב א׳
     if (Array.isArray(o.parties)) { const pm = partiesPage(o.parties, cfg, { now, dropped: o.partiesDropped, failed: o.partiesFailed }); if (pm) model.parties = pm; }
     return model;
+  }
+
+  /* ---------- הודעות ותזכורות לידיעת המבקש (features.advisories): שורות בסוף טבלת הבדיקות ---------- */
+  // הרשימה (o.advisories) מחושבת מחוץ ל-output.js (ReqAdvisory.compute) ומגיעה כקלט; כאן רק הצגתה. נכנס רק לדף הבדיקות (כמו ״אישור סקירה אנושית״): שדות הטופס שנשלחים למשרד נוטאם, המייל וההצהרה לא משתנים
+  // דגל כבוי / מודול חסר / רשימה ריקה או לא מערך ← [] (המודל כמו קודם). כשל פנימי בהצגה ← שורה אחת עם נוסח הכשל (לא שתיקה ולא חריגה: docxModel בנתיב השליחה)
+  // data (אופציונלי): כללי ב-09 שבדף הבדיקות כבר מציג כלשונם (RULE_ROWS) — ציטוט זהה בהודעה מוחלף בהפניה לשורה, כך שנוסח סעיף 7(ה) / 7(ח) / 7(ד) מופיע פעם אחת בדף
+  function advisoryRows(o, cfg, data) {
+    o = o || {};
+    if (!Array.isArray(o.advisories) || !o.advisories.length) return [];
+    const A = lazy("advisory");
+    if (!A || typeof A.enabled !== "function" || typeof A.reportRows !== "function" || !A.enabled(cfg)) return [];
+    try {
+      const pageRows = {}; RULE_ROWS.forEach(([id, title]) => { const r = rule09(data, id); if (r && typeof r.text === "string") pageRows[id] = { title, text: r.text }; });
+      return A.reportRows(o.advisories, o.advisoryAck, cfg, E, { pageRows }).map(r => [r[0], r[1], r[2]]);
+    }
+    catch (e) { return [[(A.TEXT && A.TEXT.section) || "הודעות ותזכורות לידיעת המבקש", "—", E((A.TEXT && A.TEXT.failed) || "לא ניתן היה להציג את ההודעות והתזכורות")]]; }
   }
 
   /* ---------- דיווח לגורמים נוספים (שלב ב׳, features.parties): עמוד נלווה ב-Word/מסך + שורה במייל ---------- */
@@ -642,5 +663,5 @@
   }
 
   return { isRoute, routeCorners, routeF8Head, fileBase, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
-    partiesPage, partiesHtml, partiesMailLine, recheckDocxModel, mailUpdate };
+    partiesPage, partiesHtml, partiesMailLine, advisoryRows, recheckDocxModel, mailUpdate };
 });

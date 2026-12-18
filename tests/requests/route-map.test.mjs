@@ -1,11 +1,12 @@
 /* תמונות המפה של נתיב (js/mapimg.js): גודל, תצוגה והתאמת זום, פריסת הציור בפיקסלים, תגיות, מקרא ותיבת הכיתוב — פונקציות טהורות, ובנוסף הרצת render על קנבס מדומה (בלי דפדפן).
    הציור עצמו (פיקסלים, אריחים) נבדק בדפדפן ב-e2e. המעגל (בלי res.area) נבדק כאן רק כשוויון לנוסחה הישנה של viewFor. */
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import path from "node:path"; import vm from "node:vm"; import { fileURLToPath } from "node:url"; import { createRequire } from "node:module";
+import { forceFlagsOn } from "../helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (בלי תלות בערכים שנשלחו; ראו helpers/config.mjs)
 const require = createRequire(import.meta.url), ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const C = require(path.join(ROOT, "members-k38p/requests/js/core.js")), LY = require(path.join(ROOT, "members-k38p/requests/js/maplayers.js"));
 const SRC = fs.readFileSync(path.join(ROOT, "members-k38p/requests/js/mapimg.js"), "utf8");
 const J = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
-const cfg = J("members-k38p/requests/config.json");
+const cfg = forceFlagsOn(J("members-k38p/requests/config.json"));
 
 // ---- טעינת mapimg.js כמו בדפדפן (self.ReqCore → self.ReqMap), וקנבס מדומה שמתעד קריאות ----
 let calls = [];

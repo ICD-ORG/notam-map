@@ -48,26 +48,35 @@ export function makeEnv() {
   let seq = 0;
   const mails = [];
   // מונה קריאות דרייב (לבדיקות כמו "בלי קריאת דרייב לכל שורה"): driveCalls.n = סך הכול, driveCalls.by = לפי פעולה, reset() מאפס. אינו משנה שום התנהגות
-  const driveCalls = { n: 0, by: {}, reset() { this.n = 0; this.by = {}; } };
-  const tick = op => { driveCalls.n++; driveCalls.by[op] = (driveCalls.by[op] || 0) + 1; };
+  // iter = כמה פריטים נמשכו מאיטרטורים של רשימות (getFiles / getFoldersByName / getFilesByName .next()) — עבודה שאינה "קריאה" נפרדת ולכן אינה נספרת ב-n / by, אבל חשובה לבדיקת סריקות חסומות
+const driveCalls = { n: 0, by: {}, iter: 0, reset() { this.n = 0; this.by = {}; this.iter = 0; } };
+  // hooks.onDrive(op, arg): מאפשר לבדיקה להפיל פעולת דרייב בשמה (למשל לזרוק "Service invoked too many times for one day: drive." ב-createFile). נקרא רק מפעולות שכבר נספרות; אינו משנה שום התנהגות כשאינו מוגדר
+  const tick = (op, arg) => { driveCalls.n++; driveCalls.by[op] = (driveCalls.by[op] || 0) + 1; if (hooks.onDrive) hooks.onDrive(op, arg); };
   const fileApi = file => ({
     getId: () => file.id, getUrl: () => "https://drive/file/" + file.id, getName: () => file.name, getSize: () => { tick("getSize"); return file.bytes.length; },
+    // תיאור, שינוי שם ומצב פח של קובץ (כמו File ב-DriveApp). פעולות חדשות נספרות בשמות משלהן, כך שספירות הפעולות הקיימות (driveCalls.by) אינן משתנות
+    getDescription: () => { tick("getDescription"); return file.description || ""; }, setDescription: d => { tick("setDescription", file.name); file.description = String(d); },
+    setName: n => { tick("setFileName", n); file.name = String(n); }, isTrashed: () => !!file.trashed,
     setTrashed: t => { tick("setTrashed"); file.trashed = t; }, setContent: c => { tick("setContent"); if (fail.logWrite && file.name.startsWith("_")) throw new Error("drive write failed"); file.bytes = Buffer.from(String(c), "utf8"); },
-    getBlob: () => { tick("getBlob"); return { bytes: file.bytes, mime: file.mime, name: file.name, getDataAsString: () => file.bytes.toString("utf8") }; },
+    getBlob: () => { tick("getBlob"); return { bytes: file.bytes, mime: file.mime, name: file.name, getDataAsString: () => file.bytes.toString("utf8"), getBytes: () => signed(file.bytes) }; },
   });
   const mkFolder = f => ({
-    getId: () => f.id, getUrl: () => "https://drive/" + f.id, getName: () => f.name, setName: n => { f.name = n; }, isTrashed: () => !!f.trashed,
+    getId: () => f.id, getUrl: () => "https://drive/" + f.id, getName: () => f.name, setName: n => { f.name = n; },
+    // כמו Drive: תיקייה שאחד ממעליה בפח נחשבת בפח (trashed = "בפח, במפורש או דרך תיקיית אב שבפח")
+    isTrashed: () => { for (let x = f; x; x = folders[x.parent]) if (x.trashed) return true; return false; },
+    getDescription: () => { tick("getDescription"); return f.description || ""; }, setDescription: d => { tick("setDescription", f.name); f.description = String(d); },
     getParents() { const p = f.parent && folders[f.parent]; let used = !p; return { hasNext: () => !used, next: () => { used = true; return mkFolder(p); } }; },
-    // כמו Drive האמיתי: getFoldersByName לא מחזיר תיקיות שבפח
-    getFoldersByName(n) { tick("getFoldersByName"); const hit = Object.values(folders).filter(x => x.parent === f.id && x.name === n && !x.trashed); let i = 0; return { hasNext: () => i < hit.length, next: () => mkFolder(hit[i++]) }; },
-    createFolder(n) { tick("createFolder"); if (hooks.beforeCreateFolder) hooks.beforeCreateFolder(n, f.id); const id = "F" + ++seq; folders[id] = { id, name: n, parent: f.id, files: [] }; return mkFolder(folders[id]); },
-    getFilesByName(n) { tick("getFilesByName"); const hit = f.files.filter(x => x.name === n && !x.trashed); let i = 0; return { hasNext: () => i < hit.length, next: () => fileApi(hit[i++]) }; },
-    getFiles() { tick("getFiles"); const hit = f.files.filter(x => !x.trashed); let i = 0; return { hasNext: () => i < hit.length, next: () => fileApi(hit[i++]) }; },
+    // כמו Drive האמיתי: getFoldersByName לא מחזיר תיקיות שבפח. hooks.showTrashed = true מדמה את ההתנהגות ההפוכה (שהקוד מתגונן מפניה ב-isTrashed()): getFoldersByName / getFilesByName מחזירים גם פריטים שבפח
+    // hooks.searchLagMs = N מדמה אינדקס חיפוש מתעכב (כמו Drive האמיתי): תיקייה שנוצרה לפני פחות מ-N מילישניות (לפי השעון המדומה) אינה מוחזרת בחיפוש לפי שם — אבל getFolderById מוצא אותה מיד
+    getFoldersByName(n) { tick("getFoldersByName"); const lagged = x => hooks.searchLagMs && x.created != null && clock - x.created < hooks.searchLagMs; const hit = Object.values(folders).filter(x => x.parent === f.id && x.name === n && (!x.trashed || hooks.showTrashed) && !lagged(x)); let i = 0; return { hasNext: () => i < hit.length, next: () => { driveCalls.iter++; return mkFolder(hit[i++]); } }; },
+    createFolder(n) { tick("createFolder"); if (hooks.beforeCreateFolder) hooks.beforeCreateFolder(n, f.id); const id = "F" + ++seq; folders[id] = { id, name: n, parent: f.id, files: [], description: "", created: clock }; return mkFolder(folders[id]); },
+    getFilesByName(n) { tick("getFilesByName"); const hit = f.files.filter(x => x.name === n && (!x.trashed || hooks.showTrashed)); let i = 0; return { hasNext: () => i < hit.length, next: () => { driveCalls.iter++; return fileApi(hit[i++]); } }; },
+    getFiles() { tick("getFiles"); const hit = f.files.filter(x => !x.trashed); let i = 0; return { hasNext: () => i < hit.length, next: () => { driveCalls.iter++; return fileApi(hit[i++]); } }; },
     createFile(a1, content, mime) {
       tick("createFile");
       if (hooks.beforeCreateFile) hooks.beforeCreateFile(typeof a1 === "object" ? a1.name : a1, f.id);
-      const file = typeof a1 === "object" ? { id: "X" + ++seq, name: a1.name, mime: a1.mime, bytes: a1.bytes, trashed: false }
-        : { id: "X" + ++seq, name: a1, mime: mime || "text/plain", bytes: Buffer.from(String(content), "utf8"), trashed: false };
+      const file = typeof a1 === "object" ? { id: "X" + ++seq, name: a1.name, mime: a1.mime, bytes: a1.bytes, trashed: false, description: "" }
+        : { id: "X" + ++seq, name: a1, mime: mime || "text/plain", bytes: Buffer.from(String(content), "utf8"), trashed: false, description: "" };
       f.files.push(file); return fileApi(file);
     },
   });
@@ -115,7 +124,9 @@ export function makeEnv() {
       formatDate: tzFmt,
       newBlob: (bytes, mime, name) => ({ bytes: toBuf(bytes), mime, name, getDataAsString: () => toBuf(bytes).toString("utf8") }),
     },
-    DriveApp: { getFolderById: id => { tick("getFolderById"); if (fail.drive) throw new Error("drive down"); if (!folders[id]) throw new Error("no folder"); return mkFolder(folders[id]); } },
+    DriveApp: { getFolderById: id => { tick("getFolderById"); if (fail.drive) throw new Error("drive down"); if (!folders[id]) throw new Error("no folder"); return mkFolder(folders[id]); },
+      // שורש הדרייב של הבעלים: נוצר בקריאה הראשונה בלבד (כך env.folders נשאר זהה בבדיקות שאינן מגיעות לגיבוי). בהדמיה ל-ROOT אין הורה, ולכן הגיבוי נופל אליו; בדיקה שרוצה הורה ראשון קובעת env.folders.ROOT.parent
+      getRootFolder: () => { tick("getRootFolder"); if (fail.drive) throw new Error("drive down"); if (!folders.MYDRIVE) folders.MYDRIVE = { id: "MYDRIVE", name: "My Drive", parent: null, files: [], description: "" }; return mkFolder(folders.MYDRIVE); } },
     Date: Object.assign(function (...a) { return new Date(...a); }, { now: () => clock }),
     Math, JSON, String, Number, Object, Array, Error, RegExp, parseInt,
   };

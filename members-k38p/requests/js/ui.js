@@ -1,3 +1,5 @@
+window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-index.html (inline): ui.js ישן מהמטמון שנטען עם דף חדש אינו מגבה קבצים — בלי הסימון הדף נחסם. חייב להישאר בשורה הראשונה; ערכו רק יחד עם ה-inline שב-index.html */
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* ממשק "בקשת סגירה אווירית": קלט -> הרצת כל הבדיקות -> טופס, מפה, KML, מייל. כל כשל בבדיקה חוסם את "מוכן לשליחה". */
 (function () {
   "use strict";
@@ -5,7 +7,8 @@
   // areaKind: סוג אזור הפעילות — "circle" (נקודה ורדיוס; ברירת המחדל) או "route" (נתיב); route.pts: נקודות הנתיב [[lat,lon],...] בסימון על המפה (המצב בזיכרון בלבד; הרוחב מכל צד ב-#halfWidth)
   // rev: מונה גרסת הבקשה (מתקדם בכל שינוי בה, ב-clearOutcome); buildSeq/building: בניית ההדמיות ("האחרון מנצח"); pending: הדמיות ממתינות לעדכון (נגזר מטיימר עריכה ממתין או מבנייה רצה);
   // driveTry: הגרסה האחרונה (S.rev) שנוסתה לשמור בדרייב (אוטומטית, ידנית או בשליחה) — השמירה האוטומטית לא חוזרת עליה, גם אחרי כשל; saved: {rev, folder} של שמירה מוצלחת בדרייב לגרסה הנוכחית (נמחק בכל שינוי)
-  const S = { cfg: null, data: {}, res: null, statuses: {}, imgs: {}, imgSite: null, manual: [], manualKey: "", reviewAt: null, pick: false, scanKey: null, stale: false, running: false, center: null, autoSite: "", lf: {}, report: null, sending: false, rid: "", rev: 0, buildSeq: 0, building: false, pending: false, uk: "", lastUser: "", driveTry: -1, saved: null, areaKind: "circle", route: { pts: [] } };
+  // adv / advAck / advKey: הודעות ותזכורות לידיעת המבקש (features.advisories; ReqAdvisory): הרשימה מהניתוח האחרון, האישורים האופציונליים {id:true}, ומפתח הבקשה שאליה שייכים האישורים. מידע בלבד — אף אחד מהם אינו שער (S.ready) ואינו חלק מההצהרה
+  const S = { cfg: null, data: {}, res: null, statuses: {}, imgs: {}, imgSite: null, manual: [], manualKey: "", reviewAt: null, pick: false, scanKey: null, stale: false, running: false, center: null, autoSite: "", lf: {}, report: null, sending: false, rid: "", rev: 0, buildSeq: 0, building: false, pending: false, uk: "", lastUser: "", driveTry: -1, saved: null, areaKind: "circle", route: { pts: [] }, adv: [], advAck: {}, advKey: "" };
   let rebuildTimer = null;   // טיימר העריכה הרכה (null = אין עדכון ממתין)
   let autoTimer = null, autoFor = -1;   // טיימר השמירה האוטומטית בדרייב (null = אין) והגרסה (S.rev) שהוא מתוזמן אליה
   // מפתחות הבסיס של הנתונים השמורים בדפדפן. כולם שייכים למשתמש: הנשמר בפועל הוא <בסיס>:<גיבוב שם המשתמש> (ukey), כך שמשתמש אחר באותו דפדפן לא רואה ולא יורש אותם. מתגי השכבות (icd_req_layers_v1) נשארים גלובליים — אינם נתוני משתמש
@@ -50,6 +53,7 @@
     S.rev++;   // כל נתיב ששינה את הבקשה עובר כאן: שמירה בדרייב שהתחילה לפני השינוי תזהה אותו (persistToDrive)
     S.sent = null; S.driveUrl = ""; S.saved = null;
     ["driveMsg", "sendMsg"].forEach(id => { const e = $(id); if (e) { e.textContent = ""; e.className = "small"; } });
+    bkOfferClear();   // ״ההורדה לא התחילה?״ של הגרסה הקודמת
     if (S.onStale) { if ($("sendProg")) S.onStale(); else S.onStale = null; }   // חלון שליחה פתוח (sendToNotam): הבקשה השתנתה מאחוריו — הוא ננעל ומסביר, במקום להמתין ללחיצה
   }
   // opts.maint: ההודעה היא פירוט תחזוקה (שמות קבצים, HTTP, מהדורות, הוראות למתחזק) — מוצגת רק למנהל; מטיס רגיל מקבל opts.user אם ניתן, ואחרת ניסוח ניטרלי (maintNote). opts.adv: הפירוט מוצג גם למי שיש לו תצוגה מתקדמת
@@ -77,6 +81,8 @@
     catch (e) { $("e_run").textContent = "לא נטען קובץ ההגדרות: " + e.message; return false; }
     try { window.ReqAuth.setConfig(S.cfg); } catch (e) { /* ignore */ }   // כתובת התמיכה זמינה להודעות הסנכרון כבר לפני ההתחברות
     buildControls();
+    try { bkNoticeRender(); } catch (e) { /* הערה אופציונלית בלבד */ }
+    try { advLoadData(); } catch (e) { /* תוספת: data/airspace.json נטען ברקע ולעולם לא עוצר את הטעינה */ }
     const jobs = loadData();
     await applyJobs(jobs);
     await checkSync();
@@ -422,7 +428,8 @@
     ["osm_near", "osm_far", "osm_ext", "map"].forEach(k => { S.statuses[k] = { ok: false, msg: "לא הושלם" }; });
     clearOutcome();   // מקדם את S.rev: שמירה או שליחה שהתחילו קודם נעצרות בבדיקת הגרסה
     document.body.classList.remove("pendDraft");
-    ["report", "gate", "staleBox", "progress", "limits", "mailInfo", "e_manual"].forEach(id => { const e = $(id); if (e) { e.innerHTML = ""; e._html = undefined; e._k = ""; } });
+    ["report", "gate", "staleBox", "progress", "limits", "advBox", "mailInfo", "e_manual"].forEach(id => { const e = $(id); if (e) { e.innerHTML = ""; e._html = undefined; e._k = ""; } });
+    advReset();   // ״בקשה על בסיס בקשה שמורה״ היא בקשה חדשה: בלי הודעות ואישורים של הקודמת
     document.querySelectorAll(".err[id^=e_]").forEach(e => { e.textContent = ""; });
     document.querySelectorAll("input.bad,select.bad,textarea.bad").forEach(e => e.classList.remove("bad"));
     $("resultsSec").style.display = "none"; $("btnMail").href = "#"; $("mPick").textContent = "בחר מיקום מהמפה";
@@ -517,7 +524,7 @@
   // (ניווט היסטוריה, שחזור לשונית) מנוקה — שלא ייכנס לבקשה של המטיס שנכנס עכשיו (שכבת הגנה נוספת על autocomplete="off" ב-index.html). כניסה חוזרת של אותו משתמש באותו דף (למשל בלי התנתקות) לא מגיעה לכאן
   function enterUser(u) {
     S.uk = C.userHash(u);
-    partiesReset();   // ״דיווח לגורמים נוספים״: לא נשאר מצב ממשתמש קודם
+    partiesReset(); soraReset();   // ״דיווח לגורמים נוספים״ ו״נוהל סיכונים״: לא נשאר מצב ממשתמש קודם
     resetFormFields();
     resetRoute();   // נתיב: מצב ברירת המחדל (נקודה ורדיוס) וללא נקודות — לא נשאר נתיב ממשתמש קודם
     adoptLegacyStorage();
@@ -546,6 +553,9 @@
       ["osm_near", "osm_far", "osm_ext", "map"].forEach(k => { S.statuses[k] = { ok: false, msg: "לא הושלם" }; });   // סטטוסי ההרצה האחרונה
       step(clearOutcome);   // מקדם את S.rev: שמירה או שליחה של הקודם שעדיין באוויר נעצרת בבדיקת הגרסה
       step(partiesReset);   // ״דיווח לגורמים נוספים״: הרשימה והסימונים נמחקים מהזיכרון ומהדף (האחסון בדפדפן נשאר שמור לכניסה הבאה של המשתמש)
+      step(soraReset);   // נוהל סיכונים: הכרטיס והבחירות נמחקים (בזיכרון בלבד)
+      step(advReset);   // הודעות ותזכורות: הרשימה והאישורים נמחקים מהזיכרון ומהדף
+      step(bkReset);   // גיבוי בדרייב: זיכרון הכפילויות והאישורים להורדה נמחקים, וגיבוי שבעיצומו מבוטל (בלי כתיבה בשם המשתמש הקודם)
       step(() => window.ReqAuth.closeModal());
       step(clearPersonFields);
       step(resetFormFields);
@@ -554,7 +564,7 @@
       step(resetRoute);   // הנתיב והשכבות שלו על המפה
       step(() => {
         document.body.classList.remove("pendDraft");
-        ["report", "gate", "staleBox", "progress", "limits", "manualList", "mailInfo", "places", "qMsg", "ftHint", "acMsg", "puMsg", "e_manual", "pointSummary"].forEach(id => { const e = $(id); if (e) { e.innerHTML = ""; e._html = undefined; e._k = ""; } });
+        ["report", "gate", "staleBox", "progress", "limits", "advBox", "manualList", "mailInfo", "places", "qMsg", "ftHint", "acMsg", "puMsg", "e_manual", "pointSummary"].forEach(id => { const e = $(id); if (e) { e.innerHTML = ""; e._html = undefined; e._k = ""; } });
         document.querySelectorAll(".err[id^=e_]").forEach(e => { e.textContent = ""; });
         document.querySelectorAll("input.bad,select.bad,textarea.bad").forEach(e => e.classList.remove("bad"));
         $("resultsSec").style.display = "none";
@@ -1097,7 +1107,7 @@
     $("resultsSec").style.display = "block";
     syncPending();
     const g = C.gate(S.statuses);
-    S.ready = g.ready && !S.stale && !S.pending;     // pending = הדמיות המפה נבנות מחדש אחרי עריכה — עד שהסתיימו אסור לשמור או לשלוח (התמונות עדיין של הגרסה הקודמת)
+    S.ready = g.ready && !S.stale && !S.pending; soraRefresh();     // pending = הדמיות המפה נבנות מחדש אחרי עריכה — עד שהסתיימו אסור לשמור או לשלוח (התמונות עדיין של הגרסה הקודמת)
     // באנר ״מעדכן את ההדמיות״ רק כשההמתנה היא להדמיות (שם האתר שונה או בנייה רצה); עריכה רכה אחרת שממתינה לרינדור נועלת את הלחצנים בלבד, והבאנר נשאר כפי שהיה
     // הודעת השער ליד כפתורי ההפקה (#declGate, סעיף 5) כל עוד ההצהרה לא אושרה; נגזרת מסטטוס "review" (נכשל סגור: בלי סטטוס — מוצגת). textContent רק כשהשתנה, כדי שקורא מסך לא יקריא שוב בכל רינדור
     { const dg = $("declGate"), rv = S.statuses.review, t = rv && rv.ok ? "" : O.DECLARATION.gate; if (dg && dg.textContent !== t) dg.textContent = t; }
@@ -1228,7 +1238,8 @@
     upd();
     // ניתוח חדש בדרך: בנייה שרצה על הניתוח הקודם הופכת למיושנת (buildSeq), ועריכה רכה שממתינה לא תפעל על תוצאה שנמחקת (clearTimeout) — ואז אין טיימר שיזרוק על S.res=null
     S.buildSeq++; S.building = false; clearTimeout(rebuildTimer); rebuildTimer = null; S.pending = false;
-    S.res = null; S.report = null; S.stale = false; S.staleWhy = ""; S.imgs = {}; S.imgSite = null; clearOutcome();
+    const advPrev = { adv: S.adv, ack: S.advAck, key: S.advKey };   // ההודעות והאישורים של הניתוח הקודם: אישורים עוברים רק לאותה בקשה (ridKeyOf) ורק להודעה שלא השתנתה
+    S.res = null; S.report = null; S.stale = false; S.staleWhy = ""; S.imgs = {}; S.imgSite = null; clearOutcome(); advClear();
     { const ck = areaKey(inp0); if (S.manualKey !== ck) { S.manual = []; S.manualKey = ck; } renderManual(); }   // הרשימה שעל המסך תמיד כמו S.manual (וכמו res.inp.manualItems שייבנה ממנה): איפוס שקט בלי רינדור השאיר ברשימה פריטים שנמחקו מהניתוח
     S.reviewAt = null; $("reviewOk").checked = false; S.statuses.review = { ok: false, msg: O.DECLARATION.gate };
     ["osm_near", "osm_far", "osm_ext", "map"].forEach(k => { S.statuses[k] = { ok: false, msg: "לא הושלם" }; });
@@ -1253,6 +1264,7 @@
         if (!rr.ok) throw new Error("HTTP " + rr.status);
         data.reverse = await rr.json(); st("reverse", "ok", data.reverse.display_name || "", data.reverse.display_name || "");
       } catch (e) { data.reverse = null; st("reverse", "ok", "לא התקבל שם מ-Nominatim — השם נגזר משכבות OpenStreetMap או מהקלדה"); }
+      if (advOn() && !S.data.airspace) await Promise.race([advLoadData(), wait(ADV_WAIT_MS)]);   // data/airspace.json (נטען ברקע מאז פתיחת הדף): עד 5 שניות, ואז ממשיכים בלעדיו — לעולם לא חוסם הרצה
       // שדות הסריקה (נקודה, רדיוס, גובה, מועדים) נלקחים מרגע הלחיצה — עליהם נשלפו נתוני OSM; שדות "רכים" (שם, מטרה, אנשי קשר, משתתפים, הערות) עשויים להשתנות בזמן ההרצה
       const inp = Object.assign(readInputs(), { lat: inp0.lat, lon: inp0.lon, radius: inp0.radius, heightM: inp0.heightM, dateFrom: inp0.dateFrom, dateTo: inp0.dateTo, timeFrom: inp0.timeFrom, timeTo: inp0.timeTo, manualItems: S.manual });
       if (inp0.area) { inp.area = inp0.area; delete inp.radius; } else delete inp.area;   // נתיב: האזור שנשלפו עליו נתוני OSM (לא מה שנקרא מחדש אחרי ההמתנות); אין radius. מעגל: בלי area (גם אם הטופס הוחלף לנתיב בזמן ההמתנה — נעול כעת, אך נשאר כהגנה)
@@ -1268,6 +1280,8 @@
       else setStatus("notam", true, "");
       S.data.near = data.near; S.data.far = data.far; S.data.ext = data.ext; S.data.reverse = data.reverse;
       S.res = res; S.scanKey = scanKeyOf(inp0);
+      soraUpdate();   // כרטיס נוהל הסיכונים מתעדכן מיד עם הניתוח החדש (בעבר רק ב-renderAll, אחרי בניית ההדמיות)
+      advCompute(advPrev.key !== "" && advPrev.key === ridKeyOf(res.inp), advPrev);   // הודעות ותזכורות לידיעת המבקש; לא חוסם ולא נוגע במוכנות
       if (scanKey() !== S.scanKey) { S.stale = true; S.staleWhy = ""; }   // הטופס שונה בזמן ההרצה — הבקשה לא תסומן מוכנה
       partiesRebuild(data);   // ״דיווח לגורמים נוספים״: הרשימה מהניתוח הזה, ממוזגת עם הסימונים הקודמים של אותה בקשה (לא חוסמת דבר)
       st("calc", "ok", "נמצאו " + res.nearScan.items.length + " מכשולים/תשתיות עד פי 2 מ" + (res.area ? "הרוחב" : "הרדיוס") + " · " + (res.zones.inside.length + res.zones.near.length) + " אזורי איסור בקרבה", { obst: res.nearScan.items.length, zones: res.zones.inside.length + res.zones.near.length, route: !!res.area });
@@ -1332,6 +1346,8 @@
       try {
         const i = readInputs();
         SOFT_KEYS.forEach(k => { S.res.inp[k] = i[k]; });
+        S.rev++;   // הערכים של הניתוח שונו במקום (res.inp): clearOutcome בתחילת העריכה קידם את S.rev כ-450 מ״ש קודם — גיבוי / ZIP / נוהל סיכונים שהתחילו בחלון הזה היו רואים אותה גרסה. זו הנקודה היחידה שמשנה את S.res.inp אחרי הרצה
+        advCompute(true);   // קשר עין וכלי הטיס משנים את ההודעות; אישור נשמר רק להודעה שלא השתנתה
         const errs = C.validateInput(S.res.inp, S.cfg); showErrors(errs);
         setStatus("input", errs.length === 0, errs.map(e => e.msg).join(" · "));
         // התמונות תלויות רק בשם האתר (כותרת הקנבס): מציירים מחדש כששם האתר השתנה, כשהציור הקודם נכשל/חסר, או כשבנייה רצה כעת (ייתכן שצוירה עם שם ביניים — היא מוחלפת בעדכנית)
@@ -1359,8 +1375,148 @@
   const mailOpts = () => { try { const U = PUI(); return (U && S.res && U.mailOpts(S.res)) || undefined; } catch (e) { return undefined; } };
   const partiesRecord = () => { try { const U = PUI(); return (U && S.res && U.record(S.res)) || null; } catch (e) { return null; } };
   const partiesReset = () => { try { const U = PUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
+  /* ---------- נוהל סיכונים לפי SORA 2.5 (features.sora; הלוגיקה והכרטיס ב-js/sora.js, js/soraui.js) ---------- */
+  // הוספה בלבד: דגל כבוי / מודול לא נטען ← אין כרטיס ואין קובץ. הקובץ נפרד מהבקשה: לא נכנס ל-requestFiles (דרייב ומייל נוטאם) — הורדה ידנית, או ב-ZIP האישי כשסומן. כשל בתוספת נבלע ולעולם לא עוצר הרצה, שמירה או שליחה
+  const SUI = () => window.ReqSoraUI || null;
+  const soraUpdate = () => { try { const U = SUI(); if (U && S.res) U.update(S.res); } catch (e) { /* תוספת */ } };
+  const soraRefresh = () => { try { const U = SUI(); if (U && U.refresh) U.refresh(); } catch (e) { /* תוספת */ } };
+  const soraReset = () => { try { const U = SUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
+  const soraZipFile = async () => { try { const U = SUI(); return (U && S.res && (await U.zipFile())) || null; } catch (e) { return null; } };
+  // ״גיבוי לפני הורדה״ לכרטיס נוהל הסיכונים (soraui.js קורא לו לפני H.download): files = [{name, mime, b64 | bytes | blob}], token = גרסת הנוהל אצלו; מחזיר {ok, message} (message בעברית, ריק בהצלחה) ולעולם לא זורק.
+  // החוזה: token חייב להשתנות בכל שינוי בתוכן המסמך (בחירות, שינויי המטיס, מצב ההצהרה) — רק אז כפילות לפי אסימון (בלי גרסה נוספת על כל לחיצה). token ריק / חסר = גיבוב הבייטים (מסמך ששונה מועלה תמיד).
+  // הצלחה מעניקה להורדה הבאה של אותם בייטים (שם+גודל+גיבוב) אישור — H.download לא יעלה אותם שוב. כבוי (features.backup=false) = ok בלי קריאה
+  async function soraBackup(files, token) {
+    bkOfferClear();   // הורדה חדשה של נוהל הסיכונים (H.backup בא לפני H.download): ״ההורדה לא התחילה?״ של הקובץ הקודם נעלם
+    try {
+      if (!bkOn()) return { ok: true, message: "" };
+      const M = BKM(); if (!M) return { ok: false, message: bkText("no_module", NO_BK_MODULE) };
+      const list = [];
+      for (const f of Array.isArray(files) ? files : []) list.push(await M.normalize(f));
+      if (!list.length) return { ok: false, message: bkText("bad_input", M.message("bad_input")) };
+      const tk = token == null ? "" : String(token), c = bkCtx();
+      c.token = "sora:" + tk + "@" + c.token;
+      const r = await backupGate(list, c, { bound: tk !== "", abort: true, grant: true });
+      return { ok: !!r.ok, message: r.ok ? "" : r.message };
+    } catch (e) { const M = BKM(), c = e && e.code === "bad_input" ? "bad_input" : "internal"; return { ok: false, message: bkText(M ? c : "no_module", M ? M.message(c) : NO_BK_MODULE) }; }
+  }
+  function soraInfo() {
+    const inp = S.res.inp, a = C.parseDate(inp.dateFrom), b = C.parseDate(inp.dateTo), win = S.res.sun && S.res.sun.length ? S.res.sun[0].start + "–" + S.res.sun[0].end : inp.timeFrom + "–" + inp.timeTo;
+    const when = C.ddmmyyyy(a) + (inp.dateTo !== inp.dateFrom ? " עד " + C.ddmmyyyy(b) : "") + " · " + win + " (שעון מקומי)";
+    return { site: inp.siteName || "", when, purpose: inp.purpose || "", org: inp.requesterOrg || "", requester: [inp.requesterName, inp.requesterOrg, inp.requesterPhone].filter(x => x && String(x).trim()).join(" · "),
+      contacts: (inp.contacts || []).filter(c => c && (c.name || c.phone)).map(c => [c.name, c.phone].filter(Boolean).join(" ")).join("; ") };
+  }
+  /* ---------- הודעות ותזכורות לידיעת המבקש (features.advisories; הלוגיקה והנוסח ב-js/advisory.js, הנתונים ב-data/airspace.json) ---------- */
+  // מידע בלבד: אינו שער ואינו חלק מההצהרה. לכל הודעה תיבה אופציונלית ״ראיתי / קיבלתי אישור״; הודעה שלא סומנה נרשמת בדף הבדיקות כ״לא אושר על ידי המבקש — באחריותו המלאה״ (בנייה: O.docxModel, advisories / advisoryAck).
+  // לעולם לא נוגע ב-S.ready, ב-S.reviewAt, ב-O.DECLARATION וב-declarationRecord ולא חוסם שמירה / שליחה / הורדה: דגל כבוי / מודול חסר / אין הודעות / חישוב שנכשל ← אין פאנל ואין שורות (הדף זהה לגרסה בלי התוספת).
+  // סימון תיבה = שינוי בבקשה (הוא נכנס ל-Word): clearOutcome (S.rev ו-bkToken מתקדמים — Word חדש יעלה לגיבוי, תוצאות שמירה / שליחה נמחקות והשמירה האוטומטית רואה עריכה), רינדור הפאנל והדוח; בלי חישוב מחדש ובלי נגיעה באישור הסקירה.
+  // אחרי כל ניתוח / עריכה רכה: advCompute (carryAck — אישור נשמר רק להודעה שנוסחה לא השתנה, ורק לאותה בקשה: ridKeyOf). הבלוק בין BEGIN / END בלבד תלוי בתוכן הדף דרך שמות חופשיים — advisoryui.test.mjs מריץ אותו כמו שהוא
+  // BEGIN advisories
+  const ADV_ID = /^[A-Za-z0-9_.:-]{1,40}$/, ADV_FETCH_MS = 12000, ADV_WAIT_MS = 5000, ADV_RESP_LEAD = "אם לא תסמנו, ייכתב בבקשה:";   // שורת הקדמה קצרה מעל משפט האחריות (המשפט עצמו — #advResp — ללא שינוי); מודול ישן בלי TEXT.respLead => הקבוע
+  // ReqAdvisory.CSS משתמש ב-var(--card,#fff) ובצבעי ברירת מחדל בהירים; הדף כהה (--panel-2 / --ink) — ההתאמה כאן, אחרי הסגנון של המודול
+  const ADV_THEME = "#advBox .adv-panel{background:var(--panel-2);color:var(--ink);border-color:var(--line);margin:12px 0 0}#advBox .adv-panel h3{color:var(--amber)}#advBox .adv-tag,#advBox .adv-src,#advBox .adv-foot{color:var(--muted)}" +
+    "#advBox .adv-ck{min-height:44px;cursor:pointer}#advBox .adv-ck input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--amber)}#advBox .adv-text,#advBox .adv-title{overflow-wrap:anywhere}#advBox .adv-src>summary{min-height:40px;box-sizing:border-box;padding:11px 0;cursor:pointer}@media (pointer:coarse){#advBox .adv-src>summary{min-height:44px;padding:13px 0}}" +
+    "#advBox .adv-item{display:flex;flex-wrap:wrap;align-items:center;column-gap:12px}#advBox .adv-item>*{flex:0 0 100%;min-width:0}#advBox .adv-item>details.adv-src:not([open]){flex:0 0 auto}#advBox .adv-item>details.adv-src:not([open])~.adv-ck{flex:0 1 auto;margin:0;margin-inline-start:auto}" +   // ״פירוט״ סגור ותיבת הסימון באותה שורה (שתי שורות של 44px זו מעל זו השאירו ~35px ריקים); פירוט פתוח — שורה מלאה והתיבה מתחתיו
+    "#advBox .adv-resp-lead{margin:10px 0 0;font-size:13.5px;line-height:1.5;font-weight:600;color:var(--ink)}#advBox .adv-resp{margin:4px 0 0;font-size:13.5px;line-height:1.6;color:var(--ink);border:1px solid rgba(255,184,77,.65);border-radius:10px;padding:8px 12px;background:rgba(255,184,77,.12);overflow-wrap:anywhere}";
+  const ADV = () => window.ReqAdvisory || null;
+  function advOn() { try { const A = ADV(); return !!(A && typeof A.compute === "function" && A.enabled(S.cfg)); } catch (e) { return false; } }
+  // data/airspace.json: נטען בנפרד מ-loadData ולא דרך setStatus — כשל בו לעולם לא חוסם הרצה או מוכנות (null ← ההודעה ״בדיקת המרחב האווירי לא בוצעה״); קריאה אחת בכל רגע
+  // חתימת הכתובת ?adv= (ולא ?_= כמו כל משיכה אחרת): כרטיס נוהל הסיכונים (soraui) מושך את אותו קובץ רק אחרי הלחיצה, בחתימה ?_=, והבדיקות סופרות את משיכותיו בנפרד — שתי המשיכות בלתי תלויות, שתיהן no-store
+  let advAirP = null;
+  function advLoadData() {
+    try {
+      if (!advOn()) return Promise.resolve(null);
+      if (S.data.airspace) return Promise.resolve(S.data.airspace);
+      if (advAirP) return advAirP;
+      const p = (async () => {
+        let t = null;
+        try {
+          const ctl = typeof AbortController === "function" ? new AbortController() : null;
+          if (ctl) t = setTimeout(() => ctl.abort(), ADV_FETCH_MS);
+          const r = await fetch("../data/airspace.json?adv=" + Date.now(), ctl ? { cache: "no-store", signal: ctl.signal } : { cache: "no-store" });
+          if (!r.ok) throw new Error("HTTP " + r.status);
+          const d = await r.json();
+          S.data.airspace = d && typeof d === "object" && !Array.isArray(d) ? d : null;
+        } catch (e) { S.data.airspace = null; } finally { if (t) clearTimeout(t); }
+        return S.data.airspace;
+      })().then(v => { advAirP = null; return v; }, () => { advAirP = null; return null; });
+      advAirP = p;
+      return p;
+    } catch (e) { return Promise.resolve(null); }
+  }
+  // חישוב ההודעות לניתוח הנוכחי. keep: אותה בקשה — אישורים נשמרים רק להודעות שלא השתנו (carryAck); אחרת מתחילים בלי אישורים. prev = {adv, ack} של הניתוח הקודם (ברירת מחדל: המצב הנוכחי). כל כשל ← רשימה ריקה, בשקט
+  function advCompute(keep, prev) {
+    try {
+      const A = ADV();
+      if (!S.res || !advOn()) { S.adv = []; S.advAck = {}; S.advKey = ""; return; }
+      const z = S.data.zones, next = A.compute(S.res, S.data.airspace || null, S.cfg, { rules09: z && z.rules09 && z.rules09.rules, nowMs: Date.now() });
+      const list = Array.isArray(next) ? next : [], p = prev || { adv: S.adv, ack: S.advAck };
+      const ack = keep ? A.carryAck(Array.isArray(p.adv) ? p.adv : [], list, p.ack && typeof p.ack === "object" ? p.ack : {}) : {};
+      S.advAck = A.pruneAck(list, ack); S.adv = list; S.advKey = ridKeyOf(S.res.inp);
+    } catch (e) { S.adv = []; S.advAck = {}; S.advKey = ""; }
+  }
+  // #advBox מיד לפני ההצהרה (#declBox): העורך של ״דיווח לגורמים נוספים״ (partiesui.js mount) מתווסף לפני #declBox בזמן האתחול והיה נכנס ביניהם; משפט האחריות חייב לשבת ליד ההצהרה
+  function advPlace() { try { const b = $("advBox"), d = $("declBox"); if (b && d && d.parentNode && b.nextElementSibling !== d) d.parentNode.insertBefore(b, d); } catch (e) { /* סידור בלבד */ } }
+  const advClear = () => { S.adv = []; S.advAck = {}; S.advKey = ""; advRender(); };
+  const advReset = () => { advClear(); const b = $("advBox"); if (b) { b.innerHTML = ""; b._k = ""; b.hidden = true; } };
+  function advStyle() {
+    try {
+      if (document.getElementById("advStyle")) return;
+      const A = ADV(), st = document.createElement("style"); st.id = "advStyle";
+      st.textContent = String((A && A.CSS) || "") + ADV_THEME; document.head.appendChild(st);
+    } catch (e) { /* עיצוב בלבד */ }
+  }
+  // הפאנל (A.html) ומשפט האחריות (A.summary().text — רק כשיש הודעה שלא סומנה) בתוך #advBox, מיד לפני ההצהרה: מחוץ ל-#declBox (שמונה בדיוק שלוש פסקאות). בלי הודעות הניתנות לאישור — #advBox ריק ומוסתר
+  function advRender(force) {
+    const box = $("advBox"); if (!box) return;
+    let out = "";
+    try {
+      const A = ADV();
+      if (S.res && !S.resetting && advOn() && Array.isArray(S.adv) && S.adv.length) {
+        const html = String(A.html(S.adv, S.advAck, esc) || "");
+        if (html) { const t = A.summary(S.adv, S.advAck, S.cfg).text; out = html + (t ? '<p class="adv-resp-lead">' + esc(String(A.TEXT && A.TEXT.respLead || ADV_RESP_LEAD)) + '</p><p class="adv-resp" id="advResp">' + esc(t) + "</p>" : ""); }
+      }
+    } catch (e) { out = ""; }
+    if (!force && box._k === out && box.hidden === !out) return;
+    let keep = null;
+    try {
+      const ae = document.activeElement, id = ae && ae.getAttribute && box.contains(ae) ? ae.getAttribute("data-adv") : null;
+      keep = { f: id && ADV_ID.test(id) ? id : "", d: [...box.querySelectorAll("details")].map(d => !!d.open) };
+    } catch (e) { keep = null; }
+    box.innerHTML = out; box._k = out; box.hidden = !out;
+    if (!out) return;
+    advStyle();
+    try {
+      if (keep) {
+        [...box.querySelectorAll("details")].forEach((d, i) => { if (keep.d[i]) d.open = true; });   // החלפת התוכן לא סוגרת ציטוט שנפתח; המיקוד נשאר על התיבה שסומנה
+        if (keep.f) { const el = box.querySelector('input[data-adv="' + keep.f + '"]'); if (el && el.focus) el.focus(); }
+      }
+    } catch (e) { /* שימור מצב בלבד */ }
+  }
+  // אפשרויות ל-O.docxModel (מסך ו-Word, אותו אובייקט): בלי הודעות / דגל כבוי ← {} והמודל זהה לזה שבלי התוספת
+  const advOpts = () => { try { return advOn() && S.res && Array.isArray(S.adv) && S.adv.length ? { advisories: S.adv, advisoryAck: S.advAck } : {}; } catch (e) { return {}; } };
+  // חלק מאסימון הגיבוי (bkToken): תוכן ההודעות והאישורים — גם נתיב ששכח clearOutcome לא יכנס לאותו אסימון עם Word שונה. ריק כשאין הודעות
+  function advTok() {
+    try { const A = ADV(); return A && advOn() && S.res && Array.isArray(S.adv) && S.adv.length ? A.signature(S.adv) + ":" + Object.keys(A.pruneAck(S.adv, S.advAck)).sort().join(",") : ""; } catch (e) { return ""; }
+  }
+  // סימון / ביטול סימון (מאזין אחד, delegation על #advBox). רק תיבה עם data-adv של הודעה שברשימה (לא ״__proto__״ ולא מזהה זר); שאר המצב — ללא שינוי: לא S.ready, לא S.reviewAt, לא ההצהרה
+  function onAdvChange(ev) {
+    try {
+      const t = ev && ev.target, id = t && t.getAttribute ? t.getAttribute("data-adv") : null;
+      if (id == null || !ADV_ID.test(id)) return;
+      const A = ADV();
+      if (!A || !S.res || S.resetting || S.running || !advOn() || !Array.isArray(S.adv) || !S.adv.some(x => x && x.id === id)) { advRender(true); return; }
+      const ack = Object.assign({}, S.advAck);
+      if (t.checked) ack[id] = true; else delete ack[id];
+      const next = A.pruneAck(S.adv, ack);
+      if (Object.keys(next).sort().join("|") === Object.keys(S.advAck).sort().join("|")) { advRender(true); return; }   // אין שינוי (הודעת מקור שאינה ניתנת לאישור, או אירוע כפול): לא מקדמים גרסה
+      S.advAck = next;
+    } catch (e) { try { advRender(true); } catch (x) { /* ignore */ } return; }
+    clearOutcome();   // האישור נכנס ל-Word: הגרסה (S.rev) מתקדמת — תוצאות שמירה / שליחה נמחקות, Word חדש יעלה לגיבוי, והשמירה האוטומטית רואה עריכה
+    advRender(true); renderReport(); soraRefresh(); scheduleAutoSave();
+  }
+  // END advisories
   /* ---------- הדוח ---------- */
-  function renderAll() { if (!S.res || S.resetting) return; S.report = true; refreshGate(); renderLimits(); const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())); $("btnMail").href = m.mailto; $("mailInfo").textContent = "נושא: " + (m.subjectFull || m.subject); }
+  function renderAll() { if (!S.res || S.resetting) return; S.report = true; refreshGate(); renderLimits(); const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())); $("btnMail").href = m.mailto; $("mailInfo").textContent = "נושא: " + (m.subjectFull || m.subject); advRender(); soraUpdate(); }
   // מגבלות המקורות הן כלי פנימי (תצוגה מתקדמת): למי שאין לו — התיבה מוסתרת (applyRole) וגם ריקה
   function renderLimits() { if (!isAdv()) { $("limits").innerHTML = ""; return; } $("limits").innerHTML = O.sourceNotes(S.res, S.data.zones ? { zones: S.data.zones, inpa: S.data.inpa } : {}, S.cfg).concat("זריחה ושקיעה לפי חישוב אסטרונומי לנקודה, לא לוח רשמי. ההתייחסות לגובה ולתנאים זהה ביום ובלילה.").map(x => "<li>" + esc(x) + "</li>").join(""); }
   const reportData = () => ({ zones: S.data.zones, inpa: S.data.inpa, agri: S.data.agri, notamFetchedIso: S.data.notamFetchedIso, near: S.data.near });
@@ -1369,7 +1525,7 @@
   function modelOpts(images) {
     const pn = {}; IMGS.forEach(m => { const x = S.imgs[m.k]; pn[m.k] = x ? ((M.PROVIDERS[x.provider] || {}).name || "") : ""; });
     const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
-    return Object.assign(mo, partiesOpts());   // partiesOpts: עמוד ״דיווח לגורמים נוספים״ (ריק כשהדגל כבוי)
+    return Object.assign(mo, partiesOpts(), advOpts());   // partiesOpts: עמוד ״דיווח לגורמים נוספים״ (ריק כשהדגל כבוי); advOpts: שורות ההודעות והתזכורות בדף הבדיקות — המסך וה-Word (אותו נתוני reportData) — ריק כשאין הודעות
   }
   // מבנה הדוח על המסך זהה לזה שב-Word: הכול נבנה מאותו מודל (O.docxModel) — טופס, ארבעה עמודי תמונה, ודף בדיקות עם כותרות סעיף ממוספרות ברצף
   function renderReport() {
@@ -1430,6 +1586,7 @@
     const inp = Object.assign({}, S.res.inp, { manualItems: S.manual });
     const data = { zones: S.data.zones, inpa: S.data.inpa, agri: S.data.agri, notams: S.data.notams, notamFetchedIso: S.data.notamFetchedIso, near: S.data.near, far: S.data.far, ext: S.data.ext, reverse: S.data.reverse };
     const prev = S.res; S.res = C.analyze(inp, data, S.cfg, new Date());
+    soraUpdate(); advCompute(true);   // אותה בקשה: הכרטיס מקבל את הניתוח החדש מיד, ואישורי ההודעות נשמרים להודעה שלא השתנתה
     S.analysisStamp = { zonesHash: data.zones.dataHash, notamIso: data.notamFetchedIso };
     partiesRebuild(data);   // אותה בקשה (אותה נקודה ואותם מועדים): הסימונים והגורמים הידניים נשמרים
     S.reviewAt = null; $("reviewOk").checked = false; S.statuses.review = { ok: false, msg: "הרשימה השתנתה — " + O.DECLARATION.gate + " מחדש" }; clearOutcome();
@@ -1455,30 +1612,196 @@
   /* ---------- הורדות והעתקה ---------- */
   // כל הפקה/העתקה/הדפסה/מחיקה בודקת התחברות בעצמה — בנוסף לנעילת הדף (inert), לכפתורים המושבתים ולאיפוס בהתנתקות: הפעלה במקלדת, תוכנתית או בטכנולוגיה מסייעת בלי סשן תקף לא עושה דבר ומציגה את מסך הכניסה
   const authed = () => { const A = window.ReqAuth; if (A && A.loggedIn()) return true; try { A && A.show(); } catch (e) { /* ignore */ } return false; };
-  function download(name, mime, data) {
-    if (!authed() || !S.res) return;
-    const b = data instanceof Blob ? data : new Blob([data], { type: mime });
+  /* ---------- גיבוי מלא בדרייב (features.backup; הלוגיקה ב-js/backup.js, חוזה השרת backupFile ב-Code.gs) ---------- */
+  // כל קובץ שהדף בונה (Word, KML, ארבע התמונות, נתוני הבקשה, ZIP, נוהל סיכונים, דוח בדיקה חוזרת) נשמר גם בעץ גיבוי נפרד בשרת — לפני שההורדה מתחילה (download), ובשמירה בדרייב מיד אחרי כל saveFile.
+  // כשל גיבוי = אין הורדה והודעה בעברית בשורת הסטטוס (#driveMsg) / שגיאת שמירה (נכשל סגור, גם בשרת שטרם עודכן: bad_action). config.json → features.backup === false: אין קריאות ואין חסימה (מנוף חזרה); בלי מודול ReqBackup והדגל פעיל — נכשל סגור.
+  const BKM = () => window.ReqBackup || null;
+  const bkOn = () => !(S.cfg && S.cfg.features && S.cfg.features.backup === false);
+  const NO_BK_MODULE = "מודול הגיבוי לא נטען — רעננו את הדף (Ctrl+F5) ונסו שוב; אם זה חוזר, פנו לתמיכה.";
+  // הודעות גיבוי: מנהל / תצוגה מתקדמת (isAdv) — ההודעה המדויקת; נרשם רגיל — שורה ניטרלית אחת (ReqBackup.userMessage: ״לא ניתן להוריד כרגע — נסו שוב בעוד כמה דקות; אם הבעיה נמשכת פנו לתמיכה.״), בלי ״גיבוי / דרייב / מודול / השרת טרם עודכן / Ctrl+F5״.
+  // הודעות שאומרות מתי לנסות שוב (מגבלות) זהות לכולם. המודול חסר (אין ReqBackup): שורת הרענון הניטרלית הקבועה. הכשל הוא תמיד כשל סגור — רק הנוסח משתנה
+  const BK_NEUTRAL_NOMOD = "לא ניתן להוריד כרגע — רעננו את הדף ונסו שוב; אם הבעיה נמשכת פנו לתמיכה.";
+  const bkText = (code, precise) => { const M = BKM(); return sup(isAdv() ? precise : (M && M.userMessage ? M.userMessage(code) : BK_NEUTRAL_NOMOD)); };
+  // הטקסט שמוצג בזמן ההכנה, ושורת ״הבקשה שונתה״ (בלי המילה ״גיבוי״ לנרשם רגיל)
+  const bkWork = () => isAdv() ? "מגבה בדרייב…" : "מכין את הקובץ…";
+  const bkChanged = what => "הבקשה שונתה בזמן " + (isAdv() ? "הגיבוי" : "ההכנה") + " — לחצו שוב על " + what + ".";
+  // כשל שמוצג אחרי הקידומת ״הקובץ לא הורד. ״ (וכד׳): לנרשם רגיל ההודעה הניטרלית כבר פותחת ב״לא ניתן להוריד״, ולכן הקידומת נשמטת (בלי חזרה); בהדפסה היא נשארת
+  const bkLine = (pre, msg, keep) => (!keep && !isAdv() && msg.indexOf("לא ניתן להוריד") === 0) ? msg : pre + msg;
+  let bkInst = null;
+  const bkLedger = new Map();   // "<מזהה>|<שם>|<בייטים>" ← {rev, sha}: אישור להורדה אחת של קובץ שכבר גובה במפורש (נוהל סיכונים: sha = גיבוב הבייטים שגובו, ההורדה חייבת להתאים אליו; ZIP: sha=null, אישור באותו רגע בלי await) — download() לא מגבה אותו שוב
+  const bkBusy = new Set();     // הורדות בעיצומו של גיבוי: לחיצה כפולה על אותו קובץ לא מורידה פעמיים
+  const DL_RETRY_MS = 60000;    // כמה זמן מוצג ״ההורדה לא התחילה? לחצו כאן״ אחרי הורדה (config.json → download_retry_ms, אופציונלי)
+  // מזהה הבקשה היחיד של הדף: ההורדות, שמירת הדרייב, השליחה והגיבוי משתמשים באותו מזהה (בקשה אחת = תיקיית בקשה אחת + תיקיית גיבוי אחת). מפתח הבקשה: מקום, תאריכים ובנתיב גם הנקודות — בקשה אחרת = מזהה חדש (כדי לא לדרוס אותה בדרייב)
+  const ridKeyOf = i0 => i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts]) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);
+  // שם המבקש ותאריך תחילת הבקשה של תיקיית הגיבוי (S.bk) והאישורים להורדה (bkLedger) נשמרים יחד עם המזהה שאליו נקבעו: מי שמחליף את S.rid (בקשה חדשה, איפוס, התנתקות, ״כבר נשלחה״) לא צריך לאפס דבר — נקבע מחדש בשימוש הראשון במזהה החדש
+  const bkKey = (rid, name, size) => rid + "|" + name + "|" + size;
+  const bkClean = t => String(t == null ? "" : t).replace(/\s+/g, " ").trim().slice(0, 60);
+  // שם המבקש לתיקיית הגיבוי: שם המבקש בטופס, ובלעדיו שם החשבון המחובר (השרת מנקה ומוסיף שוב את החשבון אם נשאר ריק)
+  function bkWho() { const f = $("reqName") ? bkClean($("reqName").value) : ""; if (f) return f; try { return bkClean(window.ReqAuth.user_()); } catch (e) { return ""; } }
+  function ensureRid() {
+    const i0 = S.res && S.res.inp;
+    if (!i0) return S.rid || "";
+    const key = ridKeyOf(i0);
+    if (!S.rid || (S.ridKey && S.ridKey !== key)) S.rid = newRid();
+    S.ridKey = key;
+    if (!S.bk || S.bk.rid !== S.rid) S.bk = { rid: S.rid, who: bkWho(), day: C.ilToday(new Date()) };   // קבועים לכל מזהה: עריכת שם המבקש אחר כך לא מפצלת את הגיבוי; תאריך = יום תחילת הבקשה בשעון ישראל
+    return S.rid;
+  }
+  const renewRid = () => { S.rid = newRid(); S.ridKey = ""; return ensureRid(); };
+  function bkGet() {
+    const M = BKM(); if (!M) return null;
+    // כל הקוראים ב-ui.js מוסרים ctx.rid / who / day (נקבעו בלחיצה); ensureRid כאן הוא רשת ביטחון שאינה מטביעה מזהה חדש
+    if (!bkInst) bkInst = M.create({ call: (a, p) => window.ReqAuth.call(a, p), ensureRid: () => S.rid || "", who: () => S.bk && S.bk.rid === S.rid ? S.bk.who : "", day: () => S.bk && S.bk.rid === S.rid ? S.bk.day : "", enabled: bkOn, timeoutMs: S.cfg && S.cfg.backup_timeout_ms });
+    return bkInst;
+  }
+  function bkReset() { if (bkInst) bkInst.reset(); bkLedger.clear(); bkBusy.clear(); bkOfferClear(); S.bk = null; S.bkMsg = ""; }
+  // אסימון גרסה: ה-Word אינו דטרמיניסטי (חותמת זמן), ולכן קובץ שכבר גובה לא מועלה שוב רק כשהבקשה לא השתנתה — S.rev (כל עריכה), בניית התמונות מחדש, מוכנות, דף בדיקות ותצוגה מתקדמת (משנים את תוכן ה-Word).
+  // האסימון נלקח ברגע הלחיצה, לפני שהקובץ נבנה (bkCtx), ולכן הוא קשור לתוכן: בנייה ששונתה באמצע נתפסת בבדיקת S.rev. קורא שלא לקח אותו בלחיצה (H.download של כרטיס ישן) מגובה לפי גיבוב הבייטים בפועל
+  const bkToken = () => [S.rev, S.buildSeq, S.ready ? 1 : 0, $("incChecks") && $("incChecks").checked ? 1 : 0, isAdv() ? 1 : 0, advTok()].join(".");
+  // הקשר הגיבוי של פעולה: נלקח ברגע הלחיצה / תחילת השמירה — מזהה הבקשה, שם המבקש והיום (ensureRid קובע אותם בשימוש הראשון במזהה), גרסת הבקשה, התוצאה והאסימון.
+  // ההעלאה שבתור שולחת אותם כפי שנקבעו (backup.js לא קורא ל-ensureRid), ולכן בקשה שהוחלפה בינתיים לא מושכת אחריה קבצים של הקודמת ולא מטביעה מזהה חדש
+  function bkCtx() {
+    const rid = ensureRid(), b = S.bk && S.bk.rid === rid ? S.bk : null;
+    return { rid, who: b ? b.who : bkWho(), day: b ? b.day : C.ilToday(new Date()), rev: S.rev, res: S.res, token: bkToken() };
+  }
+  const bkStale = c => () => S.rev !== c.rev || S.res !== c.res;   // הבקשה שונתה מאז הלחיצה: העלאה שבתור מדולגת, וההורדה אינה מתבצעת
+  // עדיין אותה בקשה (אותו מזהה ואותו מפתח מקום ותאריכים) — רק אז מותר להחליף את המזהה של הדף בשם הקובץ של הפעולה (bad_day, already_sent); אחרת היינו דורסים את המזהה של הבקשה החדשה
+  const bkSameReq = c => !!S.res && !!c.res && S.rid === c.rid && ridKeyOf(S.res.inp) === ridKeyOf(c.res.inp);
+  function bkShow(text, err) { const out = $("driveMsg"); if (!out) return; out.className = err ? "small err" : "small"; out.textContent = text; S.bkMsg = text; }
+  // הערה אופציונלית (config.json → backup_notice: מחרוזת לא ריקה) — שורה קטנה אחת מתחת לשורת הכפתורים של כרטיס ״הפקות״, ורק שם. טקסט בלבד (textContent), עד 200 תווים; חסר / ריק / לא מחרוזת = אין אלמנט
+  function bkNoticeRender() {
+    const host = $("actions"); if (!host) return;
+    const raw = S.cfg && typeof S.cfg.backup_notice === "string" ? S.cfg.backup_notice : "", t = Array.from(raw.replace(/\s+/g, " ").trim()).slice(0, 200).join("");
+    let el = $("bkNotice");
+    if (!t) { if (el) el.remove(); return; }
+    if (!el) { el = document.createElement("p"); el.id = "bkNotice"; el.className = "small"; el.setAttribute("dir", "auto"); const row = host.querySelector(".row"); if (row && row.parentNode === host) row.insertAdjacentElement("afterend", el); else host.appendChild(el); }
+    el.textContent = t;
+  }
+  function bkClear() { const out = $("driveMsg"); if (out && S.bkMsg && out.textContent === S.bkMsg) { out.className = "small"; out.textContent = ""; } S.bkMsg = ""; }
+  // הורדה בפועל בדפדפן (a.click). ״ההורדה לא התחילה?״ מפעיל אותה שוב מאותו Blob — בלחיצת משתמש (מחוות משתמש), ולכן עובד גם ב-iOS Safari שמפיל a.click() אסינכרוני אחרי גיבוי ארוך
+  function startDownload(b, name) {
     const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = name; document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
+  function bkOfferClear() { const o = S.bkOffer; if (!o) return; clearTimeout(o.timer); try { o.el.remove(); } catch (e) { /* ignore */ } S.bkOffer = null; }
+  // אחרי הורדה מוצלחת שעברה את שער הגיבוי: קישור קטן באזור הסטטוס (#dlRetry, מיד אחרי #driveMsg) לכ-60 שניות. הגיבוי כבר בוצע — הקישור רק מוריד שוב את אותו קובץ, בלי גיבוי נוסף
+  function bkOffer(b, name) {
+    bkOfferClear();
+    const host = $("driveMsg"); if (!host || !host.parentNode) return;
+    const el = document.createElement("p"); el.id = "dlRetry"; el.className = "small"; el.setAttribute("role", "status");
+    const a = document.createElement("a"); a.href = "#"; a.textContent = "ההורדה לא התחילה? לחצו כאן";
+    a.addEventListener("click", ev => { ev.preventDefault(); if (authed()) startDownload(b, name); });
+    el.appendChild(a); host.insertAdjacentElement("afterend", el);
+    const ms = S.cfg && typeof S.cfg.download_retry_ms === "number" && S.cfg.download_retry_ms > 0 ? S.cfg.download_retry_ms : DL_RETRY_MS;
+    S.bkOffer = { el, timer: setTimeout(bkOfferClear, ms) };
+  }
+  // מגבה קבצים ({name,mime,b64[,token,bound]}) לפני פעולה: מחזיר {ok, message} ולעולם לא זורק. c = bkCtx() (המזהה, השם והיום כפי שנקבעו בלחיצה).
+  // o.bound: האסימון c.token קשור לתוכן (נלקח בלחיצה לפני הבנייה) — אחרת מפתח הכפילות הוא גיבוב SHA-256 של הבייטים בפועל (מסמך ששונה מועלה תמיד).
+  // o.abort: אם הבקשה השתנתה בזמן שההעלאה חיכתה בתור — היא מדולגת (superseded). o.grant: אישור להורדה אחת של כל קובץ (שם+גודל+גיבוב), כדי ש-download() לא יעלה אותו שוב.
+  // bad_day: רק כשהדף נשאר פתוח מעבר לחצות (היום שנקבע בלחיצה שונה מהיום עכשיו) — מזהה חדש (תיקיית גיבוי חדשה) וניסיון אחד נוסף. שעון מכשיר שגוי (אותו יום) לא מסובב מזהה: ההודעה מבקשת לבדוק את תאריך המכשיר
+  async function backupGate(files, c, o) {
+    o = o || {};
+    if (!bkOn()) return { ok: true, off: true };
+    const bk = bkGet();
+    if (!bk) return { ok: false, error: "no_module", message: bkText("no_module", NO_BK_MODULE) };
+    const ctx = () => ({ rid: c.rid, who: c.who, day: c.day, bound: !!o.bound, abort: o.abort ? bkStale(c) : undefined });
+    let r;
+    try {
+      r = await bk.backupFiles(files, c.token, ctx());
+      if (!r.ok && r.error === "bad_day" && bkSameReq(c) && c.day !== C.ilToday(new Date())) {
+        renewRid(); const b = S.bk; c.rid = b.rid; c.who = b.who; c.day = b.day;   // אותו הקשר (גם השמירה שבעיצומה ממשיכה במזהה החדש)
+        r = await bk.backupFiles(files, c.token, ctx());
+      }
+    } catch (e) { r = { ok: false, error: "internal", message: BKM().GENERIC }; }
+    if (!r.ok) return { ok: false, error: r.error, message: r.error === "superseded" ? (isAdv() ? r.message : BKM().userMessage("superseded")) : bkText(r.reason || r.error, r.message), failed: r.failed || [] };
+    if (o.grant) for (const f of files) { const h = await BKM().sha256B64(f.b64); if (h) bkLedger.set(bkKey(c.rid, f.name, BKM().b64Bytes(f.b64)), { rev: c.rev, sha: h }); }   // בלי גיבוב (אין crypto.subtle) אין אישור — ההורדה תגבה בעצמה
+    return { ok: true, count: r.count, uploaded: r.uploaded };
+  }
+  // ההורדה בפועל היא תמיד אחרי גיבוי מוצלח של אותם בייטים (נכשל סגור) — נקודת המעבר היחידה של כל קובץ שיורד למכשיר: Word, KML, תמונות, ZIP (תוכנו מגובה קודם; ראו downloadZip) וכן נוהל הסיכונים (soraui: H.download, אחרי H.backup).
+  // ctx = bkCtx() שנלקח בלחיצה, לפני בניית הקובץ — רק קורא שמוסר אותו מוכיח שהאסימון קשור לתוכן (Word, KML, תמונות). בלעדיו (H.download של כרטיס ישן, ללא H.backup) — המזהה נקבע עכשיו והכפילות לפי גיבוב הבייטים: מסמך ששונה מגובה תמיד.
+  // מחזיר true רק כשההורדה התחילה
+  async function download(name, mime, data, ctx) {
+    if (!authed() || !S.res) return false;
+    bkOfferClear();   // ניסיון הורדה חדש: ״ההורדה לא התחילה?״ של הניסיון הקודם נעלם מיד (גם כשהניסיון הזה ייכשל בגיבוי) — לא נשאר קישור להורדה ישנה ליד הודעת שגיאה
+    const b = data instanceof Blob ? data : new Blob([data], { type: mime });
+    if (bkOn()) {
+      const c = ctx || bkCtx(), k = bkKey(c.rid, name, b.size), t = bkLedger.get(k);
+      let granted = false;
+      if (t) {   // אישור שניתן קודם (H.backup של נוהל הסיכונים / ה-ZIP): חד-פעמי, תקף רק לאותה גרסת בקשה, ולאותם בייטים בדיוק (גיבוב) — מסמך אחר בשם ובגודל זהים לא עובר
+        bkLedger.delete(k);
+        if (t.rev === S.rev) {
+          if (t.sha === null) granted = true;
+          else { try { granted = (await BKM().sha256B64(bytesToB64(new Uint8Array(await b.arrayBuffer())))) === t.sha && t.rev === S.rev; } catch (e) { granted = false; } }
+        }
+      }
+      if (!granted) {
+        if (bkBusy.has(k)) return false;
+        bkBusy.add(k);
+        try {
+          if (!S.sending) bkShow(bkWork(), false);
+          const f = { name, mime, b64: bytesToB64(new Uint8Array(await b.arrayBuffer())) };
+          const g = await backupGate([f], c, { bound: !!ctx, abort: true });
+          if (!g.ok) { bkShow(bkLine("הקובץ לא הורד. ", g.message), true); return false; }
+          if (S.rev !== c.rev || S.res !== c.res) { bkShow(bkChanged("ההורדה"), true); return false; }
+          bkClear();
+        } catch (e) { bkShow(bkLine("הקובץ לא הורד. ", bkText(BKM() ? "internal" : "no_module", BKM() ? BKM().GENERIC : NO_BK_MODULE)), true); return false; }
+        finally { bkBusy.delete(k); }
+      }
+      startDownload(b, name); bkOffer(b, name);
+      return true;
+    }
+    startDownload(b, name);
+    return true;
+  }
   const baseName = () => O.fileBase(S.res);
-  const b64ToBytes = u => { const bin = atob(u.split(",")[1]), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+  const rawB64ToBytes = t => { const bin = atob(t), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
+  const b64ToBytes = u => rawB64ToBytes(u.split(",")[1]);
   async function docxBytes() {
     const img = m => m && m.jpegUrl ? { bytes: b64ToBytes(m.jpegUrl), w: m.canvas.width, h: m.canvas.height } : null;
     const images = {}; IMGS.forEach(m => { images[m.k] = img(S.imgs[m.k]); });
     return window.ReqDocx.build(O.docxModel(S.res, reportData(), S.cfg, modelOpts(images)));
   }
   const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  const mimeOf = n => /\.docx$/.test(n) ? DOCX_MIME : /\.kml$/.test(n) ? "application/vnd.google-earth.kml+xml" : /\.png$/.test(n) ? "image/png" : /\.jpe?g$/.test(n) ? "image/jpeg" : /\.json$/.test(n) ? "application/json" : "application/octet-stream";   // סוג הקובץ בשליחה לגיבוי (השרת קובע לפי הסיומת)
   async function downloadDocx() {
     if (!authed() || !S.res) return;
-    const bytes = await docxBytes();
-    download(baseName() + " — בקשה לסגירה אווירית.docx", DOCX_MIME, new Blob([bytes], { type: DOCX_MIME }));
+    bkOfferClear();   // ניסיון הורדה חדש (כל כפתור הפקה): הקישור הקודם נעלם
+    const ctx = bkCtx(), bytes = await docxBytes();
+    await download(baseName() + " — בקשה לסגירה אווירית.docx", DOCX_MIME, new Blob([bytes], { type: DOCX_MIME }), ctx);
   }
-  // הורדת אחת מארבע התמונות (PNG) בשם לפי החוזה: "<מקום — תאריך> — <תווית>.png"
+  function downloadKml() {
+    if (!authed() || !S.res) return;
+    bkOfferClear();   // ניסיון הורדה חדש (כל כפתור הפקה): הקישור הקודם נעלם
+    return download(baseName() + ".kml", "application/vnd.google-earth.kml+xml", O.kml(S.res, { zones: S.data.zones }, S.cfg), bkCtx());
+  }
+  // הורדת אחת מארבע התמונות (PNG) בשם לפי החוזה: "<מקום — תאריך> — <תווית>.png". תמונה שגדולה מדי לשרת כ-PNG יורדת (ומגובה) כ-JPEG, כמו בשמירה בדרייב ובמייל (imageFile)
   async function downloadImg(m) {
     if (!authed() || !S.res) return;
+    bkOfferClear();   // ניסיון הורדה חדש (כל כפתור הפקה): הקישור הקודם נעלם
     const x = S.imgs[m.k]; if (!x || !x.dataUrl) return;
-    download(baseName() + " — " + m.file + ".png", "image/png", await (await fetch(x.dataUrl)).blob());
+    const ctx = bkCtx(), f = imageFile(x, m.file); if (!f) return;
+    const blob = f.mime === "image/png" ? await (await fetch(x.dataUrl)).blob() : new Blob([rawB64ToBytes(f.b64)], { type: f.mime });
+    await download(f.name, f.mime, blob, ctx);
+  }
+  // הדפסה / ״שמור כ-PDF״: הדפדפן בונה את הקובץ בעצמו (לדף אין בייטים לגבות), ולכן מגבים את ה-Word של המצב הנוכחי לפני פתיחת חלון ההדפסה — כשל גיבוי = לא מדפיסים (הודעה בעברית).
+  // לא ניתן לשער את Ctrl+P / תפריט הדפדפן / ״שמור דף בשם״ — הם אינם עוברים כאן (מתועד ב-API-backup.md). features.backup=false: הדפסה מיידית כמו קודם
+  async function printReport() {
+    if (!authed() || !S.res) return;
+    bkOfferClear();   // ניסיון הורדה חדש (כל כפתור הפקה): הקישור הקודם נעלם
+    if (!bkOn()) { window.print(); return; }
+    if (bkBusy.has("print")) return;
+    bkBusy.add("print");
+    try {
+      const c = bkCtx();
+      if (!S.sending) bkShow(bkWork(), false);
+      const f = { name: baseName() + " — בקשה לסגירה אווירית.docx", mime: DOCX_MIME, b64: bytesToB64(await docxBytes()) };
+      const g = await backupGate([f], c, { bound: true, abort: true });
+      if (!g.ok) { bkShow(bkLine("ההדפסה לא התחילה. ", g.message, true), true); return; }
+      if (S.rev !== c.rev || S.res !== c.res) { bkShow(bkChanged("ההדפסה"), true); return; }
+      bkClear();
+    } catch (e) { bkShow(bkLine("ההדפסה לא התחילה. ", bkText(BKM() ? "internal" : "no_module", BKM() ? BKM().GENERIC : NO_BK_MODULE), true), true); return; }
+    finally { bkBusy.delete("print"); }
+    window.print();
   }
 
   /* ---------- שמירה אוטומטית בדרייב (דרך שרת ההתחברות) ---------- */
@@ -1522,14 +1845,30 @@
   // ״שמור הכול במחשב״: כל קבצי הבקשה (בלי קובץ הנתונים הפנימי) בקובץ ZIP אחד, בלי שרת ובלי דרייב — ארכיון אישי של המבקש
   async function downloadZip() {
     if (!authed() || !S.res || !S.ready || !window.JSZip || S.zipping) return;
+    bkOfferClear();   // ניסיון הורדה חדש: הקישור הקודם נעלם
     const rev0 = S.rev, res0 = S.res, btn = $("btnZip"), out = $("driveMsg");   // הבנייה אסינכרונית: עריכה באמצע (שם האתר, הערות) לא תערבב גרסאות בקובץ אחד
     S.zipping = true; if (btn) btn.disabled = true;
     try {
-      const zip = new window.JSZip();
+      const c = bkCtx(), tok = c.token, zip = new window.JSZip();   // המזהה, השם והיום והאסימון נקבעים בלחיצה, לפני שהקבצים נבנים
       (await requestFiles(false)).forEach(f => zip.file(f.name, f.b64, { base64: true }));
+      const sf = await soraZipFile(); if (sf) zip.file(sf.name, sf.b64, { base64: true });   // נוהל הסיכונים (אם סומן): בארכיון האישי ובעץ הגיבוי בלבד — לא בתיקיית הבקשה ולא במייל
+      if (S.rev !== rev0 || S.res !== res0) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
+      // הגיבוי הוא של קבצי התוכן שנכנסו בפועל ל-ZIP, כל אחד לחוד (נקראים בחזרה מהארכיון, כך שהבייטים זהים) — לא של עטיפת ה-ZIP. כשל = אין הורדה (והלחצן חוזר לפעול ב-finally)
+      const files = [];
+      // קבצי הבקשה (Word / KML / תמונות) נבנו אחרי הלחיצה ובדיקת S.rev שלמעלה מבטיחה שלא השתנו: אסימון הלחיצה קשור לתוכן שלהם. נוהל הסיכונים (אם סומן) הוא של הכרטיס: האסימון שלו (sf.token) הוא של הכרטיס, לא של גרסת הבקשה, ולכן הוא קשור לתוכן רק כשהכרטיס מסר אותו;
+      // בלי אסימון — כפילות לפי גיבוב הבייטים בפועל (נוהל ששונה מועלה תמיד, והשרת שומר גרסה; Word שהשתנה רק בחותמת הזמן עולה כעותק נוסף — מחיר מתועד)
+      if (bkOn()) for (const e of Object.values(zip.files)) if (!e.dir) {
+        const isSora = !!sf && e.name === sf.name, tk = isSora && sf.token != null && String(sf.token) !== "" ? String(sf.token) : "";
+        files.push({ name: e.name, mime: mimeOf(e.name), b64: await e.async("base64"), bound: isSora ? tk !== "" : true, token: isSora && tk !== "" ? "sora:" + tk + "@" + tok : undefined });
+      }
+      if (out && bkOn() && !S.sending) bkShow(bkWork(), false);
+      const g = await backupGate(files, c, { bound: true, abort: true });
+      if (!g.ok) { if (out) bkShow(bkLine("קובץ ה-ZIP לא הורד. ", g.message), true); return; }
       const blob = await zip.generateAsync({ type: "blob" }), name = baseName() + " — בקשה לסגירה אווירית.zip";
       if (S.rev !== rev0 || S.res !== res0) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
-      download(name, "application/zip", blob);
+      bkClear();
+      if (bkOn()) bkLedger.set(bkKey(c.rid, name, blob.size), { rev: S.rev, sha: null });   // תוכן ה-ZIP גובה קודם: ה-ZIP עצמו יורד בלי גיבוי נוסף (האישור נצרך באותו רגע, בלי await באמצע)
+      await download(name, "application/zip", blob);
     } catch (e) {
       if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את קובץ ה-ZIP — נסו שוב."; }
     } finally { S.zipping = false; if (btn) btn.disabled = !S.ready; }
@@ -1540,12 +1879,16 @@
     const rev0 = S.rev;   // גרסת הבקשה שממנה נבנים הקבצים; עריכה בזמן השמירה מקדמת אותה (clearOutcome) והקבצים בדרייב כבר אינם מעודכנים
     S.driveTry = rev0;    // הגרסה הזו נוסתה: השמירה האוטומטית לא תחזור עליה (גם אם הניסיון נכשל)
     S.saved = null;       // שמירה חדשה מתחילה: הקבצים הקודמים בדרייב עומדים להיות מוחלפים, ולכן ״נשמר לגרסה הזו״ אינו נכון עד שהיא מצליחה (אחרת שליחה אחרי כשל תדלג על השמירה)
-    const A = window.ReqAuth, i0 = S.res.inp, key = i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts]) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);   // נתיב: הנקודות במפתח (אחרת נתיב אחר באותו עוגן ותאריך היה דורס את התיקייה)
-    if (!S.rid || (S.ridKey && S.ridKey !== key)) S.rid = newRid();
-    S.ridKey = key;
-    let begin = await A.call("saveBegin", { folderName: baseName(), rid: S.rid });
-    // הבקשה הקודמת עם אותו מזהה כבר נשלחה (והתיקייה שלה נעולה) והבקשה השתנתה מאז — זו בקשה חדשה, בתיקייה חדשה
-    if (!begin.ok && begin.error === "already_sent") { S.rid = newRid(); begin = await A.call("saveBegin", { folderName: baseName(), rid: S.rid }); }
+    // ensureRid (מזהה הבקשה היחיד, ראו למעלה): נתיב — הנקודות במפתח (אחרת נתיב אחר באותו עוגן ותאריך היה דורס את התיקייה)
+    // המזהה, שם המבקש והיום נקבעים כאן, בתחילת השמירה, ונשלחים כפי שנקבעו לכל הגיבויים שלה: בקשה שהוחלפה באמצע (אחרי שהקבצים נבנו) לא מושכת אחריה את שאר הקבצים של הקודמת
+    const A = window.ReqAuth, c = bkCtx();
+    let begin = await A.call("saveBegin", { folderName: baseName(), rid: c.rid });
+    // הבקשה הקודמת עם אותו מזהה כבר נשלחה (והתיקייה שלה נעולה) והבקשה השתנתה מאז — זו בקשה חדשה, בתיקייה חדשה (ובתיקיית גיבוי חדשה). אם הבקשה שבדף כבר אחרת — לא נוגעים במזהה שלה
+    if (!begin.ok && begin.error === "already_sent") {
+      if (!bkSameReq(c)) { const e = new Error("הבקשה שונתה בזמן השמירה — הקבצים בדרייב אינם מעודכנים; יש לשמור שוב."); e.code = "request_changed"; throw e; }
+      renewRid(); const nb = S.bk; c.rid = nb.rid; c.who = nb.who; c.day = nb.day;
+      begin = await A.call("saveBegin", { folderName: baseName(), rid: c.rid });
+    }
     if (!begin.ok) { const e = new Error(A.msg(begin)); e.code = begin.error; throw e; }
     const files = await requestFiles(true);
     let n = 0;
@@ -1553,6 +1896,9 @@
       if (progress) progress(++n, files.length, f.name);
       const r = await A.call("saveFile", { folderId: begin.folderId, name: f.name, mime: f.mime, b64: f.b64 });
       if (!r.ok) throw new Error(f.name + ": " + A.msg(r));
+      // גיבוי מלא: כל קובץ מגובה מיד אחרי שנשמר; כשל גיבוי = כשל שמירה (אותה הודעת שגיאה, והבקשה לא תסומן מוכנה)
+      const g = await backupGate([f], c, { bound: true });   // בלי abort: הקבצים כבר נשמרו בתיקיית הבקשה והם של הבקשה שהתחילה את השמירה — מגובים במזהה שלה גם אם הבקשה שונתה בינתיים
+      if (!g.ok) { const e = new Error(f.name + ": " + g.message); e.code = "backup"; throw e; }
     }
     // השרת מסמן את הבקשה "מוכנה" רק כאן, אחרי שכל הקבצים נשמרו, והדפדפן מצהיר שכל הבדיקות עברו — ורק בקשה מסומנת תישלח
     // הבקשה שונתה בזמן ההעלאה: saveEnd נשלח עם ready:false (הקבצים אינם הגרסה הנוכחית, ולכן לא תסומן מוכנה), ונזרקת שגיאה — בלי ״נשמרו״ ובלי תוצאה
@@ -1933,6 +2279,8 @@
     try { if (window.ReqRecheckUI) window.ReqRecheckUI.hook({ analyze: recheckAnalyze, loadUpdate: recheckLoadUpdate, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״בדיקה חוזרת״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     // ״דיווח לגורמים נוספים״ (js/partiesui.js): דגל features.parties כבוי / מודול לא נטען ← לא נוצר דבר בדף. changed = onSoftInputChange (אותו תזמון של כל שדה רך), store = אחסון לפי המשתמש
     try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
+    advPlace();   // אחרי ש-partiesui הוסיף את העורך שלו לפני ההצהרה
+    try { const U = SUI(); if (U && okCfg) { U.hook({ info: soraInfo, base: baseName, download, authed, rev: () => S.rev, stale: () => !!S.stale, backup: soraBackup }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     window.ReqAuth.init(S.cfg);
     ["radius", "height", "dateFrom", "dateTo", "timeFrom", "timeTo"].forEach(id => $(id).addEventListener("input", () => { if (id === "radius") drawCircles(); onScanInputChange(); }));
     // נתיב: סוג האזור, הרוחב, כפתורי ״מחק אחרונה״ ו״נקה״, הדבקת רשימה, ועריכה / הסרה של נקודה בשורה (ייצוג אחד, delegation); עריכת שורה ב-change (לא input) — הקלדה חלקית לא מזיזה את הנתיב
@@ -1954,10 +2302,11 @@
     $("purpose").addEventListener("change", () => { $("puMsg").textContent = ""; });   // הודעת ההוספה האחרונה ("כבר ברשימה — נבחרה") לא נשארת אחרי שבחרו מהות אחרת
     $("puList").addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("[data-purm]"); if (b) removePurpose(+b.dataset.purm); });
     $("incChecks").addEventListener("change", () => { if (S.res) { clearOutcome(); renderReport(); scheduleAutoSave(); } });
+    { const ab = $("advBox"); if (ab) ab.addEventListener("change", onAdvChange); }   // תיבות ״ראיתי / קיבלתי אישור״ של ההודעות (delegation; הפאנל נבנה מחדש בכל רינדור)
     $("runBtn").onclick = run; $("qBtn").onclick = searchPlace; $("q").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); searchPlace(); } });
-    $("btnPrint").onclick = () => { if (authed() && S.res) window.print(); };
+    $("btnPrint").onclick = printReport;
     $("btnMail").addEventListener("click", ev => { if (!S.ready || !authed()) ev.preventDefault(); });   // Enter/הפעלה תוכנתית על הקישור כשהבקשה אינה מוכנה (השער S.ready) — לא פותח את תוכנת המייל, ולא משנה כיצד ה-href נקבע
-    $("btnKml").onclick = () => S.res && download(baseName() + ".kml", "application/vnd.google-earth.kml+xml", O.kml(S.res, { zones: S.data.zones }, S.cfg));
+    $("btnKml").onclick = downloadKml;
     IMGS.forEach(m => { $(m.btn).onclick = () => downloadImg(m); });
     $("btnDocx").onclick = downloadDocx;
     $("btnZip").onclick = downloadZip;
@@ -1973,7 +2322,7 @@
     renderManual();
     setStatus("selftest", false, "טרם הורצה");
     if (okCfg) await selfTest();
-    window.__REQ = { S, C, O, M, run, selfTest, setCenter, readInputs, userKey: ukey, autoPending: () => autoTimer !== null, setAreaKind, addRoutePoint, removeRoutePoint, undoRoutePoint, clearRoute, setRoute };   // autoPending: לבדיקות — האם שמירה אוטומטית ממתינה
+    window.__REQ = { S, C, O, M, run, selfTest, setCenter, readInputs, userKey: ukey, autoPending: () => autoTimer !== null, bkState: () => ({ ledger: bkLedger.size, busy: bkBusy.size, offer: !!S.bkOffer, inst: bkInst ? bkInst.state() : null, bk: S.bk ? { rid: S.bk.rid, who: S.bk.who, day: S.bk.day } : null }), setAreaKind, addRoutePoint, removeRoutePoint, undoRoutePoint, clearRoute, setRoute };   // autoPending: לבדיקות — האם שמירה אוטומטית ממתינה
     window.__REQ_READY = true;
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

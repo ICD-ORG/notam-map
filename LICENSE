@@ -1,0 +1,56 @@
+כל הזכויות שמורות · All rights reserved
+=======================================
+
+© 2026 הארגון הישראלי לרחפנים (ICD) · © 2026 Israel Drone Organization (ICD)
+icd.org.il
+
+
+עברית
+-----
+מאגר זה, והמערכות שבו — מפת פמ״ת א-17 (members-k38p), מערכת בקשות הסגירה האווירית
+(members-k38p/requests), מנוע נוהל הסיכונים, שרת ה-Apps Script, הסקריפטים, הבדיקות, הטקסטים, העיצוב,
+המבנה והתיעוד — הם יצירה מוגנת בזכויות יוצרים של הארגון הישראלי לרחפנים (ICD).
+
+הקוד מוצג בגלוי רק כדי שהאתר יפעל. הצגתו אינה מעניקה רישיון. אין להעתיק, לשכפל, לשנות, לפרסם, להפיץ,
+לארח באתר אחר, או לבנות על בסיסו יצירה נגזרת — כולו או חלקים ממנו — ללא אישור מראש ובכתב מהארגון.
+שימוש במערכת באתר הארגון מותר לחברי הארגון המורשים בלבד, ובהתאם לתנאי השימוש בה.
+
+הזכויות הבאות אינן של הארגון ואינן מוגבלות כאן:
+• הספריות שבתיקיית vendor — Leaflet (רישיון BSD-2-Clause, © Vladimir Agafonkin ואחרים) ו-JSZip (רישיון MIT או GPLv3,
+  ראו vendor/jszip.LICENSE.txt) — כפופות לרישיונות שלהן.
+• נתוני מפה ותצלומי אוויר של OpenStreetMap (ODbL, © תורמי OpenStreetMap) ושל Esri — כפופים לתנאים של בעליהם.
+• מידע רשמי של רשות שדות התעופה, רשות התעופה האזרחית ורשות הטבע והגנים (נוט״מים, AIP, גבולות אזורים) שייך
+  לגורמים המפרסמים אותו. הארגון טוען לזכויות רק בבחירה, בארגון, בעיבוד ובהמרה שביצע בעצמו.
+
+אין בזה כדי לפגוע בזכויות שהדין, או תנאי השימוש של GitHub, מעניקים בלי תלות ברצון הארגון.
+המערכת היא כלי עזר בלבד ואינה תחליף לפרסומים הרשמיים ולהחלטת הרשות המוסמכת. הכול ניתן "כמות שהוא", בלי אחריות.
+
+הפרת זכויות יוצרים עלולה לגרור צעדים משפטיים, ובהם בקשת הסרה מהאחסון, צו מניעה ופיצויים.
+לבקשת רישיון: icd.org.il
+
+
+English
+-------
+This repository and the systems in it — the NOTAM/PMT A-17 members map (members-k38p), the aerial-closure
+request system (members-k38p/requests), the extended-risk-procedure engine, the Apps Script server, scripts,
+tests, texts, design, structure and documentation — are copyrighted works of the Israel Drone Organization (ICD).
+
+The source is visible only so that the site can run. Visibility grants no licence. You may not copy,
+reproduce, modify, publish, distribute, host on another site, or build a derivative work from all or part of it
+without the prior written permission of ICD. Use of the system on ICD's own site is limited to authorised ICD
+members and is subject to its terms of use.
+
+Not owned by ICD, and not restricted here:
+• The libraries in the vendor folders — Leaflet (BSD-2-Clause, © Vladimir Agafonkin and contributors) and
+  JSZip (MIT or GPLv3, see vendor/jszip.LICENSE.txt) — remain under their own licences.
+• OpenStreetMap map data (ODbL, © OpenStreetMap contributors) and Esri imagery remain under their owners' terms.
+• Official information of the Israel Airports Authority, the Civil Aviation Authority of Israel and the Nature
+  and Parks Authority (NOTAMs, AIP data, zone boundaries) belongs to the bodies that publish it. ICD claims rights
+  only in the selection, arrangement, processing and conversion it did itself.
+
+Nothing here limits any right that the law, or GitHub's Terms of Service, grants regardless of ICD's wishes.
+The system is an aid only and is not a substitute for official publications or for the decision of the competent
+authority. Everything is provided "as is", without warranty.
+
+Infringement may lead to legal action, including takedown requests to the hosting provider, injunctions and damages.
+Licence requests: icd.org.il

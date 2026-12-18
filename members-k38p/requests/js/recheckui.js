@@ -1,3 +1,5 @@
+if (typeof window !== "undefined") window.ReqRecheckUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-index.html (inline): recheckui.js ישן שנטען עם דף חדש שומר ומוריד דוחות בלי גיבוי. חייב להישאר בשורה הראשונה; ערכו רק יחד עם ה-inline שב-index.html */
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* ReqRecheckUI — ממשק "בדיקה חוזרת" (שלב ב׳, U3): בקשה שנשלחה (חי או בדיקה) נבדקת מחדש מול הנתונים העדכניים, ומוצג "מה השתנה מאז ההגשה". UMD כמו core.js: הליבה (זמינות, הכנת הקלט מהרשומה השמורה, השוואה, טקסטים, HTML מוגן, קובץ ה-Word) טהורה
    ורצה גם ב-Node; ממשק החלון — בדפדפן בלבד. הלוגיקה של ההשוואה עצמה (תמונת מצב, diff, מודל הסעיף) היא של ReqRecheck (js/recheck.js); בניית ה-Word — O.recheckDocxModel + ReqDocx.buildRecheck; שמירה בדרייב — שרת: saveRecheck.
    כללי ברזל: (1) זמינות = ReqAuth.isAdv() (הדגל הקיים של התצוגה המתקדמת, בלי דגל משתמש חדש) וגם השרת מדווח "recheck" וגם config.features.recheck !== false (מפתח חסר = פעיל); אחרת — אין כפתור, אין חלון, אין קריאת רשת, והרשימה ב״הבקשות שלי״ זהה לשלב א׳;
@@ -41,7 +43,7 @@
     request: "הבקשה", point: "נקודת מרכז", radius: "רדיוס", route: "נתיב — נקודות לפי הסדר", routeLen: "אורך הנתיב", routeW: "רוחב מכל צד של הציר", height: "גובה", when: "מועד",
     save: "שמור דוח בדרייב", saving: "שומר…", saved: "הדוח נשמר ✔", download: "הורד", update: "הכן בקשה מעודכנת", back: "חזרה לרשימה", yes: "כן, החלף", no: "ביטול", retry: "נסו שוב", close: "סגור",
     saveOk: n => "הדוח נשמר בדרייב" + (n > 0 ? " (בדיקה חוזרת מס׳ " + n + " לבקשה זו)" : "") + ". הוא לא צורף לבקשה שנשלחה.",
-    wordFail: "לא ניתן היה להכין את קובץ ה-Word. נסו שוב.",
+    wordFail: "לא ניתן היה להכין את קובץ ה-Word. נסו שוב.", backing: "מגבה בדרייב…",
     confirm: "בדף יש בקשה בעבודה. הכנת בקשה מעודכנת תחליף אותה ותמחק את תוצאות הבדיקות שלה. להמשיך?",
     noRecord: "לא נמצא קובץ הנתונים של הבקשה הזו (ייתכן שנמחק או הועבר), ולכן אי אפשר לבדוק אותה מחדש.",
     badRecord: "קובץ הנתונים של הבקשה הזו פגום או חסר פרטים, ולכן אי אפשר לבדוק אותה מחדש.",
@@ -333,6 +335,29 @@
   const bytesToB64 = bytes => { let s = ""; const CH = 0x8000; for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH)); return btoa(s); };
   const fileName = v => { const O = window.ReqOut; let base = ""; try { base = O && O.fileBase ? O.fileBase(v.res) : ""; } catch (e) { base = ""; } return (O && O.safeName ? O.safeName("בדיקה חוזרת — " + base, 120) : "בדיקה חוזרת") + ".docx"; };   // כמו שאר ההורדות: שם האתר והתאריך
 
+  /* ----- גיבוי מלא בדרייב (features.backup; js/backup.js) ----- */
+  // דוח הבדיקה החוזרת נשמר גם בעץ הגיבוי של השרת — לפני שההורדה מתחילה ולפני שמירתו בתיקיית הבקשה (נכשל סגור: כשל גיבוי = הדוח לא יורד ולא נשמר, וההודעה בעברית בחלון).
+  // הבקשה הנבדקת אינה בקשת העבודה שבדף (אין לה מזהה בדף), ולכן לכל תצוגה מזהה משלה (חד-פעמי), שם החשבון המחובר כתווית ותאריך היום בשעון ישראל — קבועים לאורך התצוגה (נקבעים בשימוש הראשון ונשלחים כמות שהם).
+  // הכפילות לפי גיבוב הבייטים בפועל (בלי אסימון גרסה): השמירה וההורדה של אותם בייטים (v.bytes, נבנים פעם אחת) מגובים פעם אחת, ובייטים אחרים תמיד יעלו
+  // features.backup === false: אין קריאה ואין חסימה. בלי מודול ReqBackup והדגל פעיל — נכשל סגור
+  const NO_BK_MODULE = "מודול הגיבוי לא נטען — רעננו את הדף (Ctrl+F5) ונסו שוב; אם זה חוזר, פנו לתמיכה.";
+  const bkOn = () => { const A = A_(); return !(A && A.cfg && A.cfg.features && A.cfg.features.backup === false); };
+  async function backupReport(v, bytes) {
+    if (!bkOn()) return { ok: true, message: "" };
+    const A = A_(), M = window.ReqBackup, sup = t => (A && A.withSupport ? A.withSupport(t) : t);
+    if (!M) return { ok: false, message: sup(NO_BK_MODULE) };
+    try {
+      if (!v.bk) {
+        const bk = { rid: M.newRid(), who: clean(A.user_(), 60), day: M.ilDay(new Date()) };
+        bk.inst = M.create({ call: (a, p) => A.call(a, p), ensureRid: () => bk.rid, who: () => bk.who, day: () => bk.day, enabled: bkOn, timeoutMs: A.cfg && A.cfg.backup_timeout_ms });
+        v.bk = bk;
+      }
+      const r = await v.bk.inst.backupFiles([{ name: fileName(v), mime: DOCX_MIME, bytes }], "", { rid: v.bk.rid, who: v.bk.who, day: v.bk.day });
+      return { ok: !!r.ok, message: r.ok ? "" : sup(r.message) };
+    } catch (e) { return { ok: false, message: sup(M.GENERIC) }; }
+  }
+  const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
   async function actSave(seq) {
     const A = A_(), v = ST.view; if (!v || ST.saved) return;
     if (!availNow()) { setMsg(STR.notAvailable); return; }
@@ -341,6 +366,9 @@
     try { bytes = await bytesOf(); } catch (e) { bytes = null; }
     if (!alive(seq)) return;
     if (!bytes) { setBusy(false); setStatus(""); setMsg(STR.wordFail); return; }
+    const g = await backupReport(v, bytes);   // גיבוי לפני השמירה: כשל = שום דבר לא נשמר (ומספור הבדיקות החוזרות לא מתקדם)
+    if (!alive(seq)) return;
+    if (!g.ok) { setBusy(false); setStatus(""); setMsg(g.message); return; }
     try { r = await A.call("saveRecheck", { folderId: v.row.id, b64: bytesToB64(bytes), sum: v.cmp.sum }); } catch (e) { r = { ok: false, error: "network" }; }
     if (!alive(seq)) return;
     setBusy(false); setStatus("");
@@ -358,7 +386,12 @@
     if (!alive(seq)) return;
     setBusy(false);
     if (!bytes) { setMsg(STR.wordFail); return; }
-    const mime = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    setBusy(true); setStatus(STR.backing);
+    const g = await backupReport(v, bytes);   // גיבוי לפני ההורדה: כשל = אין הורדה, וההודעה מוצגת בחלון (הלחצנים חוזרים לפעול)
+    if (!alive(seq)) return;
+    setBusy(false); setStatus("");
+    if (!g.ok) { setMsg(g.message); return; }
+    const mime = DOCX_MIME;
     const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([bytes], { type: mime })); a.download = fileName(v); document.body.appendChild(a); a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1500);
   }
@@ -450,7 +483,7 @@
     run(ST.seq);
     return m;
   }
-  function reset() { ST.seq++; ST.who = ""; ST.modal = null; ST.row = null; ST.view = null; ST.busy = false; ST.saved = false; ST.pending = null; removeNote(); }
+  function reset() { try { if (ST.view && ST.view.bk) ST.view.bk.inst.reset(); } catch (e) { /* ignore */ } ST.seq++; ST.who = ""; ST.modal = null; ST.row = null; ST.view = null; ST.busy = false; ST.saved = false; ST.pending = null; removeNote(); }
 
   // ההרחבה של ״הבקשות שלי״: כפתור לכל בקשה שנשלחה, רק כשהבדיקה החוזרת זמינה בחשבון (אחרת רשימה כמו בשלב א׳)
   const provider = {
@@ -467,5 +500,5 @@
   document.addEventListener("req-auth", reset);
   document.addEventListener("req-adv", () => { if (ST.modal && ST.modal.isConnected && !availNow()) { const A = A_(); ST.seq++; ST.modal = null; ST.view = null; if (A) A.closeModal(); } });   // ההרשאה בוטלה בזמן שהחלון פתוח: סוגרים
 
-  return Object.assign(api, { start, reset, hook, provider, clearNote: removeNote, state: () => ({ seq: ST.seq, who: ST.who, view: !!ST.view, busy: ST.busy, saved: ST.saved }) });
+  return Object.assign(api, { start, reset, hook, provider, clearNote: removeNote, bkInst: () => (ST.view && ST.view.bk && ST.view.bk.inst) || null, state: () => ({ seq: ST.seq, who: ST.who, view: !!ST.view, busy: ST.busy, saved: ST.saved }) });
 });
