@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* הפקת קובץ Word (.docx) ניתן לעריכה מהבקשה: טופס נספח ג׳ (17 שדות), ארבע תמונות (תצ״א תקריב, מפת רחובות תקריב, הדמיה במבט כללי, מפת אזור מרוחקת) ודף בדיקות; בשלב ב׳ — עמוד "דיווח לגורמים נוספים" (model.parties) ודוח "בדיקה חוזרת" נפרד (buildRecheck).
    בלי תלות חיצונית מלבד JSZip (request/vendor/jszip.min.js). רץ בדפדפן וב-Node. */
 (function (root, factory) {

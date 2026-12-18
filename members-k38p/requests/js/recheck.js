@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* ReqRecheck — "בדיקה חוזרת" ו"שינויים מאז ההגשה" (שלב ב׳): ליבה טהורה (UMD כמו core.js; בדפדפן וב-Node) — בלי DOM, בלי רשת, בלי שעון.
    תמונת מצב קומפקטית של הניתוח שהוגש (נשמרת בקובץ נתוני הבקשה), השוואה שלה לניתוח חדש, שחזור קלט מבקשה שמורה, ובניית הטקסטים והתצוגות (HTML מוגן) של הסעיף.
    כללי ברזל: (1) נכשל סגור — קלט סריקה שונה, מקור נתונים ישן מהשמור, הגדרות סריקה ששונו או תמונת מצב פגומה ← {comparable:false, reason}, לא "אין שינוי";
@@ -610,7 +611,7 @@
     return out;
   }
 
-  /* ================= מודל הסעיף ================= */
+  /* ================= מודל הסעיף ·b84f7e· ================= */
   const bannerText = sentAt => STR.banner + (fmtDate(sentAt) ? " ב-" + fmtDate(sentAt) : "") + ".";
   const distText = d => (d == null || d < 0 ? STR.noGeo : d < 1 ? STR.inside : C.fmtDist(d));
   const winText = n => fmtZ(n.f) + " – " + (n.t === 0 ? STR.perm : fmtZ(n.t));

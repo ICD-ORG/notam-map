@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* הפקת הטופס (נספח ג׳), דף הבדיקות, KML וטקסט המייל מתוצאת הניתוח (request/core.js). בלי DOM — נבדק ב-Node. */
 (function (root, factory) {
   // lazy(name): מודולי שלב ב׳ (parties, recheck) והודעות ותזכורות (advisory) נטענים עצלנית ובאופן רופף — סקריפט חסר/שגוי = הפיצ׳ר כבוי (null), והפלט כמו בשלב א׳

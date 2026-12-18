@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* בדיקת מרחב אווירי מבוקר (CTR / ATZ / TMA / CTA) מול נתוני AIP ישראל (data/airspace.json) — קוד נקי (בלי DOM, בלי רשת, בלי מצב גלובלי): רץ בדפדפן וגם ב-Node.
    ReqAirspace.check({area, heightM, airfields}, data, opts) → airCheck לצריכה ב-ReqSora.autoDetect (בדיקת המרחב האווירי שם מחליפה את ההנחה השמרנית הגורפת).
    עקרונות (שמרנות בכל מקום; ספק ← "מבוקר"):
@@ -236,7 +237,7 @@
     return p.ok ? p.problems : [{ id: null, code: "data" }];
   }
 
-  /* ================= קלט ================= */
+  /* ================= קלט ·dce3f1· ================= */
   function readOpts(o) {
     o = o && typeof o === "object" ? o : {};
     const num = (v, def, lo, hi) => (isNum(v) && v >= lo && v <= hi ? v : def);

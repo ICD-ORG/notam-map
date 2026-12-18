@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* לחצן "!" בעיגול עם הסבר קצר: לחיצה פותחת בועת הסבר צפה אחת (position: fixed) ליד הכפתור; נסגרת בלחיצה נוספת על אותו כפתור, בלחיצה מחוץ לבועה או ב-Escape.
    הטקסט נמצא ב-data-help של הכפתור (escaped) ונכנס לבועה כטקסט בלבד (textContent) — לעולם לא כ-HTML. נטען ראשון, לפני auth.js. */
 (function () {

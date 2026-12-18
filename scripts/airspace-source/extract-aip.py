@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE
 """Generate israel-airspace.json (the research dataset) from transcribed AIP text (strings copied verbatim from the PDFs).
 Coordinates are parsed from the raw text by regex - never typed by hand.
 

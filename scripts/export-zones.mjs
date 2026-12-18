@@ -1,3 +1,4 @@
+// © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE
 // מפיק data/zones.json מתוך הנתונים שבתוך members-k38p/index.html — כך מפת החברים היא המקור היחיד לאזורי א-17.
 // אין כאן העתקת נתונים: הסקריפט מריץ את בלוקי הנתונים והפונקציות של המפה עצמה (בלי דפדפן) וממיר את התוצאה.
 // שימוש: node scripts/export-zones.mjs [--check]   (--check: נכשל אם הקובץ שבמאגר שונה ממה שהמפה מפיקה)

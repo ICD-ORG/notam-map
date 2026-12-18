@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE
 """
 updater.py — תוכנית ב': מחולל notam-data.json מאתר רש"ת
 הארגון הישראלי לרחפנים · icd.org.il

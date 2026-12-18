@@ -1459,7 +1459,7 @@ test("הסבר הכרטיס: מבנה — תיבת ההסבר בראש מסך ה
   assert.ok(/\$\("rgInfo"\)\.innerHTML = esc\(regSentMessage\(\)\) \+ buyBtn\("rgBuy"\);/.test(send), "ההודעה והכפתור אחרי regStart");
   assert.equal((send.match(/\br\.[A-Za-z_]+/g) || []).join(","), "r.ok", "מתשובת השרת נקרא רק ok — אף שדה אחר (מי רכש, מי רשום) לא משפיע על המסך");
   assert.ok(!/renew_url/.test(readReq("js/ui.js")) && !readReq("js/auth.js").includes("window.open"), "אין פתיחת חלון בקוד; הקישור הוא a רגיל");
-  assert.match(readReq("index.html"), /<script src="js\/auth\.js\?v=12"><\/script>/, "גרסת המטמון של auth.js");
+  assert.match(readReq("index.html"), /<script src="js\/auth\.js\?v=13"><\/script>/, "גרסת המטמון של auth.js");
 });
 
 test("n=11: sync.js מסווג כל בעיה — maint (תחזוקה: רק המנהל מטפל) מול user (הודעה שמטיס יכול לפעול לפיה) — ומשאיר את problems כמות שהיא", async () => {
@@ -1634,7 +1634,7 @@ test("כניסה והרשמה: הפוקוס האוטומטי בלי גלילה (
   const au = readReq("js/auth.js"), html = readReq("index.html");
   assert.match(au, /\$\("auUser"\); if \(u\) u\.focus\(\{ preventScroll: true \}\);/);
   assert.match(au, /\$\("rgEmail"\)\.focus\(\{ preventScroll: true \}\);/);
-  assert.match(html, /js\/auth\.js\?v=12/);
+  assert.match(html, /js\/auth\.js\?v=13/);
 });
 
 /* ===== תצוגה מתקדמת (A2): סעיף 5 "הגשה" המלא רק למי שיש לו תצוגה מתקדמת; כל השאר מקבלים "סיכום והגשה" קצר בלי הפניות לפמ״ת ובלי הנחיות למודיעין טיס (החלטת בעל המערכת) ===== */
@@ -2486,7 +2486,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const html = src("index.html"), ui = src("js/ui.js"), auth = src("js/auth.js"), my = src("js/myreq.js");
     const at = f => html.indexOf('<script src="js/' + f + '?v=');
     assert.ok(at("core.js") > 0 && at("core.js") < at("recheck.js") && at("recheck.js") < at("myreq.js") && at("myreq.js") < at("ui.js"), "סדר הטעינה");
-    assert.ok(html.includes('<script src="js/myreq.js?v=2"></script>'));
+    assert.ok(html.includes('<script src="js/myreq.js?v=3"></script>'));
     const rec = /function inputsForRecord\(\) \{[^]*?\n  \}\n/.exec(ui);
     assert.ok(rec && /return myreqSnapRecord\(rec\);/.test(rec[0]), "inputsForRecord מעביר את הרשומה דרך myreqSnapRecord");
     const sn = /function myreqSnapRecord\(rec\) \{[^]*?\n  \}\n/.exec(ui);
@@ -3050,7 +3050,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const html = rdq("index.html"), ui = rdq("js/ui.js"), pui = rdq("js/partiesui.js");
     const at = f => html.indexOf('<script src="js/' + f + '?v=');
     assert.ok(at("output.js") > 0 && at("parties.js") > at("output.js") && at("partiesui.js") > at("parties.js") && at("ui.js") > at("partiesui.js"), "סדר הטעינה");
-    assert.ok(html.includes('<script src="js/parties.js?v=3"></script>') && html.includes('<script src="js/partiesui.js?v=2"></script>'));
+    assert.ok(html.includes('<script src="js/parties.js?v=4"></script>') && html.includes('<script src="js/partiesui.js?v=3"></script>'));
     assert.ok(!/id="partiesBox"|ptyList|partiesStyle/.test(html), "אין DOM של העורך ב-index.html (נוצר רק כשהדגל פעיל)");
     assert.ok(/function partiesRebuild\(data\) \{ try \{ const U = PUI\(\); if \(U && S\.res\) U\.rebuild\(S\.res, data, S\.cfg\); \} catch \(e\)/.test(ui), "partiesRebuild: try/catch, רק עם ניתוח");
     const run = /async function run\(\) \{[^]*?\n  \}\n/.exec(ui)[0], rea = /async function reanalyze\(\) \{[^]*?\n  \}\n/.exec(ui)[0];

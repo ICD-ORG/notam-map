@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE
 """Build members-k38p/data/airspace.json (the file the requests page reads) from the committed research dataset.
 
     python3 -I scripts/build-airspace.py                 # writes members-k38p/data/airspace.json

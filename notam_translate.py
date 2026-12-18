@@ -1,4 +1,5 @@
 # -*- coding: utf-8 -*-
+# © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE
 """תרגום תבניתי של נוטמים לעברית — משותף ל-updater.py ולדף המפה (translate-dict.json הוא המילון היחיד)."""
 import json, os, re
 

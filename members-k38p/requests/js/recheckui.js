@@ -1,4 +1,5 @@
 if (typeof window !== "undefined") window.ReqRecheckUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-index.html (inline): recheckui.js ישן שנטען עם דף חדש שומר ומוריד דוחות בלי גיבוי. חייב להישאר בשורה הראשונה; ערכו רק יחד עם ה-inline שב-index.html */
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* ReqRecheckUI — ממשק "בדיקה חוזרת" (שלב ב׳, U3): בקשה שנשלחה (חי או בדיקה) נבדקת מחדש מול הנתונים העדכניים, ומוצג "מה השתנה מאז ההגשה". UMD כמו core.js: הליבה (זמינות, הכנת הקלט מהרשומה השמורה, השוואה, טקסטים, HTML מוגן, קובץ ה-Word) טהורה
    ורצה גם ב-Node; ממשק החלון — בדפדפן בלבד. הלוגיקה של ההשוואה עצמה (תמונת מצב, diff, מודל הסעיף) היא של ReqRecheck (js/recheck.js); בניית ה-Word — O.recheckDocxModel + ReqDocx.buildRecheck; שמירה בדרייב — שרת: saveRecheck.
    כללי ברזל: (1) זמינות = ReqAuth.isAdv() (הדגל הקיים של התצוגה המתקדמת, בלי דגל משתמש חדש) וגם השרת מדווח "recheck" וגם config.features.recheck !== false (מפתח חסר = פעיל); אחרת — אין כפתור, אין חלון, אין קריאת רשת, והרשימה ב״הבקשות שלי״ זהה לשלב א׳;

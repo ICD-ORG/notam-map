@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* ReqPartiesUI — עורך "דיווח לגורמים נוספים" (שלב ב׳, features.parties): הצמד בין מנוע הגורמים (js/parties.js, טהור) לבין הדף (ui.js). UMD כמו myreq.js: המצב והשמירה בדפדפן טהורים ורצים גם ב-Node; ה-DOM (mount, render, אירועים) — בדפדפן בלבד.
    מה הוא עושה: בונה את הרשימה אחרי כל הרצה (rebuild) ומעבירה ב-P.merge מול הסימונים הקודמים של אותה בקשה; מציג עורך בכרטיס "4 · סקירה" (כרטיס לכל גורם: סוג, סטטוס, הערה; הוספה ידנית; "הצג רק פתוחות");
    נותן ל-ui.js את מה שהעמוד, המייל וקובץ נתוני הבקשה צריכים (modelOpts / mailOpts / record). לא חוסם מוכנות לעולם (S.ready ו-refreshGate לא נוגעים בו), לא שואל ולא מתריע.
@@ -148,7 +149,7 @@
     return s;
   }
 
-  /* ================= מצב ================= */
+  /* ================= מצב ·a03ff8· ================= */
   let HK = null, CFG = null;
   const ST = { res: null, fp: "", rows: [], built: false, failed: [], dropped: 0, news: 0, onlyOpen: false, far: null };
   const on = cfg => !!(P && typeof P.buildResult === "function" && typeof P.describe === "function" && P.enabled(cfg));

@@ -1,3 +1,4 @@
+/* © 2026 הארגון הישראלי לרחפנים (ICD) — כל הזכויות שמורות · © 2026 Israel Drone Organization (ICD) — All rights reserved · LICENSE */
 /* ReqSoraUI — "בדיקת התכנות ונוהל סיכונים מורחב" (features.sora): שורה דקה אחת בכרטיס; עד הלחיצה לא מחושב, לא נמשך, לא מוצג ולא נשאל דבר (ולא נשמר מצב).
    אחרי הלחיצה המערכת קובעת בעצמה (בלי לשאול את המטיס): סריקת OpenStreetMap (Overpass דרך ReqCore.overpass), נתוני מרחב אווירי (data/airspace.json, פעם אחת לכל לחיצה) ← ReqAirspace.check ← sora.autoDetect,
    ומציגה תוצאה חיה (GRC / ARC / SAIL / Containment / יעדי OSO; ניתן / לא ניתן לביצוע). המטיס רשאי לשנות כל ערך (סימון "שונה על ידי המטיס" + ערך המערכת); שינוי ← הצהרת אחריות קצרה (חלון) לפני ההכנה.
