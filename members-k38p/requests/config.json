@@ -96,7 +96,7 @@
   "parties": true,
   "recheck": true,
   "sora": true,
-  "backup": false,
+  "backup": true,
   "advisories": true
  },
  "sync_retry_ms": 30000,
