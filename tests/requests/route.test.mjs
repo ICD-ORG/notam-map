@@ -1,8 +1,9 @@
 /* נתיב (קו) כאזור פעילות — גיאומטריה, ניתוח ושאילתות. המעגל נשמר בייט-בבייט (golden.test.mjs); כאן רק הנתיב. */
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url"; import { createRequire } from "node:module";
+import { forceFlagsOn } from "../helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (בלי תלות בערכים שנשלחו; ראו helpers/config.mjs)
 const require = createRequire(import.meta.url), ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const C = require(path.join(ROOT, "members-k38p/requests/js/core.js"));
-const cfg = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p/requests/config.json"), "utf8"));
+const cfg = forceFlagsOn(JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p/requests/config.json"), "utf8")));
 const LAT0 = 32.0991, LON0 = 34.8166, KY = 111132.92 - 559.82 * Math.cos(2 * LAT0 * Math.PI / 180), KX = 111412.84 * Math.cos(LAT0 * Math.PI / 180);
 const ll = (x, y) => [LAT0 + y / KY, LON0 + x / KX];             // מטרים ממקור קבוע -> [lat,lon]
 const route = (xy, W) => ({ kind: "route", pts: C.roundPts(xy.map(q => ll(q[0], q[1]))), halfWidth: W });

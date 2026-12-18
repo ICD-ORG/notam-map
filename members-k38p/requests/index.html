@@ -28,7 +28,62 @@ main{padding:16px 0 40px}
 body{padding-bottom:var(--safe-bottom)}   /* תחתית הדף לא מוסתרת מתחת לפס הבית */
 .card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:16px;margin-bottom:14px}
 .card h2{font-size:15px;font-weight:700;color:var(--amber);margin-bottom:10px}
-#soraBox h3{font-size:13.5px;color:var(--amber)}#soraBox table{width:100%;border-collapse:collapse;margin:4px 0}#soraBox th,#soraBox td{border:1px solid var(--line);padding:5px 7px;font-size:12.5px;text-align:right;vertical-align:middle}#soraBox th{background:var(--panel-2);color:var(--muted)}#soraBox td input{min-height:34px;padding:5px 8px}
+/* ===== נוהל סיכונים מורחב (js/soraui.js): שורה דקה אחת ← אחרי לחיצה תוצאה קצרה (פסק דין, שבבים, אישור, כפתור + שורת מצב מתחתיו) והערכים בקטע מקופל; חלון הצהרת אחריות ===== */
+#soraBox{min-width:0}#soraBox [hidden]{display:none !important}
+#soraBox .sorabar{display:flex;align-items:center;gap:10px 14px;flex-wrap:wrap}
+#soraBox .soratxt{flex:1 1 230px;min-width:0;display:flex;flex-direction:column;gap:2px}
+#soraBox .soratxt h2{font-size:14.5px;font-weight:700;color:var(--ink);margin:0;overflow-wrap:anywhere}#soraBox .soratxt .small{overflow-wrap:anywhere}
+#soraBox .sorabar button{flex:0 1 auto;min-height:44px;max-width:100%;white-space:normal}
+#soraBox .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+#soraBox #soraNote,#soraBox #soraAsk{margin:10px 0 0}#soraBox #soraAsk .row{margin-top:8px}#soraBox #soraAsk .row button{flex:1 1 150px;min-height:44px}
+#soraBox .sprog{margin-top:10px}#soraBox .sprog .row button{min-height:44px;min-width:120px}
+#soraBox .sbar{position:relative;height:6px;margin:4px 0 8px;border-radius:999px;border:1px solid var(--line);background:var(--panel-2);overflow:hidden}
+#soraBox .sbar i{position:absolute;top:0;bottom:0;left:0;width:33%;border-radius:999px;background:var(--amber);animation:soraSlide 1.2s ease-in-out infinite alternate}
+@keyframes soraSlide{from{transform:translateX(0)}to{transform:translateX(200%)}}
+@media (prefers-reduced-motion:reduce){#soraBox .sbar i{animation:none;width:100%;opacity:.45}}
+#soraBox #soraFail{margin-top:10px}#soraBox #soraFailBox{margin-bottom:8px}#soraBox #soraFailBox:focus-visible,#soraBox #soraVerdict:focus-visible{outline:2px solid var(--amber);outline-offset:2px}
+#soraBox h3{font-size:13px;color:var(--muted);margin:12px 0 4px}
+#soraBox #soraRes>div>.banner,#soraBox #soraRes>div>.schips{margin-top:10px;margin-bottom:0}#soraBox #soraWarn .banner{margin:8px 0 0}
+#soraBox #soraErr{margin:8px 0 0}#soraBox #soraErr:empty,#soraBox #soraZipNote:empty,#soraBox #soraDlMsg:empty{display:none}
+#soraBox .schips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+#soraBox .schip{display:inline-flex;align-items:baseline;gap:6px;padding:6px 12px;min-height:36px;border:1px solid var(--line);border-radius:999px;background:var(--panel-2);font-size:13px;max-width:100%;overflow-wrap:anywhere}
+#soraBox .schip .sk{color:var(--muted);font-size:12px}#soraBox .schip b{color:var(--cyan);font-weight:800}
+#soraBox .schip.bad{border-color:rgba(255,59,59,.55)}#soraBox .schip.bad b{color:#ffc2c2}
+#soraBox .suas{list-style:none;margin:6px 0;padding:0;font-size:13px;color:var(--muted);line-height:1.7}#soraBox .suas li{display:flex;flex-wrap:wrap;align-items:baseline;gap:0 10px}#soraBox .suas .uasn{min-width:0;overflow-wrap:anywhere;color:var(--ink);font-weight:700}#soraBox .suas .uasm{white-space:nowrap}#soraBox .suas bdi[dir=ltr]{white-space:nowrap}
+#soraBox .svnote{margin:4px 0 0;font-weight:600;text-wrap:balance}#soraBox .snb{white-space:nowrap}   /* המילה שלפני מקף ארוך והמקף — גוש אחד: שורה לא נפתחת במקף */
+#soraBox .svchg{display:inline-block;margin-inline-start:8px;white-space:nowrap;background:rgba(255,184,77,.18);border:1px solid rgba(255,184,77,.6);color:var(--amber);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:800}
+#soraBox .snchg{margin-top:8px;min-height:0}#soraBox #soraUnlBox{margin:10px 0 0;padding:8px 10px;border:1px solid var(--amber);border-radius:10px}
+#soraBox .srows{margin-top:4px}
+#soraBox .srow{border:1px solid var(--line);border-radius:10px;padding:8px 10px;margin:6px 0;background:var(--panel-2);min-width:0}
+#soraBox .srow.chg{border-color:var(--amber);background:rgba(255,184,77,.07)}
+#soraBox .shead{display:flex;align-items:center;gap:6px 10px;flex-wrap:wrap}
+#soraBox .slab{flex:1 1 150px;min-width:0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+#soraBox .sval{flex:1 1 130px;min-width:0;font-weight:700;font-size:13.5px;overflow-wrap:anywhere}
+#soraBox .sedit,#soraBox .srev{min-height:40px;padding:6px 12px;font-size:13px}#soraBox .sedit{min-width:64px}
+#soraBox .sed{margin-top:8px}#soraBox .sed select,#soraBox .sed input[type=text]{max-width:100%}
+#soraBox label.chk{display:flex;align-items:center;gap:10px;min-height:40px;font-size:13.5px;color:var(--ink);cursor:pointer}
+#soraBox label.chk input{width:22px;height:22px;flex:none;margin:0;accent-color:var(--amber)}
+#soraBox .sbadge{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px}
+#soraBox .pill{background:rgba(255,184,77,.18);border:1px solid rgba(255,184,77,.6);color:var(--amber);border-radius:999px;padding:3px 10px;font-size:12px;font-weight:800}
+#soraBox .ssys{flex:1 1 140px;min-width:0;font-size:12.5px;color:var(--muted);overflow-wrap:anywhere}
+#soraBox .sfe{margin-top:6px}
+#soraBox .sbasis{margin-top:2px;font-size:12.5px;color:var(--muted);line-height:1.6;overflow-wrap:anywhere}#soraBox .sbasis .sb1{margin:4px 0 0}#soraBox .sbk{color:var(--cyan);font-weight:700;flex:none;white-space:nowrap}
+#soraBox .sbd{margin-top:0}#soraBox .sbd ul{margin:4px 18px 4px}#soraBox .sbd>summary{font-weight:400;color:var(--muted);font-size:12.5px;gap:6px}
+#soraBox .sadv{margin-top:12px}#soraBox .sadv>summary,#soraBox .sinfo>summary,#soraBox .sbd>summary{min-height:40px;display:flex;align-items:center;gap:8px;list-style:none}
+#soraBox .sadv>summary::-webkit-details-marker,#soraBox .sinfo>summary::-webkit-details-marker,#soraBox .sbd>summary::-webkit-details-marker{display:none}
+#soraBox .sadv>summary::before,#soraBox .sinfo>summary::before,#soraBox .sbd>summary::before{content:"\25C2";flex:none;color:var(--amber);font-size:12px}
+#soraBox details[open]>summary::before{content:"\25BE"}
+@media (pointer:coarse){#soraBox .sadv>summary,#soraBox .sinfo>summary,#soraBox .sbd>summary{min-height:44px}}
+#soraBox .sacb{margin:8px 0}#soraBox .sacn{font-weight:700;font-size:13.5px;overflow-wrap:anywhere}
+#soraBox #soraConf .declok{margin-top:10px}#soraBox .sdl{margin-top:10px}#soraBox #soraDl{min-height:44px;min-width:220px;max-width:100%;white-space:normal}#soraBox .sdlmsg{margin-top:6px}#soraBox .szip{margin-top:6px}
+#soraBox .sinfo ul{margin:6px 18px 0;line-height:1.7}#soraBox .sinfo li{overflow-wrap:anywhere}
+.soraDlgBack{position:fixed;inset:0;z-index:3050;background:rgba(5,10,18,.78);display:flex;align-items:center;justify-content:center;overflow:auto;padding:max(12px,var(--safe-top)) max(12px,var(--safe-right)) max(12px,var(--safe-bottom)) max(12px,var(--safe-left))}
+.soraDlg{background:var(--panel);border:2px solid var(--amber);border-radius:14px;padding:16px;width:100%;max-width:560px;max-height:100%;overflow:auto;outline:none}
+.soraDlg h2{font-size:18px;font-weight:900;color:var(--amber);margin-bottom:6px}
+.soraDlg .soraDlgTxt{font-size:15.5px;line-height:1.8;margin:8px 0;overflow-wrap:anywhere}.soraDlg .soraDlgList{margin:4px 18px 8px;line-height:1.7;overflow-wrap:anywhere}
+.soraDlg .row{margin-top:12px}.soraDlg .row button{flex:1 1 140px;min-height:44px}
+@media (max-width:420px){#soraBox .sorabar button,#soraBox #soraDl{width:100%}#soraBox .srow{padding:8px}.soraDlg{padding:12px}}
+@media print{.soraDlgBack{display:none !important}}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px}
 label.f{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted);font-weight:500}
 label.f b,.fld b{color:var(--ink);font-weight:700;font-size:13px}
@@ -399,6 +454,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
       <span class="hint">ההערות והתאריך מופיעים בדף הבדיקות (בסעיף <span id="visitSec">"הנקודה"</span>) ובקובץ ה-Word בלבד — לא בשדות הטופס ולא במייל.</span>
       <span class="err" id="e_visitNotes"></span></div>
     <!-- הצהרה ואישור המבקש (חובה: בלי סימון אי אפשר לשמור או לשלוח). הנוסח המאושר ב-js/output.js DECLARATION — שינוי כאן מחייב שינוי שם ואת version (בדיקת core.test.mjs מוודאת שהם זהים) -->
+    <div id="advBox" hidden></div>
     <div class="decl" id="declBox" role="group" aria-labelledby="declTitle">
       <h3 id="declTitle">הצהרה ואישור המבקש</h3>
       <p id="declP1">אני מאשר כי עברתי באופן אישי על התצ״א, על רשימת המצאי ועל המפה, וכי אני מודע לאזור ולסכנות הקיימות בו. אין מכשול או תשתית נוספת שלא הופיעו בטופס (או שהוספתי אותם ידנית).</p>
@@ -460,16 +516,72 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="js/sync.js?v=2"></script>
 <script src="js/core.js?v=9"></script>
 <script src="js/maplayers.js?v=2"></script>
-<script src="js/output.js?v=12"></script>
-<script src="js/docx.js?v=8"></script>
+<script src="js/output.js?v=13"></script>
+<script src="js/backup.js?v=3"></script>
+<script src="js/airspace.js?v=1"></script>
+<script src="js/advisory.js?v=3"></script>
+<script src="js/docx.js?v=9"></script>
 <script src="js/mapimg.js?v=6"></script>
 <script src="js/recheck.js?v=3"></script>
 <script src="js/myreq.js?v=2"></script>
-<script src="js/recheckui.js?v=3"></script>
+<script src="js/recheckui.js?v=5"></script>
 <script src="js/parties.js?v=3"></script>
 <script src="js/partiesui.js?v=2"></script>
-<script src="js/sora.js?v=1"></script>
-<script src="js/soraui.js?v=1"></script>
-<script src="js/ui.js?v=19"></script>
+<script src="js/sora.js?v=3"></script>
+<script src="js/soraui.js?v=4"></script>
+<script src="js/ui.js?v=24"></script>
+<script id="staleGuardJs">
+/* שער "סקריפט ישן" (נכשל סגור). ה-service worker של האתר (sw.js; נוצר מ-port.py ואין לערוך אותו כאן) מגיש קובץ מהמטמון לפי הנתיב בלבד (ignoreSearch), כשהרשת איטית (4 שניות) או מחזירה שגיאת שרת — ולכן אחרי עדכון
+   דף חדש יכול לרוץ עם ui.js / recheckui.js / backup.js ישנים, שאינם מגבים קבצים בדרייב ואינם נכשלים (הורדה "בשקט" בלי גיבוי). הסקריפט הזה הוא חלק מה-HTML עצמו, ולכן אינו יכול להיות ישן ביחס לסימונים שהוא מצפה להם:
+   ui.js ו-recheckui.js מגדירים בשורה הראשונה שלהם window.ReqUIBackupGate / window.ReqRecheckUIBackupGate = 1, ו-backup.js — ReqBackup עם הפונקציות שהם קוראים להן. סימון חסר או שונה ← מסך חוסם מלא (כפתור "רענון") והדף כולו נעול.
+   בודקים מיד (כל הסקריפטים שלפניו כבר רצו, והם סינכרוניים), שוב ב-load ושוב 1.5 שניות אחריו. השער פועל תמיד, גם כש-features.backup כבוי: הסימונים קיימים בכל גרסה חדשה, והדגל אינו תלוי בהם.
+   סקריפט שחדל להיות בטוח כשהוא ישן (חיבור חדש לגיבוי) מקבל סימון בשורה הראשונה שלו וערך כאן ב-CHECKS — בדיקת wiring.test.mjs מוודאת שההתאמה קיימת. soraui.js אינו כאן: ui.js מגבה כל הורדה בעצמו (download), גם מכרטיס ישן. */
+(function () {
+  "use strict";
+  var MSG = "הדף לא התעדכן במלואו — רעננו את הדף (במחשב ", MSG_LTR = "Ctrl+F5", MSG_END = ")", BTN = "רענון";
+  var BK_FN = ["create", "normalize", "message", "userMessage", "sha256B64", "b64Bytes", "newRid", "ilDay"];
+  var CHECKS = [
+    function (w) { return w.ReqUIBackupGate === 1; },
+    function (w) { return w.ReqRecheckUIBackupGate === 1; },
+    function (w) { var b = w.ReqBackup; if (!b || typeof b !== "object" || typeof b.GENERIC !== "string") return false; for (var i = 0; i < BK_FN.length; i++) if (typeof b[BK_FN[i]] !== "function") return false; return true; }
+  ];
+  var EVENTS = ["click", "dblclick", "auxclick", "mousedown", "mouseup", "pointerdown", "pointerup", "touchstart", "touchend", "keydown", "keyup", "keypress", "beforeinput", "input", "change", "submit", "paste", "cut", "drop"];
+  var shown = false;
+  function stale() {
+    try { for (var i = 0; i < CHECKS.length; i++) if (!CHECKS[i](window)) return true; return false; } catch (e) { return true; }
+  }
+  function show() {
+    if (shown) return;
+    shown = true;
+    try {
+      var d = document, root = d.documentElement, box = d.createElement("div"), card = d.createElement("div"), p = d.createElement("p"), bdi = d.createElement("bdi"), btn = d.createElement("button");
+      box.id = "staleGuard"; box.setAttribute("role", "alertdialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "staleGuardMsg"); box.setAttribute("dir", "rtl");
+      box.style.cssText = "position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483647;background:#0b1220;color:#e9eff9;display:flex;align-items:center;justify-content:center;padding:16px;overflow:auto;font-family:Rubik,system-ui,'Segoe UI',Arial,sans-serif";
+      card.style.cssText = "max-width:420px;width:100%;background:#121c2e;border:2px solid #ffb84d;border-radius:14px;padding:22px 18px;text-align:center";
+      p.id = "staleGuardMsg"; p.style.cssText = "font-size:18px;line-height:1.7;font-weight:700;margin:0 0 18px";
+      bdi.setAttribute("dir", "ltr"); bdi.textContent = MSG_LTR;
+      p.appendChild(d.createTextNode(MSG)); p.appendChild(bdi); p.appendChild(d.createTextNode(MSG_END));
+      btn.type = "button"; btn.id = "staleGuardReload"; btn.textContent = BTN;
+      btn.style.cssText = "min-height:48px;min-width:160px;padding:0 24px;font:inherit;font-size:18px;font-weight:700;border:0;border-radius:10px;background:#ffb84d;color:#1f1608;cursor:pointer";
+      btn.addEventListener("click", function () { location.reload(); });
+      card.appendChild(p); card.appendChild(btn); box.appendChild(card); root.appendChild(box);
+      if (d.body) { d.body.setAttribute("inert", ""); d.body.setAttribute("aria-hidden", "true"); }
+      var block = function (e) {
+        var t = e.target, inside = !!(t && t.nodeType === 1 && box.contains(t));
+        if (e.type === "keydown" && e.key === "Tab") { e.preventDefault(); btn.focus(); return; }
+        if (inside) return;
+        e.stopImmediatePropagation(); e.preventDefault();
+      };
+      for (var i = 0; i < EVENTS.length; i++) window.addEventListener(EVENTS[i], block, { capture: true, passive: false });
+      window.addEventListener("focusin", function (e) { if (!(e.target && e.target.nodeType === 1 && box.contains(e.target))) btn.focus(); }, true);
+      btn.focus();
+    } catch (e) { try { document.body.textContent = MSG + MSG_LTR + MSG_END; } catch (e2) { /* אין מה לעשות מעבר לכך */ } }
+  }
+  function check() { if (!shown && stale()) show(); }
+  check();
+  window.addEventListener("load", function () { check(); setTimeout(check, 1500); });
+  if (document.readyState === "complete") setTimeout(check, 1500);
+})();
+</script>
 </body>
 </html>

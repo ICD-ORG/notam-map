@@ -1,10 +1,11 @@
 /* נתיב (קו) כאזור הפעילות — הממשק והרשומות השמורות: מבנה index.html ו-ui.js (כמו בדיקות המבנה ב-core.test.mjs: ביטויים על שורות המקור), פונקציות טהורות שנשלפות מהמקור ומורצות,
    ו-ReqRecheckUI / ReqMyReq על רשומת נתיב (הכנת קלט, מפתח סריקה, השוואה, קלט נעול). המעגל נשאר בייט-בבייט (golden.test.mjs); כאן רק מה שנוסף. ההתנהגות בדפדפן נבדקת ב-e2e.mjs. */
 import test from "node:test"; import assert from "node:assert/strict"; import fs from "node:fs"; import path from "node:path"; import { fileURLToPath } from "node:url"; import { createRequire } from "node:module";
+import { forceFlagsOn } from "../helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (בלי תלות בערכים שנשלחו; ראו helpers/config.mjs)
 const require = createRequire(import.meta.url), ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const REQ = "members-k38p/requests/", rd = f => fs.readFileSync(path.join(ROOT, REQ, f), "utf8");
 const C = require(path.join(ROOT, REQ, "js/core.js")), RC = require(path.join(ROOT, REQ, "js/recheck.js")), RU = require(path.join(ROOT, REQ, "js/recheckui.js")), MR = require(path.join(ROOT, REQ, "js/myreq.js"));
-const cfg = JSON.parse(rd("config.json")), exp = JSON.parse(rd("selftest/expected.json")), html = rd("index.html"), ui = rd("js/ui.js");
+const cfg = forceFlagsOn(JSON.parse(rd("config.json"))), exp = JSON.parse(rd("selftest/expected.json")), html = rd("index.html"), ui = rd("js/ui.js");
 const noComments = s => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
 const fnSrc = (name, src = ui) => { const i = src.indexOf("function " + name + "("); assert.ok(i >= 0, name); const m = /\n  \}\n/.exec(src.slice(i)); return src.slice(i, i + m.index + 4); };   // גוף פונקציה ברמת ה-IIFE (נסגרת ב-"  }" בהזחה של שני רווחים)
 
@@ -40,7 +41,7 @@ test("index.html: גרסאות הסקריפטים הוקפצו (ui 18, recheck 3
 
 /* ============ ui.js: חיווט ============ */
 test("ui.js: מצב — S.areaKind (מעגל כברירת מחדל) ו-S.route.pts; readInputs מעגל נשאר האובייקט כמות שהוא, ונתיב מוחלף ב-routeShape; scanKeyOf עם שני ענפים ובו שורת המעגל כלשונה", () => {
-  assert.match(ui, /driveTry: -1, saved: null, areaKind: "circle", route: \{ pts: \[\] \} \};/);
+  assert.match(ui, /driveTry: -1, saved: null, areaKind: "circle", route: \{ pts: \[\] \}, adv: \[\], advAck: \{\}, advKey: "" \};/);
   const ri = fnSrc("readInputs");
   assert.ok(ri.includes('const inp = {\n      lat: c.lat, lon: c.lon, radius: parseFloat($("radius").value), heightM: parseFloat($("height").value),') && /\};\n    return routeMode\(\) \? routeShape\(inp\) : inp;/.test(ri), "מעגל: אותו אובייקט, בלי מפתח area (גם לא undefined)");
   const rs = fnSrc("routeShape");
@@ -113,8 +114,15 @@ test("ui.js: האזור בהרצה — שאילתות Overpass על הקו הש�
   const an = /async function recheckAnalyze\(inp, step\) \{[^]*?\n  \}\n/.exec(ui)[0];
   assert.ok(an.includes("const q = inp.area ? C.buildQueries(inp.lat, inp.lon, inp.area.halfWidth, S.cfg, inp.area) : C.buildQueries(inp.lat, inp.lon, inp.radius, S.cfg), fetchOpts"), "בדיקה חוזרת: אותן שאילתות");
   assert.ok(!/\bS\.res\b/.test(an), "recheckAnalyze עדיין לא נוגע בבקשה שבטופס");
+  // מזהה הבקשה (ensureRid) משותף לשמירה בדרייב ולגיבוי; מפתח הבקשה (ridKeyOf) הוא אותו מפתח כמו קודם: בנתיב — הנקודות
+  assert.ok(ui.includes("const ridKeyOf = i0 => i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts]) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);"), "נתיב אחר באותו עוגן ותאריך — תיקייה אחרת");
+  const er = fnSrc("ensureRid");
+  assert.ok(er.includes("const key = ridKeyOf(i0);") && er.includes("if (!S.rid || (S.ridKey && S.ridKey !== key)) S.rid = newRid();") && er.includes("S.ridKey = key;"), "ensureRid: בקשה אחרת (מפתח שונה) — מזהה חדש, אותה בקשה — אותו מזהה");
   const pd = fnSrc("persistToDrive");
-  assert.ok(pd.includes("key = i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts]) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);"), "נתיב אחר באותו עוגן ותאריך — תיקייה אחרת");
+  // המזהה (וגם שם המבקש והיום) נקבעים בתחילת השמירה דרך bkCtx (שקורא ל-ensureRid, המזהה היחיד) ונשלחים כפי שנקבעו — גם ל-saveBegin וגם לכל הגיבויים
+  assert.ok(/ensureRid\(\)/.test(fnSrc("bkCtx")) && pd.includes("c = bkCtx();") && pd.includes('A.call("saveBegin", { folderName: baseName(), rid: c.rid })') && !/\bnewRid\(/.test(pd) && !/\bkey = i0\./.test(pd) && !/\bensureRid\(/.test(pd), "persistToDrive משתמש במזהה היחיד דרך bkCtx (ensureRid) ולא בונה מזהה בעצמו, ואינו מחשב אותו מחדש בזמן ההעלאה");
+  assert.ok(pd.includes('begin.error === "already_sent"') && pd.includes("renewRid();") && pd.includes("c.rid = nb.rid;") && !/\bS\.rid = /.test(pd), "already_sent: החלפת המזהה דרך renewRid (מנקה את מפתח הבקשה ואת who/day של הגיבוי), לא השמה ישירה, ורק כשהבקשה שבדף עדיין אותה בקשה (bkSameReq)");
+  assert.ok(pd.includes("bkSameReq(c)") && /backupGate\(\[f\], c, \{ bound: true \}\)/.test(pd), "הגיבוי בשמירה: ההקשר של תחילת השמירה (c), האסימון קשור לתוכן, ובלי abort — הקבצים שנשמרו מגובים במזהה הבקשה שהתחילה את השמירה");
 });
 
 test("ui.js: הרשומה השמורה ושחזורה — inputsForRecord מוחק lat/lon/radius בנתיב (לקוח ישן נכשל סגור); myreqLoadBase מחליף מצב, משחזר נקודות ורוחב ולא כותב undefined לרדיוס; ״בקשה בעבודה״ כולל נתיב", () => {

@@ -94,3 +94,10 @@ Actions → עדכון נוטמים יומי → Run workflow. תוך דקה ה�
 בדיקות: `node --test tests/zones.test.mjs tests/apps-script.test.mjs tests/requests/core.test.mjs`, `python -m unittest tests/test_notam_all.py`, ובדיקת דפדפן `node tests/requests/e2e.mjs`.
 
 **סנכרון עם המפה (המפה מתעדכנת בפרויקט אחר):** בכל טעינה, כל 15 דקות ולפני כל הרצה, שמירה ושליחה — הדף משווה את נתוני האזורים שלו (גיבוב של קטעי הנתונים שבמפה), את מהדורת הפמ״ת (`pamat-meta.json`, מול `config.json → pmt_editions` שעליה אומתו א-11, ב-09 והטופס) ואת מועד משיכת הנוטמים. כל אי-התאמה = "הבקשה אינה מוכנה לשליחה" עד שהסנכרון מושלם. `zones.json` מתרענן אוטומטית אחרי כל דחיפה למפה ובנוסף כל 6 שעות (`zones-export.yml`).
+
+## עלייה לאוויר ותחזוקה של בקשות הטיסה
+- **לפני העלייה לאוויר** של השינוי (נוהל סיכונים מורחב — SORA, הודעות ותזכורות על מרחב אווירי, וגיבוי מלא של כל קובץ בדרייב): עוברים על **"עלייה לאוויר — רשימת בדיקה"** בראש [`apps-script/README.md`](apps-script/README.md). **קודם השרת (Apps Script), ואחר כך הדף** — מיזוג ל-`main` מפרסם את הדף מיד.
+- שלושה מתגים ב-[`members-k38p/requests/config.json`](members-k38p/requests/config.json) — `features.sora`, `features.backup`, `features.advisories` — מאפשרים עלייה בשלבים וחזרה אחורה בלי קוד. איך עורכים אותם ומה כל אחד עושה כשהוא כבוי: ברשימת הבדיקה.
+- **נתוני המרחב האווירי** (`members-k38p/data/airspace.json`) אינם מתעדכנים לבד. מרעננים אותם בכל מחזור AIRAC לפי [`scripts/airspace-source/README.md`](scripts/airspace-source/README.md); הקובץ נבנה מ-`scripts/build-airspace.py`, ובדיקה אוטומטית (`tests/requests/airspace-build.test.mjs`) נכשלת אם עורכים אותו ביד.
+- **נוסחים משפטיים** (משפט האחריות, הצהרת נוהל הסיכונים, נוסח ההודעות והגיבוי) מחכים לאישור עורך דין — רשימה אחת ב"עלייה לאוויר — רשימת בדיקה".
+- כל הבדיקות האוטומטיות (`node --test`, בדיקת דפדפן) רצות ב-GitHub בכל בקשת מיזוג ובכל דחיפה ל-`main` שנוגעת בקבצי האתר, השרת, הסקריפטים או הבדיקות: [`.github/workflows/tests.yml`](.github/workflows/tests.yml).

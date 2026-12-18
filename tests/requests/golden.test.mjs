@@ -1,10 +1,11 @@
 /* טביעת אצבע של פלט המעגל (נרשמה לפני הוספת ״נתיב״): ניתוח, טופס, בדיקות, KML, מייל, תמונת מצב ושאילתות — מעגל חייב להישאר זהה בייט-בבייט */
 import test from "node:test"; import assert from "node:assert/strict"; import { fileURLToPath } from "node:url";
 import fs from "node:fs"; import path from "node:path"; import crypto from "node:crypto"; import { createRequire } from "node:module";
+import { forceFlagsOn } from "../helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (בלי תלות בערכים שנשלחו; ראו helpers/config.mjs)
 const require = createRequire(import.meta.url), ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const C = require(path.join(ROOT, "members-k38p/requests/js/core.js")), O = require(path.join(ROOT, "members-k38p/requests/js/output.js")), RC = require(path.join(ROOT, "members-k38p/requests/js/recheck.js"));
 const J = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
-const cfg = J("members-k38p/requests/config.json"), exp = J("members-k38p/requests/selftest/expected.json"), zones = J("members-k38p/data/zones.json"); zones.rules09 = J("members-k38p/data/pmt-b09-rules.json");
+const cfg = forceFlagsOn(J("members-k38p/requests/config.json")), exp = J("members-k38p/requests/selftest/expected.json"), zones = J("members-k38p/data/zones.json"); zones.rules09 = J("members-k38p/data/pmt-b09-rules.json");
 const inpa = J("members-k38p/data/inpa-zones.json"), agri = J("members-k38p/data/agri-airstrips.json"), snap = J("members-k38p/requests/selftest/notam-data.snap.json");
 const fixture = n => { const o = {}; for (const k of ["near", "far", "ext", "reverse"]) { const p = `members-k38p/requests/selftest/${n}/${k}.json`; if (fs.existsSync(path.join(ROOT, p))) o[k] = J(p); } return o; };
 const now = new Date(exp.now), sha = s => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);

@@ -9,13 +9,14 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import os from "node:os";
 import crypto from "node:crypto";
+import { forceFlagsOn } from "../helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (בלי תלות בערכים שנשלחו; ראו helpers/config.mjs)
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const C = require(path.join(ROOT, "members-k38p/requests/js/core.js"));
 const O = require(path.join(ROOT, "members-k38p/requests/js/output.js"));
 const J = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
-const cfg = J("members-k38p/requests/config.json"), exp = J("members-k38p/requests/selftest/expected.json");
+const cfg = forceFlagsOn(J("members-k38p/requests/config.json")), exp = J("members-k38p/requests/selftest/expected.json");
 const zones = J("members-k38p/data/zones.json"), rules09 = J("members-k38p/data/pmt-b09-rules.json"), inpa = J("members-k38p/data/inpa-zones.json"), agri = J("members-k38p/data/agri-airstrips.json");
 zones.rules09 = rules09;
 const snap = J("members-k38p/requests/selftest/notam-data.snap.json");
@@ -1524,7 +1525,7 @@ test("n=9: מבנה — ההתנתקות מאפסת וטוענת מחדש (req-l
   assert.ok(/\} finally \{[\s\S]{0,200}location\.reload\(\);/.test(rp), "הטעינה מחדש תמיד, גם אם שלב נכשל");
   assert.ok(/window\.addEventListener\("pageshow", onPageShow\)/.test(ui) && /ev\.persisted/.test(ui), "pageshow (persisted)");
   for (const fn of ["function download(", "async function downloadDocx(", "async function downloadImg(", "async function copyMail(", "function wipePerson("]) { const i = ui.indexOf(fn); assert.ok(i > 0 && /authed\(\)/.test(ui.slice(i, i + 160)), fn + " בודק התחברות"); }
-  assert.ok(/btnPrint"\)\.onclick = \(\) => \{ if \(authed\(\)/.test(ui) && /!S\.ready \|\| !authed\(\)/.test(ui), "הדפסה ו-mailto בודקים התחברות");
+  assert.ok(/btnPrint"\)\.onclick = printReport;/.test(ui) && /async function printReport\(\) \{\s*if \(!authed\(\) \|\| !S\.res\) return;/.test(ui) && /!S\.ready \|\| !authed\(\)/.test(ui), "הדפסה (printReport: בדיקת התחברות לפני הגיבוי וההדפסה) ו-mailto בודקים התחברות");
 });
 
 test("n=11/12/17/18: מבנה — הודעות הסנכרון לפי תפקיד, תמיכה במסכי הכניסה וההרשמה, Enter בהרשמה ותשובה זהה לכל כתובת", () => {
@@ -1625,8 +1626,8 @@ test("סקירה אחרונה: מרוץ שמירה אוטומטית מול חל�
   assert.ok(html.includes('#btnMore::after{content:" ▾" / ""}') && html.includes('#btnMore[aria-expanded=true]::after{content:" ▴" / ""}'));
   // עזרת ״שמור בדרייב״ (גלויה גם למטיס) לא מזכירה ״מנהל״
   const m = /btnDrive: "([^"]*)"/.exec(ui); assert.ok(m && /בעל המערכת בלבד/.test(m[1]) && !/למנהל בלבד/.test(m[1]));
-  // גרסת הסקריפט הוקפצה כדי שמי שכבר גלש לא יקבל JS ישן
-  assert.match(html, /js\/ui\.js\?v=19/);
+  // גרסת הסקריפט הוקפצה כדי שמי שכבר גלש לא יקבל JS ישן (המספר המדויק אינו מקובע כאן: wiring.test.mjs דורש עלייה מול הבסיס)
+  assert.match(html, /js\/ui\.js\?v=[1-9]\d*"/);
 });
 
 test("כניסה והרשמה: הפוקוס האוטומטי בלי גלילה (תיבת ההסבר הגבוהה בטלפון ב-landscape), וגרסת auth.js הוקפצה", () => {
@@ -1940,7 +1941,8 @@ const pbPhone = (display, kind) => ({ raw: display, display, text: display, kind
 
 /* ---------- Phase A זהה כשהדגלים כבויים: טביעת אצבע (מודל JSON, document.xml, מייל) שחושבה מהקוד שלפני שלב ב׳ (HEAD 0c82775) ---------- */
 // ה-footer של מודל ה-Word תלוי באזור הזמן/ICU — לכן toLocale* מוחלפות זמנית בפורמט קבוע; ההשוואה לא תלויה במכונה. שינוי מכוון בפלט של שלב א׳ מחייב לעדכן את PB_GOLD (הריצה מדפיסה את הערכים החדשים)
-const PB_GOLD = { checks: ["0e0b48183e5defa6", "da0adb25eb1994f4", 28], plain: ["e42154bb5d9aab35", "83d2e90a57a58386", 28], images: ["eb83fa6d9be01443", "4d795955d253fd7e", 28], mail: "7c4f9ff7ca158346" };
+// עדכון מכוון (תזכורות תקופתיות, תיקון 4): בהערת 5-מול-7 ימי עבודה שבדף הבדיקות (submissionHtml) נוסח 7(ח) כבר אינו מצוטט שוב — הוא מופיע פעם אחת בשורת RULE_ROWS ״הפעלה שמחייבת בקשת סגירה אווירית״ והערה זו מפנה אליה; הפניית א-11 סעיף 6.ב מופיעה פעם אחת בלבד (במשפט הימים, או בהערה כשאין ספירת ימים); רק טביעת checks השתנתה, plain/images/mail נשארו כפי שהיו (נבדק: עם השורה המקורית ב-output.js הערכים הישנים חוזרים)
+const PB_GOLD = { checks: ["a8b778dcb8884fbb", "8204685d392699c0", 28], plain: ["e42154bb5d9aab35", "83d2e90a57a58386", 28], images: ["eb83fa6d9be01443", "4d795955d253fd7e", 28], mail: "7c4f9ff7ca158346" };
 async function pbFingerprint(c, extra) {
   extra = extra || {};
   const img = k => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9, k]), w: 800, h: 600 }), sha = s => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -2753,7 +2755,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const html = src("index.html"), ui = src("js/ui.js"), ru = src("js/recheckui.js");
     const at = f => html.indexOf('<script src="js/' + f + '?v=');
     assert.ok(at("recheck.js") > 0 && at("recheck.js") < at("recheckui.js") && at("myreq.js") < at("recheckui.js") && at("recheckui.js") < at("ui.js"), "סדר הטעינה");
-    assert.ok(html.includes('<script src="js/recheckui.js?v=3"></script>'));
+    assert.ok(/<script src="js\/recheckui\.js\?v=[1-9]\d*"><\/script>/.test(html));
     const an = /async function recheckAnalyze\(inp, step\) \{[^]*?\n  \}\n/.exec(ui);
     assert.ok(an, "recheckAnalyze");
     for (const must of ["S.running || S.resetting", "await checkSync();", '["a17", "sync", "agri", "notam"]', "C.buildQueries(inp.lat, inp.lon, inp.radius, S.cfg)", "C.overpass(q[k], fetchOpts)", "C.analyze(inp, data, S.cfg, now)", "age > S.cfg.thresholds.notam_max_age_h) return { ok: false", "Date.parse(data.notamFetchedIso)"]) assert.ok(an[0].includes(must), "recheckAnalyze: " + must);
@@ -3054,7 +3056,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const run = /async function run\(\) \{[^]*?\n  \}\n/.exec(ui)[0], rea = /async function reanalyze\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
     assert.ok(/S\.res = res; S\.scanKey = scanKeyOf\(inp0\);[^]*?partiesRebuild\(data\);[^]*?await buildMapImage\(steps, st\);/.test(run), "run: הבנייה אחרי S.res ולפני תמונות המפה והדוח");
     assert.ok(/S\.res = C\.analyze\(inp, data, S\.cfg, new Date\(\)\);[^]*?partiesRebuild\(data\);[^]*?clearOutcome\(\);/.test(rea), "reanalyze: הבנייה אחרי הניתוח החדש");
-    assert.ok(/const mo = \{ images: images \|\| \{\}, providerName:[^]*?adv: isAdv\(\) \};[^]*?return Object\.assign\(mo, partiesOpts\(\)\);/.test(ui), "modelOpts מוסיף partiesOpts");
+    assert.ok(/const mo = \{ images: images \|\| \{\}, providerName:[^]*?adv: isAdv\(\) \};[^]*?return Object\.assign\(mo, partiesOpts\(\), advOpts\(\)\);/.test(ui), "modelOpts מוסיף partiesOpts (ואחריו advOpts: הודעות ותזכורות)");
     assert.ok(/\$\("report"\)\.innerHTML = p1 \+ pImgs \+ \(mdl\.parties \? O\.partiesHtml\(mdl\.parties\) : ""\) \+ p3;/.test(ui), "העמוד בדוח: אחרי התמונות ולפני דף הבדיקות");
     assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\(\)/g) || []).length, 3, "שלושת הקוראים: renderAll, sendToNotamOpen, copyMail (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
     const rec = /function inputsForRecord\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
@@ -3072,8 +3074,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     assert.ok(!/localStorage|sessionStorage|indexedDB|fetch\(|XMLHttpRequest|setInterval|navigator\./.test(puiCode), "אין אחסון ישיר, רשת או טיימר חוזר במודול (האחסון דרך hook.store, ללא טיימר)");
     const rhs = [...pui.matchAll(/(?:\.innerHTML = |insertAdjacentHTML\("afterend", )([^;]{0,40})/g)].map(m => m[1]);
     assert.equal(rhs.length, 7, "שבעה מקומות כתיבת HTML בלבד"); assert.ok(rhs.every(x => /^(""|total \? listHtml\(|chipsHtml\(\)|typeOpts\(|statusOpts\(|'<h3 id="ptyTitle">|'<span class="small" id="ptyChkNote">)/.test(x)), "כל כתיבה ל-HTML היא ממבנה מוגן: " + rhs.join(" | "));
-    assert.equal(JSON.parse(rdq("config.json")).features.parties, true);
-    const feat = JSON.parse(rdq("config.json")).features; for (const k of ["myreq", "parties"]) assert.equal(feat[k], true, "config.features." + k);
+    const feat = JSON.parse(rdq("config.json")).features; for (const k of ["myreq", "parties"]) assert.equal(typeof feat[k], "boolean", "config.features." + k + " חייב להיות מוגדר במפורש (הערך עצמו אינו נבדק כאן — מנוף החזרה; ראו wiring.test.mjs)");
   });
 
   test("דיווח לגורמים נוספים, עורך: נוסחים — הסבר ה-״!״ ומחרוזות העורך: בלי כתובת הארגון ובלי ״מנהל המערכת״; מודיעין טיס בטקסט החדש ולא ״משרד נוטאם״; ההסבר מתאר את מה שנעשה בפועל (עמוד בלי תלות בדף בדיקות, שורת מייל בלי שמות, נשמר בדפדפן, לא חוסם)", () => {

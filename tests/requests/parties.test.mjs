@@ -7,6 +7,7 @@ import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import { contactsOf } from "../../scripts/export-zones.mjs";
+import { forceFlagsOn } from "../helpers/config.mjs";   // דגלי features דלוקים בעותק הבדיקה (בלי תלות בערכים שנשלחו; ראו helpers/config.mjs)
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
@@ -18,7 +19,7 @@ const G = J("tests/fixtures/golden-contacts.json");
 const B09REF = { "302": "נספח ב'-1, עמ' 10 בפרק ב-09, עדכון 1/26", "401 א": "נספח ב'-2, עמ' 13 בפרק ב-09, עדכון 1/26" };
 const fz = (id, cat, extra) => { const z = Object.assign({ id, cat, pmt: G.pmt[id], pmtRef: "עמ' 1, עדכון 1/26" }, extra || {}); if (G.cards[id]) z.contacts = contactsOf(G.cards[id], id); else if (B09REF[id]) z.contacts = P.quoteEntries(G.pmt[id], { ref: B09REF[id], scope: "zone" }); return z; };
 const fzRec = (id, cat, extra) => { const z = fz(id, cat, extra); return zrec({ id, cat, label: id, pmt: z.pmt, pmtRef: z.pmtRef, coord: z.coord || "", src: /^B09/.test(cat) ? "b09" : "a17", z }); };
-const cfg = J("members-k38p/requests/config.json"), exp = J("members-k38p/requests/selftest/expected.json");
+const cfg = forceFlagsOn(J("members-k38p/requests/config.json")), exp = J("members-k38p/requests/selftest/expected.json");
 const zones = J("members-k38p/data/zones.json"), inpa = J("members-k38p/data/inpa-zones.json"), agri = J("members-k38p/data/agri-airstrips.json"), snap = J("members-k38p/requests/selftest/notam-data.snap.json");
 const NOW = new Date(exp.now);
 const JO = p => { try { return J(p); } catch (e) { return { elements: [] }; } };   // בגולן אין far/reverse שמורים (כמו בבדיקות הליבה)

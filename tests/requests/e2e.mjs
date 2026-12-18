@@ -6,8 +6,11 @@ import http from "node:http";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
+import crypto from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { makeEnv } from "../helpers/apps-script-env.mjs";
+import { readConfig } from "../helpers/config.mjs";   // config.json עם דגלי features דלוקים (הבדיקות אינן תלויות בערכים שנשלחו; כבוי נבדק דרך opts.features)
+import { ariaCheckboxNames } from "../helpers/aria.mjs";   // ניתוח ariaSnapshot שעובד גם עם playwright 1.49.1 (ה-CI: סיומת ערך) וגם עם 1.63
 import { dataHash } from "../../scripts/export-zones.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -46,6 +49,13 @@ const reqFolders = env => {
 };
 // נתיב התיקייה מתחת ל-ROOT (למשל "הארגון/מקום — תאריך" או "מטיסים/dana.pilot/מקום — תאריך")
 const folderPath = (env, f) => { const names = []; for (let x = f; x && x.id !== "ROOT"; x = env.folders[x.parent]) names.unshift(x.name); return names.join("/"); };
+// תגי הסקריפט של index.html כפי שהוגש: backup.js / airspace.js / advisory.js נושאים תג משלהם (אין הזרקה בבדיקות — תג חסר ← כישלון ברור כאן, ובעקבותיו הדף עצמו ייכשל)
+{
+  const html = await new Promise((res, rej) => { http.get(APP, r => { let t = ""; r.setEncoding("utf8"); r.on("data", c => { t += c; }); r.on("end", () => res(t)); }).on("error", rej); });
+  const srcs = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1].split("?")[0]), at = n => srcs.indexOf("js/" + n + ".js");
+  for (const n of ["backup", "airspace", "advisory"]) check("index.html המוגש כולל תג <script> של js/" + n + ".js (הבדיקות אינן מזריקות תגים)", at(n) >= 0, at(n) >= 0 ? "" : "התג חסר ב-index.html");
+  check("index.html: backup.js / airspace.js / advisory.js נטענים לפני ui.js, ו-recheckui.js אחרי backup.js", ["backup", "airspace", "advisory"].every(n => at(n) >= 0 && at(n) < at("ui")) && at("recheckui") > at("backup"), srcs.join(" "));
+}
 const API = "https://script.test/exec";
 const ADMIN = "itzik.admin", PASS = "correct-horse-1";
 const SUPPORT = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "config.json"), "utf8")).support_email;   // כתובת התמיכה מההגדרות (n=12): מצורפת להודעות "פנו לתמיכה"
@@ -87,13 +97,80 @@ const oldSrv = (opts, resp) => {
   }
   return resp;
 };
+/* ---- גיבוי מלא: מדמה את חוזה השרת backupFile (SPEC §2) — לא את Code.gs עצמו, כדי שהבדיקה תתפוס לקוח ששולח בקשה בצורה לא נכונה גם אם השרת האמיתי סלחני ---------
+   אימות (אסימון אמיתי מול Code.gs על הדמיית דרייב: me), מפתחות הבקשה בדיוק {action, token, rid, who, day, name, mime, b64} וכולם מחרוזות, rid לפי ^[a-f0-9]{16,64}$, day = תאריך לוח אמיתי בחלון [היום-3, היום+1] בשעון ישראל, סיומת מרשימה סגורה, base64 תקני לא ריק עד 9MB,
+   תיקיית בקשה "<who> — dd.mm.yyyy" (מועמדות "(2)", "(3)"…, בעלות לפי rid+חשבון: forbidden לחשבון אחר פרט למנהל), גיבוב sha256: אותו שם ואותם בייטים = same; אותו שם ובייטים אחרים = הישן מקבל "(גרסה N)" והחדש בשם הרגיל = versioned; אחרת created. לעולם לא נמחק דבר.
+   העץ נשמר ב-env._bk (לא בעץ הבקשות — בדיוק כמו בשרת האמיתי, שבו הוא מחוץ ל-ROOT). opts.backupOldServer = שרת שטרם עודכן (bad_action); opts.backupMaxFiles = תקרת קבצים לתיקייה (ברירת מחדל 300) */
+const BK_EXT = /\.(docx|kml|kmz|png|jpe?g|json|zip|txt|pdf|csv)$/, BK_KEYS = ["action", "b64", "day", "mime", "name", "rid", "token", "who"].join(",");
+const bkState = env => (env._bk = env._bk || { folders: [], log: [] });
+const ilYmd = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms)).map(x => [x.type, x.value])); return p.year + "-" + p.month + "-" + p.day; };
+function backupMock(env, body, opts) {
+  const st = bkState(env), err = (code, message) => ({ ok: false, error: code, message: message || code }), done = (res, extra) => { st.log.push({ ok: res.ok, error: res.error, status: res.status, name: typeof body.name === "string" ? body.name : null, rid: body.rid, ...(extra || {}) }); return res; };
+  if (opts && opts.backupOldServer) return done(err("bad_action"));
+  const me = env.call({ action: "me", token: body.token });
+  if (!me.ok) return done(err(me.error));
+  const admin = me.role === "admin";
+  if (Object.keys(body).sort().join(",") !== BK_KEYS) return done(err("bad_request", "keys: " + Object.keys(body).sort().join(",")));
+  if (!["rid", "who", "day", "name", "mime", "b64"].every(k => typeof body[k] === "string")) return done(err("bad_request", "types"));
+  if (!/^[a-f0-9]{16,64}$/.test(body.rid)) return done(err("bad_rid"));
+  const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(body.day);
+  if (!dm) return done(err("bad_day"));
+  const t = Date.UTC(+dm[1], +dm[2] - 1, +dm[3]), chk = new Date(t);
+  if (chk.getUTCFullYear() !== +dm[1] || chk.getUTCMonth() !== +dm[2] - 1 || chk.getUTCDate() !== +dm[3]) return done(err("bad_day"));
+  const td = (t - Date.parse(ilYmd(env.now()) + "T00:00:00Z")) / 86400000;
+  if (td < -3 || td > 1) return done(err("bad_day"));
+  const name = body.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim().slice(0, 150);
+  if (!BK_EXT.test(name)) return done(err("bad_file"));
+  if (!body.b64 || body.b64.length > 9 * 1024 * 1024 || body.b64.length % 4 !== 0 || !/^[A-Za-z0-9+\/]+={0,2}$/.test(body.b64)) return done(err("bad_file"));   // כמו Code.gs backupFile: אורך base64 שאינו כפולה של 4 = bad_file
+  const who = body.who.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || me.user, base = who + " — " + dm[3] + "." + dm[2] + "." + dm[1];
+  const bytes = Buffer.from(body.b64, "base64"); if (!bytes.length) return done(err("bad_file"));
+  const hash = crypto.createHash("sha256").update(bytes).digest("hex");
+  let folder = null, free = "";
+  for (let i = 1; i <= 50; i++) { const nm = i === 1 ? base : base + " (" + i + ")", f = st.folders.find(x => x.name === nm); if (!f) { free = nm; break; } if (f.rid === body.rid) { folder = f; break; } }
+  if (folder && folder.acct !== me.user && !admin) return done(err("forbidden"));
+  if (!folder && !free) return done(err("backup_full"));
+  if (!folder && st.folders.some(x => x.rid === body.rid && x.acct !== me.user) && !admin) return done(err("forbidden"));   // אותו מזהה בידי חשבון אחר (גם בשם תיקייה שונה)
+  if (folder && folder.files.length >= ((opts && opts.backupMaxFiles) || 300)) return done(err("backup_full"));
+  if (!folder) { folder = { name: free, rid: body.rid, acct: me.user, files: [] }; st.folders.push(folder); }
+  const hits = folder.files.filter(f => f.name === name);
+  let status = "created";
+  if (hits.some(f => f.sha === hash)) status = "same";
+  else {
+    if (hits.length) {
+      const m = /^(.*?)(\.[^.]+)$/.exec(name), stem = m[1], ext = m[2];
+      hits.forEach(f => { let n = 1; while (folder.files.some(x => x.name === stem + " (גרסה " + n + ")" + ext)) n++; f.name = stem + " (גרסה " + n + ")" + ext; });
+      status = "versioned";
+    }
+    folder.files.push({ name, sha: hash, size: bytes.length, bytes });
+  }
+  const res = { ok: true, status, name, folder: admin ? folder.name : base };
+  if (admin) res.url = "https://drive/backup/" + encodeURIComponent(folder.name);
+  return done(res, { folder: folder.name, sha: hash });
+}
 const apiHandler = (env, calls, opts) => async r => {
   const req = r.request(), m = req.method();
   if (m === "OPTIONS") { API_STATS.preflight++; return r.abort(); }
   if (m === "POST") { API_STATS.posts++; if (!/^text\/plain/i.test(req.headers()["content-type"] || "")) API_STATS.nonSimple++; }
   if (opts && opts.apiDown) return r.abort();
   const body = m === "POST" ? JSON.parse(req.postData() || "{}") : null;
-  if (body && calls) { calls.actions.push(body.action); (calls.at = calls.at || []).push(Date.now()); if (body.action === "sendRequest") (calls.sends = calls.sends || []).push(body); if (body.action === "saveEnd") (calls.saveEnds = calls.saveEnds || []).push({ ready: body.ready }); }
+  // backupFile (גיבוי מלא) לא נרשם ב-calls.actions / calls.at: כל הבדיקות הקיימות שסופרות או משוות את רצף הפעולות נשארות כפי שהיו; הגיבוי נרשם ב-calls.backups, וכל הפעולות (גם הוא) לפי סדר ההגעה ב-calls.all
+  let bkEntry = null;
+  if (body && calls) {
+    (calls.all = calls.all || []).push({ a: body.action, t0: Date.now() });
+    if (body.action === "backupFile") { bkEntry = { body: { ...body, b64: undefined, b64len: typeof body.b64 === "string" ? body.b64.length : -1 }, t0: Date.now(), t1: 0, res: null }; (calls.backups = calls.backups || []).push(bkEntry); }
+    else { calls.actions.push(body.action); (calls.at = calls.at || []).push(Date.now()); if (body.action === "sendRequest") (calls.sends = calls.sends || []).push(body); if (body.action === "saveEnd") (calls.saveEnds = calls.saveEnds || []).push({ ready: body.ready }); if (body.action === "saveBegin") (calls.begins = calls.begins || []).push({ rid: body.rid, folderName: body.folderName }); }
+  }
+  if (bkEntry && !(opts && opts.backupReal)) {   // המדמה של הגיבוי (backupMock): חוזה השרת, לא הקוד שלו — ראו למעלה
+    if (opts && opts.apiDown) return r.abort();
+    if (opts && opts.backupAbort) return r.abort();                       // רשת: אין תשובה (חיבור נפל)
+    if (opts && opts.backupHang) return;                                    // השרת לא עונה כלל (הבקשה נשארת באוויר)
+    if (opts && opts.backupDelay) await new Promise(x => setTimeout(x, opts.backupDelay));
+    let resp = backupMock(env, body, opts);
+    if (opts && opts.backupFail) { const f = opts.backupFail(body, calls.backups.length, resp); if (f !== undefined) resp = f; }   // החלפת התשובה (כשל מדומה); undefined = התשובה האמיתית של המדמה
+    bkEntry.res = resp; bkEntry.t1 = Date.now();
+    if (opts && opts.backupRaw !== undefined) return r.fulfill({ status: 200, contentType: "text/html", headers: CORS, body: String(opts.backupRaw) });   // תשובה שאינה JSON (דף שגיאה של פרוקסי)
+    return r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify(resp) });
+  }
   if (opts && opts.apiDelay) await new Promise(x => setTimeout(x, opts.apiDelay));
   if (opts && opts.apiDelayBy && body && opts.apiDelayBy[body.action]) await new Promise(x => setTimeout(x, opts.apiDelayBy[body.action]));   // השהיה לפעולה אחת בלבד (למשל sendRequest באוויר)
   // opts.intercept(body): תשובה מדומה שמחליפה את השרת (השרת לא נקרא כלל); opts.patchResp(body, resp): שינוי תשובת השרת האמיתי (למשל mailQuotaLeft) — לבדיקת ממשק שאינו תלוי בהתנהגות השרת
@@ -106,8 +183,10 @@ const apiHandler = (env, calls, opts) => async r => {
 async function newPage(browser, opts) {
   opts = opts || {};
   const ctx = await browser.newContext({ viewport: opts.viewport || { width: 1280, height: 1000 }, locale: "he-IL", timezoneId: "Asia/Jerusalem", acceptDownloads: true, hasTouch: !!opts.touch, isMobile: !!opts.touch });   // touch: מסך מגע (pointer: coarse)
+  // E2E_SHIFT_DAYS=N (בדיקת פצצות זמן, ידנית): מזיז את השעון בדפדפן ב-N ימים; יש להריץ את התהליך עצמו עם אותה הזזה (NODE_OPTIONS=--require <shift.cjs> SHIFT_DAYS=N), כדי שגם השרת המדומה וחישובי התאריכים שבבדיקה יתאימו
+  if (process.env.E2E_SHIFT_DAYS) await ctx.addInitScript(days => { const OD = Date, off = days * 864e5; class D extends OD { constructor(...a) { if (a.length === 0) super(OD.now() + off); else super(...a); } static now() { return OD.now() + off; } } window.Date = D; }, Number(process.env.E2E_SHIFT_DAYS));
   const page = await ctx.newPage();
-  const calls = { overpass: 0, tiles: 0, nominatim: 0, actions: [] };
+  const calls = { overpass: 0, tiles: 0, nominatim: 0, actions: [], all: [], backups: [], begins: [] };
   page._calls = calls;
   page._notamIso = new Date().toISOString();            // חותמת נוטמים יציבה לאורך הבדיקה (כמו בקובץ האמיתי); בדיקות יכולות להקדים אותה
   if (opts.notamAgeH) page._notamIso = new Date(Date.now() - opts.notamAgeH * 3600e3).toISOString();   // נוטמים ישנים: גם במפה (אחרת הסנכרון היה חוסם מסיבה אחרת)
@@ -116,12 +195,14 @@ async function newPage(browser, opts) {
   // השער של חברי האתר ושרת ההתחברות מדומים תמיד (גם במצב חי); רק OSM/Nominatim/אריחים אמיתיים במצב חי
   await page.route(/\/gate\.js/, r => r.fulfill({ status: 200, contentType: "text/javascript", body: "/* שער חברי האתר מוחלף בבדיקות */" }));
   await page.route(/\/requests\/config\.json/, r => { // כתובת שרת ההתחברות המדומה
-    const d = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "config.json"), "utf8")); d.api_url = opts.noApi ? "" : API; d.sync_retry_ms = 400;
+    const d = readConfig(path.join(ROOT, "members-k38p", "requests", "config.json")); d.api_url = opts.noApi ? "" : API; d.sync_retry_ms = 400;
     if (opts.features) d.features = Object.assign({}, d.features, opts.features);   // דגלי שלב ב׳ (config.features): למשל { myreq: false } / { recheck: false }
+    if (opts.cfgExtra) Object.assign(d, opts.cfgExtra);   // מפתחות נוספים בהגדרות (למשל backup_timeout_ms לבדיקת פסק זמן של הגיבוי)
     if ("renewUrl" in opts) { if (opts.renewUrl === null) delete d.renew_url; else d.renew_url = opts.renewUrl; }   // כתובת רכישת הכרטיס (renew_url): null = חסרה בהגדרות; כל ערך אחר נכנס כמות שהוא (לבדיקת אימות הכתובת במסכי הכניסה וההרשמה)
     if (typeof opts.autosave === "number") d.autosave_ms = opts.autosave; else if (!opts.autosave) d.autosave_ms = 0;   // שמירה אוטומטית בדרייב (ui.js: autosave_ms) כבויה כברירת מחדל בתרחישים הקיימים (הם בודקים שמירה ושליחה ידניות); opts.autosave: true = בלי המפתח, כלומר ברירת המחדל של המוצר (1500 מ״ש); מספר = השהיה אחרת
     r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(d) });
   });
+  // אין הזרקת תגי סקריפט: index.html מגיע כמו שהוא מהשרת הסטטי, והבדיקה שבפתיחת הקובץ (תגי backup.js / airspace.js / advisory.js ב-index.html) נכשלת במפורש אם תג חסר
   const tamperedHtml = () => fs.readFileSync(path.join(ROOT, "members-k38p", "index.html"), "utf8").replace('name:"שמורת הטבע החולה"', 'name:"שמורת הטבע החולה (עודכן)"');
   page._tamperedHash = () => dataHash(tamperedHtml());
   await page.route(/\/members-k38p\/index\.html/, r => (opts.tamperMap || page._map.tamper) ? r.fulfill({ status: 200, contentType: "text/html; charset=utf-8", body: tamperedHtml() }) : r.continue());
@@ -137,6 +218,23 @@ async function newPage(browser, opts) {
   const env = opts.env || makeEnv(); page._env = env;
   if (!opts.env) { const code = env.run("initialize"); const b = env.call({ action: "bootstrap", code, user: ADMIN, pass: PASS }); if (!b.ok) throw new Error("bootstrap " + JSON.stringify(b)); }
   await page.route(API, apiHandler(env, calls, opts));
+  // data/airspace.json (כרטיס נוהל הסיכונים טוען אותו רק אחרי הלחיצה; opts.airspace = "500" | "abort" | "bad" | פונקציה שמחזירה אובייקט נתונים) ואיסוף כל בקשה ל-jarus: calls.air = בקשות airspace.json (כתובת + זמן)
+  calls.air = []; calls.jarus = [];
+  // הנתונים כפי שבדיסק, אך עם fetched = לפני 3 ימים: ReqAirspace מוסיף הערת ״נתונים ישנים״ כשהקובץ מבוגר מ-120 יום, ואילו הבדיקות כאן (air-note לידיעה בלבד וכו׳) צריכות להיות תלויות בתוכן הקובץ ולא בגילו — אחרת ה-CI נהיה אדום מעצמו אחרי 120 יום מתאריך המשיכה. ישן במפורש נבדק עם opts.airspace (למשל ״200 יום״)
+  const airDisk = () => { const d = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "data", "airspace.json"), "utf8")); d.fetched = new Date(Date.now() - 3 * 86400000).toISOString().slice(0, 10); return d; };
+  page.on("request", q => { const u = q.url(); if (/jarus/i.test(u)) calls.jarus.push(u); });
+  await page.route(/\/data\/airspace\.json/, async r => {
+    calls.air.push({ url: r.request().url(), t0: Date.now() }); const a = opts.airspace;
+    if (!a) return r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify(airDisk()) });
+    if (page._airHold) await page._airHold();
+    try {
+      if (a === "500") return await r.fulfill({ status: 500, headers: CORS, body: "no" });
+      if (a === "abort") return await r.abort();
+      if (a === "bad") return await r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: "[1,2" });
+      if (typeof a === "function") return await r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify(a(airDisk())) });
+      return await r.continue();
+    } catch (e) { /* הדף ביטל */ }
+  });
   if (!LIVE) {
     await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
     await page.route(/\/notam-all\.json/, r => { // תמונת מצב קבועה של הנוטמים, עם זמן משיכה "עכשיו" כדי שבדיקת הגיל לא תכשיל את הבדיקה
@@ -162,6 +260,28 @@ async function newPage(browser, opts) {
       r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: fx("reverse") });
     });
   }
+  // שלוש שאילתות הסריקה של כרטיס נוהל הסיכונים (sora.buildScanQueries): ספירת מבנים, ישובים, מקומות התקהלות — מדומות תמיד (גם במצב חי: אין תלות ב-Overpass אמיתי לסריקה), נרשמות ב-calls.sora (לפי סוג, בסדר ההגעה) ואינן נספרות ב-calls.overpass של שאר הבדיקות.
+  // opts.sora = { count, places, venues, delay, fail(kind, n) → "500" | "abort" | "empty" | "partial" }; page._soraHold: פונקציה אסינכרונית אופציונלית — שאילתת סריקה מחכה לה (חסימה עד לשחרור). נרשם אחרי שאר ה-routes: מקבל קדימות, וכל שאילתה אחרת עוברת הלאה (fallback)
+  await page.route(/overpass/, async r => {
+    if (r.request().method() !== "POST") return r.fallback();
+    const body = decodeURIComponent((r.request().postData() || "").replace(/^data=/, ""));
+    const sk = /\bout count;/.test(body) && /way\["building"\]/.test(body) ? "buildings" : /node\["place"~/.test(body) ? "places" : /nwr\["leisure"~"\^\(stadium\|racetrack\)\$"\]/.test(body) ? "venues" : "";
+    if (!sk) return r.fallback();
+    const so = opts.sora || {}, entry = { kind: sk, t0: Date.now(), body }; (calls.sora = calls.sora || []).push(entry);
+    try {
+      if (page._soraHold) await page._soraHold(sk, entry);
+      if (so.delay) await new Promise(x => setTimeout(x, so.delay));
+      const how = so.fail ? so.fail(sk, calls.sora.length) : "", ts = new Date().toISOString();
+      if (how === "500") return await r.fulfill({ status: 500, headers: CORS, body: "overloaded" });
+      if (how === "abort") return await r.abort();
+      if (how === "empty") return await r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: "{}" });
+      const n = String(so.count == null ? 340 : so.count);
+      const data = sk === "buildings" ? { elements: [{ type: "count", id: 0, tags: { nodes: "0", ways: n, relations: "0", total: n } }], osm3s: { timestamp_osm_base: ts } }
+        : { elements: how === "partial" ? [{ type: "node", id: 1, lat: "x", tags: { place: "city" } }] : (sk === "places" ? so.places : so.venues) || [], osm3s: { timestamp_osm_base: ts } };
+      entry.sent = true;
+      return await r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify(data) });
+    } catch (e) { /* הדף ביטל את הבקשה (ביטול הבדיקה / שינוי בבקשה): אין למי להשיב */ }
+  });
   return { ctx, page };
 }
 
@@ -235,7 +355,21 @@ async function setVisit(page, date, notes) {
   await page.evaluate(([d, n]) => { const set = (id, v) => { const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event("input", { bubbles: true })); }; if (d != null) set("visitDate", d); if (n != null) set("visitNotes", n); }, [date, notes]);
 }
 
-const browser = await pw.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ["--no-sandbox"], env: { ...process.env, LANG: "C.UTF-8", LC_ALL: "C.UTF-8" } });
+const browser = await pw.chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined, args: ["--no-sandbox", "--disable-background-networking", "--disable-component-update"], env: { ...process.env, LANG: "C.UTF-8", LC_ALL: "C.UTF-8" } });   // שתי הדגלים האחרונים: בלי תעבורת רקע של כרום עצמו (עדכון רכיבים וכד׳) — הבדיקות לא פונות לרשת
+// הרמטיות: כל בקשה החוצה שאף route של דף לא טיפל בה (למשל בקשה של service worker, שאינה עוברת דרך route של דף, או חלון שנפתח בהקשר אחר) נענית כאן במקום לצאת לרשת — אריחי מפה (server.arcgisonline.com / tile.openstreetmap.org) מקבלים תמונה, גופנים — CSS ריק, כל מארח אחר — 204. localhost ושרת ה-API המדומה (script.test) נשארים בידי הדף: בדיקות רבות תלויות בכך שהוא נכשל. במצב חי (E2E_LIVE=1) אין החלפה.
+if (!LIVE) {
+  let tile1 = null; const ncx = browser.newContext.bind(browser);
+  browser.newContext = async o => {
+    const c = await ncx(o);
+    await c.route(u => !/^(localhost|127\.0\.0\.1|\[::1\]|script\.test)$/.test(u.hostname), r => {
+      const u = r.request().url();
+      if (/server\.arcgisonline\.com|tile\.openstreetmap\.org/.test(u)) return r.fulfill({ status: 200, contentType: "image/png", headers: CORS, body: (tile1 = tile1 || tilePng(1)) }).catch(() => {});
+      if (/fonts\.(googleapis|gstatic)\.com/.test(u)) return r.fulfill({ status: 200, contentType: "text/css", headers: CORS, body: "" }).catch(() => {});
+      return r.fulfill({ status: 204, headers: CORS }).catch(() => {});
+    });
+    return c;
+  };
+}
 try {
   /* ===== תרחיש 1: זרימה מלאה ===== */
   {
@@ -935,7 +1069,7 @@ try {
       const ctx2 = await browser.newContext({ locale: "he-IL" }); const p2 = await ctx2.newPage();
       await p2.route(API, apiHandler(page._env, null, {}));
       await p2.route(/\/gate\.js/, r => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
-      await p2.route(/\/requests\/config\.json/, r => { const d = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "config.json"), "utf8")); d.api_url = API; r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(d) }); });
+      await p2.route(/\/requests\/config\.json/, r => { const d = readConfig(path.join(ROOT, "members-k38p", "requests", "config.json")); d.api_url = API; r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(d) }); });
       await p2.route(/fonts\.|arcgisonline|openstreetmap/, r => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
       await p2.goto(APP); await login(p2, "dave.pilot", "dave-pass-12345");
       check("משתמש רגיל: אין כפתור ניהול משתמשים", !(await p2.$("#ubAdmin")), "");
@@ -943,7 +1077,8 @@ try {
       await page.click("[data-blk='dave.pilot']"); await page.waitForFunction(() => document.querySelector("#admBody").textContent.includes("חסום"));
       check("חסימה בממשק משנה את מצב המשתמש בשרת", page._env.call({ action: "login", user: "dave.pilot", pass: "dave-pass-12345" }).error === "blocked", "");
       // הפעולה הבאה של המשתמש החסום מחזירה אותו למסך הכניסה עם הודעה
-      await p2.evaluate(() => window.ReqAuth.call("me")); // קריאה מאומתת אחת
+      // הקריאה המאומתת עלולה להסתיים בניווט (המשתמש החסום מוחזר למסך הכניסה בטעינה מחדש) וההבטחה נקטעת ב-"Execution context was destroyed" — זה צפוי, בעיקר תחת עומס מעבד; כל שגיאה אחרת נזרקת. התוצאה עצמה נבדקת מיד אחר כך (#authCover והודעת החסימה), ולכן הנחת הניווט אינה מסתירה כשל אמיתי
+      await p2.evaluate(() => window.ReqAuth.call("me")).catch(e => { if (!/Execution context was destroyed|because of a navigation/i.test(String((e && e.message) || e))) throw e; }); // קריאה מאומתת אחת
       await p2.waitForSelector("#authCover");
       check("משתמש חסום באמצע עבודה: נזרק מיד למסך הכניסה עם הודעת חסימה", /חסום/.test(await p2.textContent("#authCover")), (await p2.textContent("#authCover")).replace(/\s+/g, " ").slice(0, 100));
       await ctx2.close();
@@ -1202,7 +1337,7 @@ try {
     for (const [active, label] of [[false, "לפני הפעלה (api_url ריק)"], [true, "אחרי הפעלה (api_url מוגדר)"]]) {
       const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 }, locale: "he-IL" }), pg = await ctx.newPage();
       await pg.route(/\/gate\.js/, r => r.fulfill({ status: 200, contentType: "text/javascript", body: "" }));
-      await pg.route(/\/requests\/config\.json/, r => { const d = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "config.json"), "utf8")); d.api_url = active ? API : ""; r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(d) }); });
+      await pg.route(/\/requests\/config\.json/, r => { const d = readConfig(path.join(ROOT, "members-k38p", "requests", "config.json")); d.api_url = active ? API : ""; r.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(d) }); });
       await pg.route(/cdnjs\.cloudflare\.com\/ajax\/libs\/leaflet/, r => { const n = r.request().url().split("/").pop().split("?")[0]; const f = path.join(ROOT, "members-k38p", "requests", "vendor", "leaflet", n.replace(".min", "")); fs.existsSync(f) ? r.fulfill({ status: 200, contentType: n.endsWith("css") ? "text/css" : "text/javascript", body: fs.readFileSync(f) }) : r.fulfill({ status: 404, body: "" }); });
       await pg.route(/fonts\.|arcgisonline|openstreetmap|googletagmanager|google-analytics/, r => r.fulfill({ status: 200, contentType: "text/css", body: "" }));
       await pg.goto(BASE + "/members-k38p/index.html"); await pg.waitForTimeout(1500);
@@ -3238,9 +3373,9 @@ try {
       check("הצהרה: בלי סימון אי אפשר לשמור או לשלוח — לחיצה על ״שמור בדרייב״ ו״שלח למשרד נוטאם״ אינה פותחת שמירה (saveBegin) או שליחה (sendRequest), ואין חלון שליחה", nSave() === before[0] && nSend() === before[1] && !(await page.$(".sendBox")) && (await state()).ready === false && (await state()).gate === DECL.gate, JSON.stringify([before, nSave(), nSend()])); }
 
     /* ---- מקלדת: Tab מגיע לתיבה (אחרי שדה ההערות), טבעת מיקוד גלויה, רווח מסמן ומבטל ---- */
-    // בין שדה ההערות לתיבת ההצהרה נמצא עורך ״דיווח לגורמים נוספים״ (כרטיס 4): Tab עובר דרך הפקדים שלו בלבד, ואז מגיע לתיבת הסימון
+    // בין שדה ההערות לתיבת ההצהרה נמצאים עורך ״דיווח לגורמים נוספים״ (כרטיס 4) ופאנל ״הודעות ותזכורות״ (#advBox, מיד לפני ההצהרה): Tab עובר דרך הפקדים שלהם בלבד, ואז מגיע לתיבת הסימון
     await page.focus("#visitNotes"); let kfHops = 0, kfOut = true;
-    for (; kfHops < 120; kfHops++) { await page.keyboard.press("Tab"); const st = await page.evaluate(() => { const a = document.activeElement; return { id: a && a.id, inParties: !!(a && a.closest && a.closest("#partiesBox")) }; }); if (st.id === "reviewOk") break; if (!st.inParties) kfOut = false; }
+    for (; kfHops < 120; kfHops++) { await page.keyboard.press("Tab"); const st = await page.evaluate(() => { const a = document.activeElement; return { id: a && a.id, inParties: !!(a && a.closest && a.closest("#partiesBox, #advBox")) }; }); if (st.id === "reviewOk") break; if (!st.inParties) kfOut = false; }
     const kf = await page.evaluate(() => { const a = document.activeElement, lab = a && a.closest && a.closest(".declok"), cs = lab && getComputedStyle(lab); return { id: a && a.id, outline: cs ? cs.outlineStyle + " " + cs.outlineWidth : "", viaOnlyParties: null }; }); kf.viaOnlyParties = kfOut;
     await page.keyboard.press("Space"); const k1 = await state();
     await page.keyboard.press("Space"); const k2 = await state();
@@ -3379,7 +3514,7 @@ try {
       return { heads: hs.map(x => x.textContent.trim()), head: h.textContent.trim(), tag: nx && nx.tagName, lis: nx && nx.tagName === "UL" ? [...nx.querySelectorAll("li")].map(l => l.textContent.trim()) : null, text: nx ? nx.innerText.replace(/\s+/g, " ").trim() : "" }; });
     const res0 = page => page.evaluate(() => { const r = window.__REQ.S.res; return { wd: r.workingDays, zones: r.zones.inside.length, notams: r.notams.hits.length + (r.notams.obstacles || []).length, items: r.nearScan.items.length }; });
     const PMT_REF = /פמ״ת|א-1[0-9]|ב-0[0-9]|סעיף|פרק|עמ'|עדכון|מודיעין טיס|תכנית|שנית|3\.ד|6\(ד\)|7\(ח\)|6\.ב/;
-    const FULL = /3\.ד\.4/;
+    const FULL = /3\.ד\.4/;   // הנוסח המלא של סעיף 5 (מסמך המטיס העצמאי אינו כולל אותו). ההודעות והתזכורות (advisory) עשויות לצטט את אותו סעיף בפמ״ת בחלק אחר של ה-Word — לכן בודקים רק את שורות סעיף 5 (w.body), לא את כל המסמך
     // אחרי כל הרצה: הסיכום (במסך) כולל בדיוק את מה שהניתוח מצא, וימי העבודה מול הסף (✔ / ✘)
     const summaryOk = (s, r) => !!s && s.head === "5. סיכום והגשה" && s.tag === "UL" && s.lis.length === 2 && s.heads.length === 6 && !PMT_REF.test(s.lis.join("\n") + s.head)
       && s.lis[0] === "נמצאו בסריקה: אזורי איסור/הגבלה חופפים " + r.zones + " · נוטמים בקרבה " + r.notams + " · מכשולים ותשתיות " + r.items
@@ -3410,7 +3545,7 @@ try {
       check("תרחיש 20, מטיס עצמאי: בדף הבדיקות סעיף 5 הוא ״סיכום והגשה״ — שתי נקודות (נמצאו בסריקה: אזורי איסור / נוטמים / מכשולים; ימי עבודה עד הפעילות מול הסף ✔/✘) מאותו ניתוח, בלי שום הפניה לפמ״ת, ובלי הנוסח המלא", summaryOk(s, r) && !FULL.test(s.text), JSON.stringify(s));
       check("תרחיש 20, מטיס עצמאי: בסעיף 5 אין מילה על הגשה מחדש של תכנית טיסה או על פנייה למודיעין טיס", !/תכנית|שנית|מודיעין|לפנות|הגש/.test(s.text.replace(/סיכום והגשה/g, "")), s.text);
       const f = palFolder(), wl = f ? await docxLines(f) : [], w = wordSec5(wl), sum = s && s.lis ? s.lis.map(l => "• " + l) : [];
-      check("תרחיש 20, מטיס עצמאי: קובץ ה-Word שנשמר בדרייב נבנה לפי תצוגתו — ״5. סיכום והגשה״ ושתי הנקודות זהות למסך, בלי הפניות לפמ״ת ובלי הנוסח המלא", !!f && !!w && w.head === "5. סיכום והגשה" && JSON.stringify(w.body) === JSON.stringify(sum) && !PMT_REF.test(w.body.join("\n")) && !wl.some(l => FULL.test(l)), JSON.stringify(w)); }
+      check("תרחיש 20, מטיס עצמאי: קובץ ה-Word שנשמר בדרייב נבנה לפי תצוגתו — ״5. סיכום והגשה״ ושתי הנקודות זהות למסך, בלי הפניות לפמ״ת ובלי הנוסח המלא", !!f && !!w && w.head === "5. סיכום והגשה" && JSON.stringify(w.body) === JSON.stringify(sum) && !PMT_REF.test(w.body.join("\n")) && !w.body.some(l => FULL.test(l)), JSON.stringify(w)); }
     { // סעיף 3 (רשימת ההתקדמות) אצל מטיס רגיל: שורה לכל נושא שנבדק, בלי שמות מקורות, שרתים, אלמנטים או אריחים — ואצל מי שיש לו תצוגה מתקדמת (עובד ארגון, מנהל) הפירוט כמו שהיה
       const P = await pal.page.evaluate(() => [...document.querySelectorAll("#progress li")].map(li => li.innerText.replace(/\s+/g, " ").trim())), all = P.join(" | ");
       const want = [/^✔ נבדקו \d+ מכשולים ותשתיות בסביבה$/, /^✔ נבדקו \d+ שדות תעופה, מנחתים וישובים$/, /^✔ נבדקו הגבולות הקרובים לאזור ההטסה ורשות הטבע והגנים באזור הקרוב להטסה$/, /^✔ זוהה המקום: .+/,
@@ -3500,7 +3635,7 @@ try {
       await pal.page.waitForFunction(() => document.getElementById("stBox").hidden, null, { timeout: 15000 });
       const t = await tools(pal.page), s = await sec5(pal.page), r = await res0(pal.page); await autoDone(pal.page);
       const wl = await docxLines(palFolder()), w = wordSec5(wl);
-      check("תרחיש 20, ברענון אחרי הביטול: הכלים מוסתרים שוב, סעיף 5 חוזר לסיכום (מסך ו-Word שנשמר מחדש), וההגשה המלאה נעלמת", concealed(t) && summaryOk(s, r) && n(pal.page, "saveBegin") === sb + 1 && !!w && w.head === "5. סיכום והגשה" && !wl.some(l => FULL.test(l)), JSON.stringify([s && s.head, w && w.head])); }
+      check("תרחיש 20, ברענון אחרי הביטול: הכלים מוסתרים שוב, סעיף 5 חוזר לסיכום (מסך ו-Word שנשמר מחדש), וההגשה המלאה נעלמת", concealed(t) && summaryOk(s, r) && n(pal.page, "saveBegin") === sb + 1 && !!w && w.head === "5. סיכום והגשה" && !w.body.some(l => FULL.test(l)), JSON.stringify([s && s.head, w && w.head])); }
     await pal.ctx.close();
 
     /* ---- ה. עובד ארגון: תצוגה מתקדמת כברירת מחדל (הכלים והנוסח המלא); המנהל יכול לכבות גם לו, והדבר נקלט ברענון ---- */
@@ -5103,160 +5238,2176 @@ try {
   /* UIFIX-END */
   }
   /* ROUTE-END */
+  /* STALE-GUARD-BEGIN */
+  /* ===== שער "סקריפט ישן" (index.html: סקריפט inline staleGuardJs; ui.js / recheckui.js: סימון בשורה הראשונה; backup.js: ReqBackup עם הפונקציות הנדרשות).
+     הבעיה: ה-service worker (sw.js, נוצר מ-port.py) מגיש קובץ מהמטמון לפי הנתיב בלבד כשהרשת איטית או מחזירה שגיאת שרת — דף חדש רץ עם ui.js ישן שאין לו שער גיבוי, וההורדות יוצאות בשקט בלי גיבוי.
+     הבדיקה: "ישן" = אותו קוד בדיוק בלי שורת הסימון (או ui.js אמיתי ישן מקובץ ב-E2E_STALE_UI_FILE, לבדיקה ידנית). המסך חוסם את הדף; אי אפשר להתחבר, להוריד או לגבות דבר מאחוריו; "רענון" טוען דף בריא; דף בריא (גם כש-features.backup כבוי) לא נחסם. ===== */
+  {
+    const reqDir = path.join(ROOT, "members-k38p", "requests", "js");
+    const SRC = { ui: fs.readFileSync(path.join(reqDir, "ui.js"), "utf8"), rc: fs.readFileSync(path.join(reqDir, "recheckui.js"), "utf8") };
+    const stripFirst = (src, re) => { const [first, ...rest] = src.split("\n"); return { ok: re.test(first), body: "/* גרסה ישנה מדומה: בלי שורת הסימון */\n" + rest.join("\n") }; };
+    const OLD_UI = stripFirst(SRC.ui, /^window\.ReqUIBackupGate = 1;/), OLD_RC = stripFirst(SRC.rc, /^if \(typeof window !== "undefined"\) window\.ReqRecheckUIBackupGate = 1;/);
+    check("שער סקריפט ישן: השורה הראשונה של ui.js ושל recheckui.js היא הסימון (הגרסה ה״ישנה״ שבבדיקה זהה לקוד הנוכחי פחות השורה הזאת)", OLD_UI.ok && OLD_RC.ok, "");
+    const js = body => r => r.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body });
+    const STALE = {
+      "ui.js ישן (בלי סימון)": p => p.route(/\/requests\/js\/ui\.js/, js(OLD_UI.body)),
+      "recheckui.js ישן (בלי סימון)": p => p.route(/\/requests\/js\/recheckui\.js/, js(OLD_RC.body)),
+      "backup.js לא נטען (שגיאת שרת 503 — כמו ב-service worker בלי מטמון)": p => p.route(/\/requests\/js\/backup\.js/, r => r.fulfill({ status: 503, body: "down" })),
+      "backup.js ישן (בלי userMessage)": p => p.route(/\/requests\/js\/backup\.js/, async r => { const t = await (await r.fetch()).text(); r.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: t + "\n;try { delete window.ReqBackup.userMessage; } catch (e) {}" }); })
+    };
+    if (process.env.E2E_STALE_UI_FILE) STALE["ui.js אמיתי ישן (E2E_STALE_UI_FILE)"] = p => p.route(/\/requests\/js\/ui\.js/, js(fs.readFileSync(process.env.E2E_STALE_UI_FILE, "utf8")));
+    const openG = async (opts, pre) => { const { ctx, page } = await newPage(browser, Object.assign({ autosave: false }, opts)); if (pre) await pre(page); await page.goto(APP, { waitUntil: "load" }); return { ctx, page }; };
+    const guardState = page => page.evaluate(() => { const g = document.getElementById("staleGuard"), b = document.getElementById("staleGuardReload"), r = g && g.getBoundingClientRect(); const hit = (x, y) => { const e = document.elementFromPoint(x, y); return !!(e && e.closest("#staleGuard")); };
+      return { present: !!g, text: g ? g.textContent : "", btn: b ? b.textContent : "", dir: g ? getComputedStyle(g).direction : "", role: g ? g.getAttribute("role") : "", modal: g ? g.getAttribute("aria-modal") : "", inert: document.body.hasAttribute("inert"), full: !!r && r.width >= window.innerWidth - 1 && r.height >= window.innerHeight - 1,
+        hits: [[2, 2], [window.innerWidth / 2, window.innerHeight / 2], [window.innerWidth - 3, window.innerHeight - 3], [window.innerWidth / 2, 60]].map(q => hit(q[0], q[1])), focus: document.activeElement && document.activeElement.id, marks: [window.ReqUIBackupGate, window.ReqRecheckUIBackupGate, typeof window.ReqBackup] }; });
+    const MSG = "הדף לא התעדכן במלואו — רעננו את הדף (במחשב Ctrl+F5)";
+    // ניסיון משתמש לעבוד מאחורי המסך: כתיבה וכניסה (בכוח, כמו לחיצה אמיתית בנקודה שמתחת למסך), ואם הדף נתן להתחבר — מכינים בקשה ומורידים (כדי שהשער ימדד בתוצאה: הורדה / גיבוי, לא רק בנוכחות המסך)
+    const attempt = async page => {
+      let dl = 0; page.on("download", () => { dl++; }); const T = { timeout: 3000, force: true };
+      await page.fill("#auUser", ADMIN, T).catch(() => {}); await page.fill("#auPass", PASS, T).catch(() => {}); await page.click("#auGo", T).catch(() => {});
+      await page.evaluate(() => { const b = document.getElementById("auGo"); if (b) b.click(); }).catch(() => {});
+      for (let i = 0; i < 4; i++) await page.keyboard.press("Tab").catch(() => {});
+      await page.waitForTimeout(2200);
+      const logins = () => page._calls.all.filter(c => c.a === "login").length;
+      if (logins() > 0) { try { await page.waitForFunction(() => window.__REQ_READY === true && !document.body.classList.contains("authLocked"), null, { timeout: 20000 }); await readyRequest(page); await openMore(page); for (const sel of ["#btnKml", "#btnDocx"]) { await page.click(sel, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(2500); } } catch (e) { /* הדף חסם בדרך — זה בסדר */ } }
+      return { logins: logins(), downloads: dl, backups: page._calls.backups.length, calls: page._calls.all.map(c => c.a).filter(a => a !== "doGet").join(",") };
+    };
+
+    { // דף בריא: אין מסך, גם אחרי הבדיקה החוזרת (1.5 שניות אחרי load); הסימונים קיימים; הדף ניתן לשימוש
+      const { ctx, page } = await openG({}); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await page.waitForTimeout(2200);
+      const g = await guardState(page);
+      check("שער סקריפט ישן, דף בריא: אין מסך חוסם (גם אחרי הבדיקה החוזרת), הסימונים 1 / 1 ו-ReqBackup קיימים, ה-body אינו נעול", !g.present && !g.inert && g.marks[0] === 1 && g.marks[1] === 1 && g.marks[2] === "object", JSON.stringify(g.marks));
+      await login(page);
+      check("שער סקריפט ישן, דף בריא: אפשר להתחבר ולעבוד (הכניסה הצליחה, אין מסך)", !(await guardState(page)).present && (await page.evaluate(() => !document.body.classList.contains("authLocked"))), "");
+      await ctx.close(); }
+    { // מנוף החזרה features.backup=false: השער פועל תמיד, ודף בריא אינו נחסם
+      const { ctx, page } = await openG({ features: { backup: false } }); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await page.waitForTimeout(2200);
+      check("שער סקריפט ישן, features.backup=false (דף בריא): אין מסך חוסם", !(await guardState(page)).present, "");
+      await ctx.close(); }
+    { // הבדיקה החוזרת (1.5 שניות אחרי load) תופסת סימון שנעלם אחרי בדיקת ה-load: מוחקים אותו ב-setTimeout 0 מ-load (מאזין שנרשם לפני השער, ולכן רץ קודם) — הבדיקה המיידית וה-load עוברות, ורק ההשהיה רואה
+      const { ctx, page } = await openG({}, p => p.addInitScript(() => { window.addEventListener("load", () => { setTimeout(() => { delete window.ReqUIBackupGate; }, 0); }); }));
+      await page.waitForTimeout(500); const early = (await guardState(page)).present; await page.waitForFunction(() => !!document.getElementById("staleGuard"), null, { timeout: 8000 }).catch(() => {});
+      check("שער סקריפט ישן: סימון שנעלם אחרי בדיקת ה-load נתפס בבדיקה החוזרת (אחרי ~1.5 שניות), ולא קודם", !early && (await guardState(page)).present, "early=" + early);
+      await ctx.close(); }
+
+    for (const [label, pre] of Object.entries(STALE)) {
+      const { ctx, page } = await openG({ viewport: { width: 390, height: 800 }, touch: true }, pre); await page.waitForTimeout(2200);
+      const g = await guardState(page), n0 = page._calls.all.length;
+      check("שער סקריפט ישן — " + label + ": מסך חוסם מיד עם ההודעה בעברית, כפתור ״רענון״, role=alertdialog, aria-modal, כיוון RTL", g.present && g.text === MSG + "רענון" && g.btn === "רענון" && g.role === "alertdialog" && g.modal === "true" && g.dir === "rtl", JSON.stringify({ t: g.text, r: g.role }));
+      check("שער סקריפט ישן — " + label + ": המסך מכסה את כל החלון (בדיקת פגיעה בארבע נקודות — כולל איפה שכפתור הכניסה), ה-body נעול (inert) והמיקוד על ״רענון״", g.full && g.hits.every(Boolean) && g.inert && g.focus === "staleGuardReload", JSON.stringify({ full: g.full, hits: g.hits, inert: g.inert, focus: g.focus }));
+      if (/ui\.js ישן/.test(label)) await page.screenshot({ path: path.join(OUT, "stale-guard-phone.png") });
+      const r = await attempt(page), g2 = await guardState(page);
+      check("שער סקריפט ישן — " + label + ": אי אפשר להתחבר, להוריד או לגבות דבר מאחורי המסך (אפס כניסות, אפס הורדות, אפס גיבויים), ה-Tab נשאר על ״רענון״", r.logins === 0 && r.downloads === 0 && r.backups === 0 && g2.present && g2.focus === "staleGuardReload", JSON.stringify(r));
+      check("שער סקריפט ישן — " + label + ": הדף לא פנה לשרת בשם המשתמש (אין קריאות חדשות אחרי הטעינה)", page._calls.all.length === n0, page._calls.all.slice(n0).map(c => c.a).join(","));
+      await ctx.close();
+    }
+
+    { // ״רענון״ טוען מחדש: אחרי שהתקלה חלפה (הסקריפט הישן הוחלף בבריא) הדף נטען בלי מסך, ומצב הדף הישן (משתנה גלובלי) נעלם
+      const { ctx, page } = await openG({}, STALE["ui.js ישן (בלי סימון)"]); await page.waitForSelector("#staleGuardReload", { timeout: 20000 });
+      await page.evaluate(() => { window.__beforeReload = 1; }); await page.unroute(/\/requests\/js\/ui\.js/);
+      await page.click("#staleGuardReload");
+      await page.waitForFunction(() => window.__REQ_READY === true && !document.getElementById("staleGuard") && window.__beforeReload === undefined, null, { timeout: 60000 }).catch(() => {});
+      const g = await guardState(page), gone = await page.evaluate(() => window.__beforeReload === undefined);
+      check("שער סקריפט ישן: ״רענון״ טוען את הדף מחדש — הדף החדש בריא (אין מסך, הסימונים 1 / 1) והמצב הקודם נעלם", gone && !g.present && g.marks[0] === 1 && g.marks[1] === 1, JSON.stringify(g.marks));
+      await login(page); check("שער סקריפט ישן: אחרי הרענון אפשר להתחבר ולעבוד (הדף אינו נעול ואין מסך)", !(await page.evaluate(() => document.body.classList.contains("authLocked"))) && !(await guardState(page)).present, "");
+      await ctx.close(); }
+  }
+  /* STALE-GUARD-END */
+  /* BACKUP-BEGIN */
+  /* ===== גיבוי מלא בדרייב (features.backup): כל קובץ שנבנה — Word, KML, ארבע התמונות, ZIP (תוכנו), נתוני הבקשה, דוח בדיקה חוזרת — מגובה בעץ גיבוי נפרד לפני שההורדה מתחילה / מיד אחרי השמירה.
+     הדמיית השרת (backupMock) אוכפת את חוזה SPEC §2 (צורת הבקשה, מזהה, תאריך, סיומת, sha256, גרסאות, בעלות), ולכן בקשה שגויה מהלקוח נכשלת כאן. הבדיקות לא נוגעות בבלוק ה-SORA. ===== */
+  {
+    const sha = b => crypto.createHash("sha256").update(b).digest("hex");
+    const dmy = () => { const [y, m, d] = ilYmd(Date.now()).split("-"); return d + "." + m + "." + y; };
+    const JZb = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js"));
+    let nDl = 0;
+    // לוחץ ומחכה להורדה; מחזיר שם, בייטים, גיבוב וזמן אירוע ההורדה (לבדיקת הסדר מול סיום הגיבוי). לא חייב להתרחש: noDl בודק שלא הורד דבר
+    const dlb = async (page, sel, timeout) => { const click = Date.now(), [d] = await Promise.all([page.waitForEvent("download", { timeout: timeout || 60000 }), page.click(sel)]), t = Date.now(), nm = d.suggestedFilename(), p = path.join(OUT, "bk" + (++nDl) + "-" + nm); await d.saveAs(p); const bytes = fs.readFileSync(p); return { name: nm, bytes, sha: sha(bytes), t, click }; };
+    const noDl = async (page, sel, ms) => { let got = 0; const h = () => { got++; }; page.on("download", h); await page.click(sel); await page.waitForTimeout(ms || 1500); page.off("download", h); return got === 0; };
+    const bkf = page => bkState(page._env).folders;
+    const bkn = (page, i) => bkf(page)[i] || { files: [], name: "", acct: "", rid: "" };   // תיקיית גיבוי לפי אינדקס; חסרה (שער שבוטל) — ערכי אפס, כדי שהבדיקה תיכשל ולא תקרוס
+    const bkFile = (page, name) => { for (const f of bkf(page)) { const x = f.files.find(y => y.name === name); if (x) return x; } return null; };
+    const nB = page => page._calls.backups.length, nEnd = page => (page._calls.saveEnds || []).length;
+    const lastB = page => page._calls.backups[page._calls.backups.length - 1] || { body: {}, res: {}, t0: 0, t1: 0 };   // בלי קריאה בכלל (שער שבוטל): ערכי אפס, כדי שהבדיקה תיכשל ולא תקרוס
+    const seq = page => page._calls.all.map(x => x.a);
+    const msgOf = (page, id) => page.evaluate(i => ({ t: document.getElementById(i).textContent, c: document.getElementById(i).className }), id || "driveMsg");
+    const SELS = [["#btnDocx", "docx", /\.docx$/], ["#btnKml", "kml", /\.kml$/], ["#btnAerial", "תצ״א", /\.(png|jpg)$/], ["#btnStreet", "מפת רחובות", /\.(png|jpg)$/], ["#btnOverview", "מבט כללי", /\.(png|jpg)$/], ["#btnRegion", "מפת אזור", /\.(png|jpg)$/]];
+    const openP = async (opts) => { const o = opts || {}, { ctx, page } = await newPage(browser, o); if (o.initScript) await page.addInitScript(o.initScript); await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page); page._o = o; return { ctx, page, o }; };
+    const hebrew = t => /[\u0590-\u05FF]/.test(t);
+    const until = async (page, fn, ms) => { const t0 = Date.now(); while (Date.now() - t0 < (ms || 60000)) { if (await fn()) return true; await page.waitForTimeout(100); } return false; };
+
+    /* ---- א. כל הורדה בנפרד: גיבוי לפני ההורדה, אותם בייטים בדיוק, אותו מזהה בקשה כמו ב-saveBegin; אין גיבוי חוזר כשהבקשה לא השתנתה ---- */
+    {
+      const { ctx, page, o } = await openP({ autosave: false });
+      await readyRequest(page); await openMore(page);
+      const env = page._env;
+      check("גיבוי: לפני כל הורדה אין קריאת backupFile, ועדיין אין מזהה בקשה (נוצר בשימוש הראשון)", nB(page) === 0 && (await page.evaluate(() => window.__REQ.S.rid)) === "", String(nB(page)));
+      o.backupDelay = 500;   // הגיבוי איטי: ההורדה חייבת להמתין לו (אחרת t - click קטן מ-500)
+      const w = await dlb(page, "#btnDocx"); o.backupDelay = 0;
+      const b1 = lastB(page), rid0 = await page.evaluate(() => window.__REQ.S.rid);
+      check("גיבוי, Word: backupFile אחד שהסתיים לפני שההורדה התחילה, וההורדה המתינה לו", nB(page) === 1 && b1.t1 > 0 && b1.t1 <= w.t && w.t - w.click >= 450, "t1=" + b1.t1 + " dl=" + w.t + " wait=" + (w.t - w.click));
+      check("גיבוי, Word: הגיבוי הצליח בשרת (created), בשם הקובץ שירד", b1.res && b1.res.ok === true && b1.res.status === "created" && b1.body.name === w.name && /\.docx$/.test(w.name), JSON.stringify(b1.res));
+      const f1 = bkFile(page, w.name);
+      check("גיבוי, Word: הבייטים שבגיבוי זהים בדיוק לקובץ שירד (sha256)", !!f1 && f1.sha === w.sha, f1 ? f1.sha.slice(0, 12) + " מול " + w.sha.slice(0, 12) : "אין קובץ בגיבוי");
+      check("גיבוי: תיקיית הבקשה בשם ״<שם המבקש> — dd.mm.yyyy״ (תאריך היום בשעון ישראל), והחשבון המחובר רשום בבעלות", bkf(page).length === 1 && bkn(page, 0).name === "בודק ראשון — " + dmy() && bkn(page, 0).acct === ADMIN, JSON.stringify(bkf(page).map(f => f.name + "/" + f.acct)));
+      check("גיבוי: מזהה הבקשה שנשלח הוא מזהה הבקשה של הדף (S.rid), בצורת hex", b1.body.rid === rid0 && /^[a-f0-9]{24}$/.test(b1.body.rid), b1.body.rid + " / " + rid0);
+      check("גיבוי: הבקשה לשרת בדיוק {rid, who, day, name, mime, b64} (בלי שדות מיותרים) ו-mime של Word", Object.keys(b1.body).filter(k => k !== "b64len").sort().join(",") === "action,b64,day,mime,name,rid,token,who".split(",").sort().join(",") && /wordprocessingml/.test(b1.body.mime) && b1.body.who === "בודק ראשון" && b1.body.day === ilYmd(Date.now()), JSON.stringify({ ...b1.body, b64: undefined }));
+      check("גיבוי: הדף לא נדחה בשום קריאה (אף backupFile לא נכשל בחוזה השרת)", bkState(env).log.every(x => x.ok), JSON.stringify(bkState(env).log.filter(x => !x.ok)));
+      // הורדה חוזרת של בקשה שלא השתנתה: אין העלאה חוזרת (הכפילות לפי גרסת הבקשה, לא לפי גיבוב — ה-Word אינו דטרמיניסטי), וההורדה כן מתבצעת
+      const w2 = await dlb(page, "#btnDocx");
+      check("גיבוי: הורדה חוזרת של Word בלי שינוי בבקשה — אין backupFile נוסף, ההורדה מתבצעת", nB(page) === 1 && w2.name === w.name && w2.bytes.length > 1000, String(nB(page)));
+      // שאר ההורדות: KML וארבע התמונות — כל אחת backupFile אחד לפני ההורדה, בבייטים זהים
+      for (const [sel, label, re] of SELS.slice(1)) {
+        const n0 = nB(page), d = await dlb(page, sel), b = lastB(page), f = bkFile(page, d.name);
+        check("גיבוי, " + label + ": backupFile אחד לפני ההורדה, בשם ובבייטים של הקובץ שירד", nB(page) === n0 + 1 && b.t1 > 0 && b.t1 <= d.t && b.body.name === d.name && re.test(d.name) && b.res.ok === true && !!f && f.sha === d.sha, d.name + " n=" + (nB(page) - n0) + " " + (f ? "" : "לא בגיבוי"));
+      }
+      check("גיבוי: אחרי שש ההורדות — שישה קבצים בתיקייה אחת (Word, KML וארבע תמונות), בלי ZIP ובלי קובץ נתונים", nB(page) === 6 && bkf(page).length === 1 && bkn(page, 0).files.length === 6 && !bkn(page, 0).files.some(x => /\.(zip|json)$/.test(x.name)), bkn(page, 0).files.map(x => x.name).join(" | "));
+      // שינוי בבקשה (סימון/ביטול ״כולל דף בדיקות״ משנה את ה-Word עם אותו שם): העלאה חדשה, והשרת שומר גרסה (versioned); KML לא השתנה בבייטים → same
+      await page.click("#incChecks"); await page.waitForTimeout(300);
+      const n1 = nB(page), w3 = await dlb(page, "#btnDocx");
+      const b3 = lastB(page);
+      check("גיבוי: בקשה ששונתה (דף הבדיקות) — Word מועלה שוב, והשרת שומר גרסה: הישן ״(גרסה 1)״ והחדש בשם הרגיל", nB(page) === n1 + 1 && b3.res.status === "versioned" && bkFile(page, w3.name) && bkFile(page, w3.name).sha === w3.sha && !!bkFile(page, w.name.replace(/\.docx$/, " (גרסה 1).docx")), b3.res && b3.res.status);
+      const n2 = nB(page), k2 = await dlb(page, "#btnKml");
+      check("גיבוי: אחרי שינוי בבקשה (דף הבדיקות) ה-KML — אותם בייטים בדיוק — אינו מועלה שוב: המפתח שלו הוא גיבוב הבייטים ולא אסימון גרסת הבקשה; ההורדה מתבצעת, ובגיבוי KML אחד", nB(page) === n2 && k2.bytes.length > 100 && bkn(page, 0).files.filter(x => /\.kml$/.test(x.name)).length === 1, String(nB(page) - n2));
+      // ZIP: מגבה את קבצי התוכן (לא את ה-ZIP עצמו); קבצים שכבר גובו באותה גרסה לא עולים שוב
+      const n3 = nB(page), z = await dlb(page, "#btnZip", 90000);
+      const zip = await JZb.loadAsync(z.bytes), zn = Object.keys(zip.files);
+      const newB = page._calls.backups.slice(n3).map(x => x.body.name);
+      check("גיבוי, ZIP: עטיפת ה-ZIP עצמה לא מגובה, אבל כל קובץ תוכן שבתוכה מגובה (בשמו); ה-Word באסימון הלחיצה, ה-KML והתמונות בגיבוב הבייטים — הכול כבר גובה בהורדות הבודדות, ולכן אפס העלאות", !bkFile(page, z.name) && !newB.some(x => /\.zip$/.test(x)) && zn.length === 6 && zn.every(x => !!bkFile(page, x)) && newB.length === 0, "zip=" + zn.length + " חדשים=" + newB.length);
+      check("גיבוי, ZIP: כל ההעלאות (אם היו) הסתיימו לפני תחילת ההורדה, ובייטים של KML והתמונות שבתוך ה-ZIP זהים לגיבוי", page._calls.backups.slice(n3).every(x => x.t1 > 0 && x.t1 <= z.t) && (await Promise.all(zn.filter(x => !/\.docx$/.test(x)).map(async x => sha(await zip.file(x).async("nodebuffer")) === (bkFile(page, x) || {}).sha))).every(Boolean), "");
+      // לחיצה חוזרת על ה-ZIP ללא שינוי: אין העלאות חדשות
+      const n4 = nB(page); await dlb(page, "#btnZip", 90000);
+      check("גיבוי, ZIP: לחיצה חוזרת על בקשה שלא השתנתה — אין העלאה חוזרת", nB(page) === n4, String(nB(page) - n4));
+      // שם המבקש נקבע פעם אחת לכל מזהה: עריכתו אחר כך לא מפצלת את הגיבוי לתיקייה אחרת, אבל העלאה חדשה של הבקשה ששונתה כן יוצאת
+      await page.fill("#reqName", "מבקש אחר לגמרי"); await page.waitForTimeout(300);
+      const n5 = nB(page); await dlb(page, "#btnDocx");
+      check("גיבוי: שינוי שם המבקש אחרי השימוש הראשון במזהה — אותה תיקייה (השם נקבע פעם אחת למזהה), והבקשה ששונתה מועלית (ה-Word)", nB(page) === n5 + 1 && /\.docx$/.test(lastB(page).body.name) && lastB(page).body.who === "בודק ראשון" && bkf(page).length === 1, lastB(page).body.who + " / " + bkf(page).length);
+      // סדר הקריאות הכולל: אף saveBegin / saveFile לא נקרא — ההורדות לא שומרות בתיקיית הבקשות
+      check("גיבוי: הורדות אינן קוראות ל-saveBegin / saveFile / sendRequest (הגיבוי נפרד מתיקיית הבקשות)", !seq(page).some(a => /^(saveBegin|saveFile|saveEnd|sendRequest)$/.test(a)), seq(page).filter(a => a !== "backupFile").join(","));
+      // שמירה בדרייב באותה בקשה: אותו מזהה (rid) כמו הגיבוי
+      await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
+      const beg = page._calls.begins[page._calls.begins.length - 1];
+      check("גיבוי: מזהה הבקשה ב-saveBegin זהה למזהה של הגיבוי של ההורדות (בקשה אחת = מזהה אחד)", beg.rid === rid0 && page._calls.backups.slice(0, 6).every(x => x.body.rid === rid0), beg.rid + " / " + rid0);
+      await ctx.close();
+    }
+
+    /* ---- ב. כשל גיבוי = אין הורדה: הודעה בעברית ליד הפעולה (בלי טקסט גולמי מהשרת), הלחצן חוזר לפעול, ואחרי התיקון ההורדה מתבצעת ---- */
+    {
+      const { ctx, page, o } = await openP({ autosave: false, cfgExtra: { backup_timeout_ms: 1500 } });
+      const logs = []; page.on("console", m => logs.push(m.text()));
+      await readyRequest(page); await openMore(page);
+      const RAW = "RAW-SERVER-TEXT-12345";
+      const clearModes = () => { o.backupFail = undefined; o.backupOldServer = false; o.backupAbort = false; o.backupRaw = undefined; o.backupHang = false; o.backupDelay = 0; };
+      const modes = [
+        ["שגיאת שרת (backup_failed)", () => { o.backupFail = () => ({ ok: false, error: "backup_failed", message: RAW }); }, /הגיבוי בדרייב נכשל/],
+        ["שרת שטרם עודכן (פעולה לא מוכרת: bad_action)", () => { o.backupOldServer = true; }, /טרם עודכן/],
+        ["מגבלת קצב (rate)", () => { o.backupFail = () => ({ ok: false, error: "rate", scope: "user", kind: "backup", message: RAW }); }, /מגבלת הגיבוי/],
+        ["תיקיית גיבוי מלאה (backup_full)", () => { o.backupFail = () => ({ ok: false, error: "backup_full", message: RAW }); }, /מלאה/],
+        ["מכסת הדרייב (backup_quota)", () => { o.backupFail = () => ({ ok: false, error: "backup_quota", message: RAW }); }, /מכסת הדרייב/],
+        ["אין הרשאה (forbidden)", () => { o.backupFail = () => ({ ok: false, error: "forbidden", message: RAW }); }, /אין הרשאה/],
+        ["קוד שגיאה לא מוכר", () => { o.backupFail = () => ({ ok: false, error: "weird_new_code", message: RAW }); }, /הגיבוי בדרייב נכשל/],
+        ["אין חיבור לשרת (הבקשה נכשלת ברשת)", () => { o.backupAbort = true; }, /אין חיבור/],
+        ["תשובה שאינה JSON (דף שגיאה של פרוקסי)", () => { o.backupRaw = "<html><body>Error 502 " + RAW + "</body></html>"; }, /אינה תקינה/],
+        ["השרת לא עונה (פסק זמן)", () => { o.backupHang = true; }, /לא ענה בזמן/],
+        ["תשובת הצלחה בלי סטטוס (שרת לא תקין)", () => { o.backupFail = () => ({ ok: true }); }, /אינה תקינה/]
+      ];
+      for (const [label, set, re] of modes) {
+        clearModes(); set();
+        const n0 = nB(page), gotNone = await noDl(page, "#btnDocx", label.includes("פסק זמן") ? 2800 : 1200), m = await msgOf(page);
+        check("כשל גיבוי — " + label + ": ה-Word לא יורד, ההודעה בעברית ליד הפעולה (#driveMsg, כשגיאה), בלי טקסט גולמי מהשרת", gotNone && nB(page) === n0 + 1 && re.test(m.t) && /הקובץ לא הורד/.test(m.t) && /err/.test(m.c) && hebrew(m.t) && !m.t.includes(RAW), m.t + " | " + m.c);
+        check("כשל גיבוי — " + label + ": הלחצן ״הורד Word״ חוזר לפעול (לא מושבת, אין דגל עבודה תקוע)", !(await page.isDisabled("#btnDocx")) && !(await page.evaluate(() => window.__REQ.S.zipping)), "");
+        clearModes();
+        const ok = await dlb(page, "#btnDocx"), m2 = await msgOf(page);
+        check("כשל גיבוי — " + label + ": אחרי התיקון ניסיון חוזר מוריד (הכשל לא נרשם כ״גובה״), והודעת השגיאה נמחקת", ok.bytes.length > 1000 && nB(page) === n0 + 2 && lastB(page).res.ok === true && !/err/.test(m2.c) && m2.t === "", m2.t + " | " + m2.c);
+        await page.click("#incChecks"); await page.waitForTimeout(250);   // בקשה ששונתה: הניסיון הבא מועלה מחדש (אחרת הכפילות לפי גרסה הייתה מדלגת)
+      }
+      // כל כפתור הורדה לחוד נכשל סגור: KML, ארבע התמונות ו-ZIP
+      clearModes(); o.backupFail = () => ({ ok: false, error: "backup_failed", message: RAW });
+      for (const [sel, label] of SELS.slice(1).concat([["#btnZip", "ZIP"]])) {
+        const n0 = nB(page), none = await noDl(page, sel, 1200), m = await msgOf(page);
+        check("כשל גיבוי — " + label + ": אין הורדה והודעה בעברית; הלחצן פעיל", none && nB(page) === n0 + 1 && /הגיבוי בדרייב נכשל/.test(m.t) && /err/.test(m.c) && !m.t.includes(RAW) && !(await page.isDisabled(sel)), m.t);
+      }
+      check("כשל גיבוי — ZIP: ההודעה אומרת שה-ZIP לא הורד, ושאר ההעלאות נעצרו בכשל הראשון (קריאה אחת)", /ZIP לא הורד/.test((await msgOf(page)).t), "");
+      clearModes();
+      // bad_day (שעון מכשיר שגוי / דף שנשאר פתוח מעבר לחצות): ראו סעיף יג — מזהה חדש רק כשהיום שונה מהיום שנקבע בלחיצה
+      // הבקשה שונתה בזמן שהגיבוי באוויר: אין הורדה של קובץ מיושן, וההודעה מסבירה
+      await page.click("#incChecks"); await page.waitForTimeout(250);
+      { // מרווחים רחבים (לא תלויים בעומס): ההשהיה במדמה (600ms) קצרה בהרבה מ-backup_timeout_ms (1500) — אחרת בעומס התשובה מאחרת, הלקוח מכריז פסק זמן וההודעה אחרת; והעריכה נעשית מיד כשהבקשה כבר באוויר (ממתינים להגעתה למדמה, לא 300ms קבועים)
+        o.backupDelay = 600; let got = 0; const h = () => { got++; }; page.on("download", h); const nb0 = nB(page);
+        await page.click("#btnDocx"); for (const t0 = Date.now(); nB(page) === nb0 && Date.now() - t0 < 15000;) await page.waitForTimeout(15);
+        await page.fill("#siteName", "אתר ששונה באמצע הגיבוי");
+        await page.waitForFunction(() => /הבקשה שונתה בזמן הגיבוי/.test(document.getElementById("driveMsg").textContent), null, { timeout: 10000 }).catch(() => {}); await page.waitForTimeout(500); page.off("download", h); o.backupDelay = 0;
+        const m = await msgOf(page);
+        check("הבקשה שונתה בזמן הגיבוי: אין הורדה של הקובץ הישן, וההודעה מבקשת ללחוץ שוב", got === 0 && /הבקשה שונתה בזמן הגיבוי/.test(m.t) && /err/.test(m.c) && !(await page.isDisabled("#btnDocx")), m.t); }
+      check("בלי נתונים אישיים ביומן הדפדפן: אף הודעת קונסולה לא מכילה את שם המבקש, אסימון או תוכן קובץ", logs.every(t => !t.includes("בודק ראשון") && !/[A-Za-z0-9_-]{30,}\.[A-Za-z0-9_-]{20,}/.test(t) && !t.includes(RAW)), logs.slice(0, 3).join(" | "));
+      await ctx.close();
+    }
+
+    /* ---- ג. שמירה בדרייב / שמירה אוטומטית / שליחה: כל קובץ מגובה מיד אחרי saveFile, באותו מזהה בקשה; כשל גיבוי = כשל שמירה (אותה שורת שגיאה), בלי saveEnd ובלי מייל ---- */
+    {
+      const { ctx, page, o } = await openP({ autosave: false });
+      await readyRequest(page);
+      const env = page._env, RAW = "RAW-SERVER-TEXT-12345", mails0 = env.mails.length;
+      const driveDone = () => page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
+      const run1 = () => { const i = seq(page).lastIndexOf("saveBegin"); return seq(page).slice(i); };
+      await page.click("#btnDrive"); await driveDone();
+      const sq = run1(), exp = ["saveBegin"].concat(Array(7).fill(["saveFile", "backupFile"]).flat(), ["saveEnd"]);
+      check("שמירה בדרייב: כל saveFile מלווה מיד ב-backupFile — saveBegin, 7×(saveFile, backupFile), saveEnd", JSON.stringify(sq) === JSON.stringify(exp), sq.join(","));
+      const rid = page._calls.begins[page._calls.begins.length - 1].rid, S_rid = await page.evaluate(() => window.__REQ.S.rid);
+      check("שמירה בדרייב: שבעת הקבצים (Word, KML, 4 תמונות, נתוני הבקשה) מגובים, כולם באותו מזהה של saveBegin ושל הדף", nB(page) === 7 && page._calls.backups.every(x => x.body.rid === rid) && rid === S_rid && page._calls.backups.some(x => /נתוני הבקשה\.json$/.test(x.body.name)) && bkf(page).length === 1 && bkn(page, 0).files.length === 7, bkf(page).map(f => f.name + ":" + f.files.length).join(" | "));
+      const reqFolder = reqFolders(env).slice(-1)[0], saved = reqFolder.files.filter(x => !x.trashed);
+      check("שמירה בדרייב: הבייטים שבגיבוי זהים לקבצים שנשמרו בתיקיית הבקשה (אותו קובץ בדיוק, לפי sha256 ושם)", saved.length === 7 && saved.every(x => { const b = bkFile(page, x.name); return !!b && b.sha === sha(x.bytes); }), saved.map(x => x.name).join(" | "));
+      check("שמירה בדרייב: עץ הגיבוי נפרד מתיקיית הבקשה (לא בתוך ROOT) — השרת אינו רואה אותו כבקשה", !Object.values(env.folders).some(f => /גיבוי|— \d\d\.\d\d\.\d{4}$/.test(f.name) && f.name.startsWith("בודק ראשון")), "");
+      check("שמירה בדרייב: ההודעה למשתמש כרגיל (״נשמרו 7 קבצים״), בלי הזכרת הגיבוי", /נשמרו 7 קבצים/.test((await msgOf(page)).t), (await msgOf(page)).t);
+      // שמירה ידנית חוזרת ללא שינוי: הקבצים נשמרים שוב בתיקיית הבקשה (כמו תמיד), אבל הגיבוי לא מועלה שוב — אותה גרסה של הבקשה
+      const nA = nB(page), sA = seq(page).length, eA = nEnd(page); await page.click("#btnDrive"); await until(page, () => nEnd(page) === eA + 1 ); await page.waitForTimeout(300);
+      check("שמירה ידנית חוזרת ללא שינוי בבקשה: הקבצים נשמרים שוב (saveFile) אבל אין backupFile נוסף (הכפילות לפי גרסת הבקשה)", nB(page) === nA && seq(page).slice(sA).filter(a => a === "saveFile").length === 7, "גיבויים חדשים=" + (nB(page) - nA));
+      // כשל גיבוי באמצע שמירה: שגיאת שמירה אחת (אותה שורה), בלי saveEnd, הלחצן חוזר לפעול, ואין מצב ״נשמר״
+      await page.fill("#siteName", "אתר לשמירה שנכשלת"); await page.waitForTimeout(300);
+      { const n0 = nB(page), e0 = nEnd(page), f0 = page._calls.actions.filter(a => a === "saveFile").length;
+        o.backupFail = (b, n) => (n === n0 + 3 ? { ok: false, error: "backup_failed", message: RAW } : undefined);
+        await page.click("#btnDrive"); await driveDone(); const m = await msgOf(page);
+        check("שמירה בדרייב, כשל גיבוי בקובץ השלישי: שגיאת שמירה בשורת הסטטוס (עם שם הקובץ והסיבה בעברית, בלי טקסט גולמי)", /^השמירה בדרייב נכשלה: .*הגיבוי בדרייב נכשל/.test(m.t) && /err/.test(m.c) && !m.t.includes(RAW), m.t);
+        check("שמירה בדרייב, כשל גיבוי: נעצרת — 3 קבצים נשמרו, saveEnd לא נקרא (הבקשה לא סומנה מוכנה), אין ״נשמר לגרסה הזו״, והלחצן פעיל", page._calls.actions.filter(a => a === "saveFile").length === f0 + 3 && nEnd(page) === e0 && (await page.evaluate(() => window.__REQ.S.saved)) === null && !(await page.isDisabled("#btnDrive")), "");
+        o.backupFail = undefined; await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו 7 קבצים/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
+        check("שמירה בדרייב: אחרי התיקון שמירה חוזרת מצליחה — כל הקבצים נשמרים ומגובים", /נשמרו 7 קבצים/.test((await msgOf(page)).t) && nEnd(page) === e0 + 1 && nB(page) >= n0 + 7, (await msgOf(page)).t); }
+      // שליחה: ה-backupFile כולם לפני sendRequest; כשל גיבוי בשליחה מבטל אותה (בלי מייל)
+      await page.fill("#siteName", "אתר לשליחה"); await page.waitForTimeout(300);
+      { const n0 = nB(page); o.backupFail = (b, n) => (n === n0 + 2 ? { ok: false, error: "backup_failed", message: RAW } : undefined);
+        await page.click("#btnSend"); await page.waitForSelector(".sendBox"); await page.check("#sendOk"); await page.click("#sendGo");
+        await page.waitForFunction(() => /נשלח|נכשלה/.test(document.querySelector("#sendProg").textContent), null, { timeout: 120000 });
+        const pr = await page.textContent("#sendProg");
+        check("שליחה, כשל גיבוי באמצע השמירה: ״השליחה נכשלה״ עם הסיבה בעברית, לא נשלח מייל ולא נקרא sendRequest, והחלון נשאר לתיקון", /^השליחה נכשלה: .*הגיבוי בדרייב נכשל/.test(pr) && !pr.includes(RAW) && env.mails.length === mails0 && !page._calls.actions.includes("sendRequest"), pr);
+        o.backupFail = undefined; await page.check("#sendOk", { timeout: 4000 }).catch(() => {}); await page.click("#sendGo", { timeout: 4000 }).catch(() => {});   // בלי השער (בדיקה שלילית) השליחה הראשונה כבר הצליחה והחלון נעול — לא קורסים, הבדיקות שלמעלה כבר נכשלו
+        await page.waitForFunction(() => /נשלח במצב בדיקה|נשלח/.test(document.querySelector("#sendProg").textContent) && !/נכשלה/.test(document.querySelector("#sendProg").textContent), null, { timeout: 120000 });
+        const si = seq(page).lastIndexOf("sendRequest"), lastBk = seq(page).lastIndexOf("backupFile");
+        check("שליחה: אחרי התיקון המייל נשלח, וכל קריאות הגיבוי (ושמירת הקבצים) קודמות ל-sendRequest", env.mails.length === mails0 + 1 && si > lastBk && lastBk > seq(page).lastIndexOf("saveEnd") - 2 && seq(page).lastIndexOf("saveEnd") < si, "mails=" + env.mails.length); }
+      await ctx.close();
+    }
+    { // שמירה אוטומטית: מגבה כל קובץ; כשל גיבוי מוצג כשגיאת שמירה אוטומטית, ועריכה הבאה מנסה שוב ומצליחה
+      const { ctx, page, o } = await openP({ autosave: 300 }); const RAW = "RAW-SERVER-TEXT-12345";
+      o.backupFail = (b, n) => (n === 2 ? { ok: false, error: "backup_failed", message: RAW } : undefined);
+      await fillExample(page); await page.click("#runBtn"); await page.waitForFunction(() => document.querySelector("#gate .banner"), null, { timeout: 150000 }); await page.check("#reviewOk");
+      await page.waitForFunction(() => /נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 60000 }).catch(() => {});   // בלי השער (בדיקה שלילית) לא יהיה כשל — לא קורסים: הבדיקה שאחרי נכשלת
+      const m = await msgOf(page);
+      check("שמירה אוטומטית, כשל גיבוי: ״השמירה האוטומטית בדרייב נכשלה״ עם הסיבה בעברית (בלי טקסט גולמי), והבקשה לא סומנה מוכנה בשרת", /^השמירה האוטומטית בדרייב נכשלה: .*הגיבוי בדרייב נכשל/.test(m.t) && !m.t.includes(RAW) && nEnd(page) === 0, m.t);
+      o.backupFail = undefined; await page.fill("#siteName", "אתר לשמירה אוטומטית"); await page.waitForFunction(() => /נשמר אוטומטית בדרייב/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
+      const rid = page._calls.begins[page._calls.begins.length - 1].rid, lastRun = page._calls.backups.slice(-7);
+      check("שמירה אוטומטית: אחרי עריכה הניסיון הבא מצליח — 7 קבצים מגובים באותו מזהה של saveBegin, ו-saveEnd נקרא", lastRun.length === 7 && lastRun.every(x => x.body.rid === rid && x.res.ok === true) && nEnd(page) === 1 && bkf(page).length === 1, lastRun.length + " קבצים");
+      await ctx.close();
+    }
+
+    /* ---- ד. מנוף חזרה features.backup=false: אין קריאות גיבוי ואין חסימה — גם מול שרת שטרם עודכן ---- */
+    {
+      const { ctx, page } = await openP({ autosave: false, features: { backup: false }, backupOldServer: true });
+      await readyRequest(page); await openMore(page);
+      const got = []; for (const [sel] of SELS.concat([["#btnZip"]])) got.push((await dlb(page, sel, 90000)).bytes.length > 100);
+      await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
+      check("דגל כבוי (features.backup=false): כל ההורדות (Word, KML, 4 תמונות, ZIP) מתבצעות והשמירה בדרייב מצליחה — בלי אף קריאת backupFile, גם מול שרת שטרם עודכן", got.length === 7 && got.every(Boolean) && nB(page) === 0 && /נשמרו 7 קבצים/.test((await msgOf(page)).t) && !seq(page).includes("backupFile"), "הורדות=" + got.length + " גיבויים=" + nB(page));
+      check("דגל כבוי: המודול נטען (ReqBackup) אך לא פעיל — אף קריאה לשרת בשם הגיבוי", (await page.evaluate(() => typeof window.ReqBackup === "object" && window.ReqBackup.isEnabled(window.__REQ.S.cfg) === false)) && page._calls.all.every(x => x.a !== "backupFile"), "")
+      await ctx.close();
+    }
+    { // דגל נעדר (ברירת המחדל) = פעיל: config.json אינו חייב להכיל features.backup
+      const { ctx, page } = await openP({ autosave: false });
+      check("גיבוי פעיל כברירת מחדל כשהמפתח features.backup נעדר או true", await page.evaluate(() => window.ReqBackup.isEnabled(window.__REQ.S.cfg)) === true && (await page.evaluate(() => window.ReqBackup.isEnabled({ features: { backup: true } }))) === true, JSON.stringify(await page.evaluate(() => window.__REQ.S.cfg.features)));
+      await ctx.close();
+    }
+
+    /* ---- ד2. מול Code.gs האמיתי (backupReal): הלקוח מדבר עם backupFile האמיתי (לא עם המדמה) — עץ הגיבוי נוצר, הבייטים זהים להורדה, אין העלאה חוזרת; ושרת שהפעולה לא מוכרת לו (bad_action אמיתי) = אין הורדה ---- */
+    {
+      const holder = {}, o2 = { unknown: false };
+      const { ctx, page } = await openP({ autosave: false, backupReal: true, intercept: b => (o2.unknown && b.action === "backupFile" ? holder.page._env.call(Object.assign({}, b, { action: "backupFile_not_deployed_yet" })) : undefined) });
+      holder.page = page;
+      await readyRequest(page); await openMore(page);
+      const env = page._env, node = (parent, name) => Object.values(env.folders).find(f => f.parent === parent && f.name === name && !f.trashed);
+      const w = await dlb(page, "#btnDocx"), k = await dlb(page, "#btnKml"), w2 = await dlb(page, "#btnDocx");
+      const top = Object.values(env.folders).find(f => f.name === "גיבוי 01012027" && !f.trashed), reg = top && node(top.id, "רישום בקשות טיסה"), req = reg && node(reg.id, "בודק ראשון — " + dmy());
+      check("מול Code.gs האמיתי: עץ הגיבוי נוצר — ״גיבוי 01012027״ ← ״רישום בקשות טיסה״ ← ״<שם המבקש> — dd.mm.yyyy״, מחוץ לעץ הבקשות (ROOT)", !!req && !reqFolders(env).some(f => f.id === req.id) && ((x) => { while (x && x.parent) x = env.folders[x.parent]; return !x || x.id !== "ROOT"; })(req), top ? top.name : "אין תיקיית גיבוי");
+      const files = req ? req.files.filter(f => !f.trashed) : [];
+      check("מול Code.gs האמיתי: Word ו-KML נשמרו בבייטים זהים לאלה שירדו (sha256), ואין קובץ נוסף", files.length === 2 && files.some(f => f.name === w.name && sha(f.bytes) === w.sha) && files.some(f => f.name === k.name && sha(f.bytes) === k.sha), files.map(f => f.name).join(" | "));
+      check("מול Code.gs האמיתי: הורדה חוזרת של Word בלי שינוי בבקשה — אין קריאת backupFile נוספת (שתי קריאות בסך הכול: Word ו-KML), וההורדה מתבצעת", nB(page) === 2 && w2.bytes.length > 1000, String(nB(page)));
+      check("מול Code.gs האמיתי: אותו מזהה בקשה לכל הקריאות, ותיאור התיקייה בשרת נושא אותו (בעלות לפי החשבון)", page._calls.backups.every(x => x.body.rid === page._calls.backups[0].body.rid) && (() => { try { const d = JSON.parse(req.description); return d.rid === page._calls.backups[0].body.rid && d.acct === ADMIN; } catch (e) { return false; } })(), req ? req.description : "");
+      // שרת אמיתי שהפעולה לא מוכרת לו (bad_action): אין הורדה, ההודעה אומרת שהשרת טרם עודכן
+      o2.unknown = true; await page.click("#incChecks"); await page.waitForTimeout(250);
+      const n0 = nB(page), none = await noDl(page, "#btnDocx", 1200), m = await msgOf(page);   // Word (ולא KML: ה-KML מפתחו גיבוב הבייטים, ולכן שינוי בדף הבדיקות לא מעלה אותו מחדש)
+      check("מול Code.gs האמיתי: פעולה לא מוכרת בשרת (bad_action אמיתי) — אין הורדה וההודעה ״השרת טרם עודכן״", none && nB(page) === n0 + 1 && /טרם עודכן/.test(m.t) && /err/.test(m.c) && hebrew(m.t), m.t);
+      o2.unknown = false;
+      await ctx.close();
+    }
+
+    /* ---- ה. החלפת משתמש: מצב הגיבוי (מזהה בקשה, שם ותאריך, זיכרון כפילויות) נמחק; משתמש אחר = מזהה חדש ותיקיית גיבוי נפרדת בבעלותו ---- */
+    {
+      const { ctx, page } = await openP({ autosave: false });
+      const env = page._env, admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      env.call({ action: "addUser", token: admTok, newUser: "sw.pilot", newPass: "sw-pass-12345", org: false });
+      await readyRequest(page); await openMore(page);
+      const k1 = await dlb(page, "#btnKml"), rid1 = await page.evaluate(() => window.__REQ.S.rid), n1 = nB(page);
+      await page.click("#ubOut"); await page.waitForSelector("#authForm"); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      await login(page, "sw.pilot", "sw-pass-12345");
+      check("התנתקות והחלפת משתמש: הדף נקי — אין מזהה בקשה ואין שם/תאריך גיבוי מהמשתמש הקודם", await page.evaluate(() => window.__REQ.S.rid === "" && !window.__REQ.S.bk && !window.__REQ.S.res), "");
+      await readyRequest(page); await openMore(page);
+      const k2 = await dlb(page, "#btnKml"), rid2 = await page.evaluate(() => window.__REQ.S.rid);
+      check("החלפת משתמש: אותה בקשה בדיוק (אותו שם קובץ) מגובה שוב — במזהה חדש, בתיקייה נפרדת בבעלות המשתמש החדש (אותו שם תיקייה → ״(2)״)", nB(page) === n1 + 1 && rid2 !== rid1 && k2.name === k1.name && bkf(page).length === 2 && bkn(page, 0).acct === ADMIN && bkn(page, 1).acct === "sw.pilot" && /\(2\)$/.test(bkn(page, 1).name) && bkn(page, 1).rid === rid2, JSON.stringify(bkf(page).map(f => f.name + "/" + f.acct)));
+      // מזהה בקשה של משתמש אחר נדחה (forbidden) גם עם שם מבקש אחר — לא כותבים לתיקיית גיבוי של מישהו אחר
+      const tok2 = env.call({ action: "login", user: "sw.pilot", pass: "sw-pass-12345" }).token;
+      const steal = backupMock(env, { action: "backupFile", token: tok2, rid: rid1, who: "אחר לגמרי", day: ilYmd(Date.now()), name: "x.kml", mime: "a/b", b64: Buffer.from("zz").toString("base64") }, {});
+      check("הגנה בשרת (מדמה החוזה): משתמש אחר עם מזהה בקשה של משתמש קיים נדחה (forbidden) ולא נכתב דבר", steal.ok === false && steal.error === "forbidden" && !bkFile(page, "x.kml"), JSON.stringify(steal));
+      await ctx.close();
+    }
+
+    /* ---- ו. בדיקה חוזרת (recheckui.js): דוח ה-Word מגובה לפני ההורדה ולפני saveRecheck; כשל גיבוי = אין הורדה ואין שמירה; דגל כבוי = בלי גיבוי ---- */
+    if (!LIVE) {
+      const vmr = require("node:vm");
+      const first = await newPage(browser); const env = first.page._env; await first.ctx.close();
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      env.call({ action: "addUser", token: admTok, newUser: "rcb.pilot", newPass: "rcb-pass-12345", org: false }); env.call({ action: "setAdv", token: admTok, target: "rcb.pilot", adv: true });
+      const tok = env.call({ action: "login", user: "rcb.pilot", pass: "rcb-pass-12345" }).token, base = "אתר גיבוי — 02.11.2026";
+      const b = env.call({ action: "saveBegin", token: tok, folderName: base, rid: "7c".repeat(15) });
+      const rec = { savedAt: "2026-10-10T09:00:00.000Z", site: "אתר", version: "1", edition: "ed", declaration: { version: "2026-10-19", confirmedAt: "2026-10-10T08:59:00.000Z" },
+        inputs: { lat: 32.099128, lon: 34.816617, radius: 200, heightM: 60, dateFrom: "2026-11-02", dateTo: "2026-11-02", timeFrom: "14:30", timeTo: "17:30", purpose: "מהות מותאמת אישית", aircraft: ["כלי טיס מותאם א"], vlos: true, siteName: "חדרה", knownObstacles: "מגדל מים\nאנטנה", visitDate: "2026-10-01", visitNotes: "סיור קודם", manualItems: [] }, zones: [], items: [] };
+      for (const [n, c] of [[base + " — בקשה.docx", "W"], [base + " — מפה.png", "P"], [base + " — נתוני הבקשה.json", JSON.stringify(rec)]]) env.call({ action: "saveFile", token: tok, folderId: b.folderId, name: n, mime: "application/octet-stream", b64: Buffer.from(c).toString("base64") });
+      env.call({ action: "saveEnd", token: tok, folderId: b.folderId, ready: true, decl: { v: "2026-10-19", at: "2026-10-19T10:00:00.000Z" } }); env.advance(2000);
+      vmr.runInContext("(function (id, sent) { var log = readLog_(); findById_(log, id).sent = sent; writeLog_(log, id); })", env.sandbox)(b.folderId, [{ sid: "r" + b.folderId, t: Date.UTC(2026, 9, 10, 8, 30), user: "rcb.pilot", mode: "live", target: "office", st: "sent" }]);
+      const openR = async (extra) => { const o = Object.assign({ env }, extra || {}), { ctx, page } = await newPage(browser, o); await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page, "rcb.pilot", "rcb-pass-12345"); page._o = o;
+        await page.click("#ubMyReq"); await page.waitForSelector("#mrBody", { state: "attached" }); await page.waitForFunction(() => { const x = document.getElementById("mrBody"); return x && !x.hasAttribute("aria-busy") && document.getElementById("mrStatus").textContent.trim() !== ""; }, null, { timeout: 15000 });
+        await page.click('#mrBody button[data-act="recheck"][data-id="' + b.folderId + '"]'); await page.waitForSelector("#rcTitle", { timeout: 15000 });
+        await page.waitForFunction(() => document.getElementById("rcRes") || (document.getElementById("rcMsg") && document.getElementById("rcMsg").textContent.trim()), null, { timeout: 150000 });
+        return { ctx, page, o }; };
+      const rcMsg = page => page.evaluate(() => document.getElementById("rcMsg").textContent), RAW = "RAW-SERVER-TEXT-12345";
+      { const { ctx, page, o } = await openR();
+        check("בדיקה חוזרת: החלון נפתח עם תוצאות והכפתורים ״הורד״ ו״שמור דוח בדרייב״", !!(await page.$("#rcRes")) && !!(await page.$('[data-rc="dl"]')) && !!(await page.$('[data-rc="save"]')), (await rcMsg(page)));
+        o.backupFail = () => ({ ok: false, error: "backup_failed", message: RAW });
+        const none = await noDl(page, '[data-rc="dl"]', 1500), m1 = await rcMsg(page);
+        check("בדיקה חוזרת, כשל גיבוי: ״הורד״ לא מוריד, ההודעה בעברית בחלון (בלי טקסט גולמי), והכפתורים חוזרים לפעול", none && /הגיבוי בדרייב נכשל/.test(m1) && !m1.includes(RAW) && nB(page) === 1 && (await page.getAttribute('[data-rc="dl"]', "aria-disabled")) === null, m1);
+        const sr0 = page._calls.actions.filter(a => a === "saveRecheck").length;
+        await page.click('[data-rc="save"]'); await page.waitForFunction(() => /הגיבוי בדרייב נכשל/.test(document.getElementById("rcMsg").textContent), null, { timeout: 15000 }).catch(() => {}); await page.waitForTimeout(300);
+        check("בדיקה חוזרת, כשל גיבוי: ״שמור דוח בדרייב״ לא שומר — saveRecheck לא נקרא, והדוח לא מסומן כנשמר", page._calls.actions.filter(a => a === "saveRecheck").length === sr0 && (await page.getAttribute('[data-rc="save"]', "aria-disabled")) === null && !/הדוח נשמר/.test(await page.textContent("#authModal")), "");
+        o.backupFail = undefined;
+        const d = await dlb(page, '[data-rc="dl"]'), bk = lastB(page), f = bkFile(page, d.name);
+        check("בדיקה חוזרת, ״הורד״: הדוח מגובה לפני ההורדה, בשם ובבייטים של הקובץ שירד; תיקייה ״<חשבון> — dd.mm.yyyy״ ומזהה חד-פעמי לתצוגה", nB(page) === 3 && bk.res.ok === true && bk.t1 <= d.t && /^בדיקה חוזרת — .*\.docx$/.test(d.name) && bk.body.name === d.name && !!f && f.sha === d.sha && bk.body.who === "rcb.pilot" && /^[a-f0-9]{24}$/.test(bk.body.rid) && bkn(page, 0).name === "rcb.pilot — " + dmy(), d.name + " / " + JSON.stringify(bkf(page).map(x => x.name)));
+        await page.click('[data-rc="save"]'); await page.waitForFunction(() => /הדוח נשמר/.test(document.getElementById("authModal").textContent), null, { timeout: 30000 });
+        const si = seq(page).lastIndexOf("saveRecheck"), bi = seq(page).lastIndexOf("backupFile");
+        check("בדיקה חוזרת, ״שמור״ אחרי ״הורד״: אין העלאה נוספת של אותם בייטים (אותה תצוגה), ו-saveRecheck נקרא רק אחרי הגיבוי", nB(page) === 3 && si > bi && page._calls.actions.filter(a => a === "saveRecheck").length === sr0 + 1, seq(page).slice(-4).join(","));
+        // איפוס התצוגה (התנתקות / משתמש אחר) מאפס גם את מופע הגיבוי שלה: זיכרון הכפילויות נמחק והמופע מבוטל (gen מתקדם)
+        { const st = await page.evaluate(() => { if (typeof window.ReqRecheckUI.bkInst !== "function") return { before: { done: 0, gen: 0 }, after: { done: 0, gen: 0 } }; const inst = window.ReqRecheckUI.bkInst(), before = inst.state(); window.ReqRecheckUI.reset(); return { before, after: inst.state() }; });
+          check("בדיקה חוזרת, איפוס התצוגה (התנתקות / משתמש אחר): מופע הגיבוי של התצוגה מתאפס — זיכרון הכפילויות נמחק (done→0) והמופע מבוטל (gen מתקדם)", st.before.done > 0 && st.after.done === 0 && st.after.gen === st.before.gen + 1, JSON.stringify(st)); }
+        await ctx.close(); }
+      { const { ctx, page, o } = await openR({ features: { backup: false }, backupOldServer: true });
+        const d = await dlb(page, '[data-rc="dl"]');
+        await page.click('[data-rc="save"]'); await page.waitForFunction(() => /הדוח נשמר/.test(document.getElementById("authModal").textContent), null, { timeout: 30000 });
+        check("בדיקה חוזרת, דגל כבוי: הורדה ושמירה כרגיל בלי אף קריאת גיבוי (גם מול שרת שטרם עודכן)", d.bytes.length > 1000 && nB(page) === 0 && !seq(page).includes("backupFile"), "");
+        await ctx.close(); }
+      { const { ctx, page } = await openR({ backupOldServer: true });
+        const none = await noDl(page, '[data-rc="dl"]', 1200), m = await rcMsg(page);
+        check("בדיקה חוזרת, שרת שטרם עודכן: אין הורדה, וההודעה אומרת שהשרת טרם עודכן", none && /טרם עודכן/.test(m), m);
+        await ctx.close(); }
+    }
+
+    /* ---- ז. הקרס לכרטיס נוהל הסיכונים: H.backup(files, token) → {ok, message}; ההורדה שאחריו (H.download) לא מעלה שוב; הורדה בלי H.backup מגובה בעצמה (נכשל סגור) ---- */
+    {
+      const { ctx, page, o } = await openP({ autosave: false, initScript: () => { let v; Object.defineProperty(window, "ReqSoraUI", { configurable: true, get: () => v, set: x => { const h = x.hook; x.hook = function (hh) { window.__SORA_HOOK = hh; return h.apply(this, arguments); }; v = x; } }); } });
+      await readyRequest(page);
+      const RAW = "RAW-SERVER-TEXT-12345", hookOk = await page.evaluate(() => !!window.__SORA_HOOK && typeof window.__SORA_HOOK.backup === "function" && typeof window.__SORA_HOOK.download === "function");
+      check("קרס SORA: ui.js מעביר ל-soraui.js את H.backup (לצד H.download)", hookOk, "");
+      const mk = (nm) => page.evaluate(n => { window.__F = new Uint8Array([9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3]); window.__N = n; return n; }, nm);
+      const nm1 = "בדיקה — נוהל סיכונים SORA 2.5.docx"; await mk(nm1);
+      // כשל: ok:false והודעה בעברית; H.download של אותו קובץ אינו מוריד
+      o.backupFail = () => ({ ok: false, error: "backup_failed", message: RAW });
+      const r0 = await page.evaluate(() => window.__SORA_HOOK.backup([{ name: window.__N, mime: "application/octet-stream", bytes: window.__F }], "t1"));
+      check("קרס SORA, כשל גיבוי: H.backup מחזיר {ok:false, message} בעברית בלי טקסט גולמי", r0.ok === false && hebrew(r0.message) && !r0.message.includes(RAW) && nB(page) === 1, JSON.stringify(r0));
+      let got = 0; const hd = () => { got++; }; page.on("download", hd);
+      await page.evaluate(() => window.__SORA_HOOK.download(window.__N, "application/octet-stream", new Blob([window.__F]))); await page.waitForTimeout(1200);
+      check("קרס SORA: H.download בלי גיבוי מוצלח (קודם כשל) גם לא מוריד — השער בתוך ההורדה עצמה (נכשל סגור)", got === 0 && nB(page) === 2, "הורדות=" + got + " גיבויים=" + nB(page));
+      o.backupFail = undefined;
+      const r1 = await page.evaluate(() => window.__SORA_HOOK.backup([{ name: window.__N, mime: "application/octet-stream", bytes: window.__F }], "t1"));
+      check("קרס SORA: H.backup מצליח — {ok:true, message:''} ושליחת הקובץ לשרת בשמו, בבקשה התקנית (נבדקת מול המדמה; הניסיון הכושל הקודם כבר נשמר בשרת, ולכן same)", r1.ok === true && r1.message === "" && nB(page) === 3 && lastB(page).body.name === nm1 && lastB(page).res.status === "same" && (bkFile(page, nm1) || {}).sha === sha(Buffer.from([9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2, 3])), JSON.stringify(r1));
+      await page.evaluate(() => window.__SORA_HOOK.download(window.__N, "application/octet-stream", new Blob([window.__F]))); await page.waitForFunction(() => true); await page.waitForTimeout(800);
+      check("קרס SORA: H.download אחרי H.backup מוריד פעם אחת ולא מעלה שוב (אישור להורדה אחת של אותם בייטים)", got === 1 && nB(page) === 3, "הורדות=" + got + " גיבויים=" + nB(page));
+      await page.evaluate(() => window.__SORA_HOOK.download(window.__N, "application/octet-stream", new Blob([window.__F]))); await page.waitForTimeout(1200);
+      check("קרס SORA: הורדה חוזרת של אותו קובץ בלי H.backup חדש מגובה בעצמה (האישור חד-פעמי); אותם בייטים — השרת מחזיר same ולא נוצר עותק נוסף", got === 2 && nB(page) === 4 && lastB(page).res.status === "same", "הורדות=" + got + " גיבויים=" + nB(page));
+      // קובץ בבייטים אחרים ללא H.backup: מגובה בעצמו לפני ההורדה
+      await page.evaluate(() => { window.__F = new Uint8Array([1, 1, 1]); window.__N = "אחר.docx"; });
+      await page.evaluate(() => window.__SORA_HOOK.download(window.__N, "application/octet-stream", new Blob([window.__F]))); await page.waitForTimeout(1200);
+      check("קרס SORA: קובץ אחר שלא עבר H.backup מגובה אוטומטית לפני ההורדה (אין דרך להוריד קובץ בלי גיבוי)", got === 3 && nB(page) === 5 && lastB(page).body.name === "אחר.docx" && lastB(page).t1 > 0, "הורדות=" + got + " גיבויים=" + nB(page));
+      // קלט פגום ל-H.backup
+      const bad = await page.evaluate(async () => { const out = []; for (const f of [null, [], [{ name: "" }], [{ name: "a.docx" }], [{ name: "a.exe", bytes: new Uint8Array([1]) }]]) { try { out.push(await window.__SORA_HOOK.backup(f, "t")); } catch (e) { out.push({ threw: String(e) }); } } return out; });
+      check("קרס SORA: H.backup על קלט פגום לא זורק ומחזיר {ok:false, message} בעברית", bad.every(x => x.ok === false && hebrew(x.message) && !x.threw), JSON.stringify(bad));
+      page.off("download", hd); await ctx.close();
+    }
+
+    /* ---- ח. אכיפת החוזה במדמה עצמו (backupMock): בקשה שגויה נדחית באותו קוד שהשרת האמיתי היה מחזיר — כדי שהבדיקות למעלה יתפסו לקוח ששולח בקשה בצורה לא נכונה ---- */
+    {
+      const e2 = makeEnv(); const code = e2.run("initialize"); e2.call({ action: "bootstrap", code, user: ADMIN, pass: PASS });
+      const tokA = e2.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      e2.call({ action: "addUser", token: tokA, newUser: "u1.pilot", newPass: "u1-pass-123456", org: false }); e2.call({ action: "addUser", token: tokA, newUser: "u2.pilot", newPass: "u2-pass-123456", org: false });
+      const tokU = e2.call({ action: "login", user: "u1.pilot", pass: "u1-pass-123456" }).token, tokV = e2.call({ action: "login", user: "u2.pilot", pass: "u2-pass-123456" }).token;
+      const RID = "ab12".repeat(6), today = ilYmd(Date.now()), shift = d => ilYmd(Date.now() + d * 86400000), H = s => Buffer.from(s).toString("base64");
+      const body = (over, tk) => Object.assign({ action: "backupFile", token: tk || tokU, rid: RID, who: "דנה", day: today, name: "a.docx", mime: "x/y", b64: H("hello") }, over);
+      const call = (over, tk, opts) => backupMock(e2, body(over, tk), opts || {});
+      const err = (over, code_, tk) => { const r = call(over, tk); return r.ok === false && r.error === code_ ? "" : (code_ + "?" + JSON.stringify(r)); };
+      const bad = [err({ rid: "ABC" }, "bad_rid"), err({ rid: "abc" }, "bad_rid"), err({ rid: "a".repeat(65) }, "bad_rid"), err({ rid: "g".repeat(24) }, "bad_rid"), err({ rid: 5 }, "bad_request"),
+        err({ day: "2026-02-30" }, "bad_day"), err({ day: "17-12-2026" }, "bad_day"), err({ day: shift(-4) }, "bad_day"), err({ day: shift(2) }, "bad_day"),
+        err({ name: "a.exe" }, "bad_file"), err({ name: "a" }, "bad_file"), err({ name: "a.DOCX" }, "bad_file"), err({ b64: "" }, "bad_file"), err({ b64: "@@@" }, "bad_file"),
+        err({ extra: 1 }, "bad_request"), err({ who: 5 }, "bad_request"), err({ mime: undefined }, "bad_request"), err({ action: "backupFile" }, "auth", "garbage.token")];
+      check("אכיפת החוזה (מדמה): בקשה עם מזהה / תאריך / סיומת / base64 / מפתחות / טיפוסים / אסימון שגויים נדחית בקוד המתאים", bad.every(x => x === ""), bad.filter(Boolean).join(" ; "));
+      const okDays = [shift(-3), shift(1), today].map(d => call({ who: "ימים", day: d, rid: ("c" + d.replace(/-/g, "")).padEnd(24, "0") }).ok);
+      check("אכיפת החוזה (מדמה): החלון לתאריך הבקשה הוא [היום-3, היום+1] בשעון ישראל — הקצוות מתקבלים", okDays.every(Boolean), JSON.stringify(okDays));
+      const r1 = call({}), r2 = call({}), r3 = call({ b64: H("hello v2") }), r4 = call({ b64: H("hello v3") }), r5 = call({ b64: H("hello v3") }), nmv = e2._bk.folders.find(f => f.rid === RID).files.map(f => f.name).sort();
+      check("אכיפת החוזה (מדמה): created → same (אותם בייטים) → versioned (בייטים אחרים: הישן ״(גרסה 1)״) → versioned (״(גרסה 2)״) → same; לעולם לא נמחק קובץ", [r1.status, r2.status, r3.status, r4.status, r5.status].join() === "created,same,versioned,versioned,same" && nmv.join("|") === ["a (גרסה 1).docx", "a (גרסה 2).docx", "a.docx"].join("|"), [r1.status, r2.status, r3.status, r4.status, r5.status].join() + " " + nmv.join("|"));
+      const f1 = call({}, tokV), f2 = call({ who: "אחר" }, tokV), adm = call({}, tokA), v2 = call({ rid: "cd34".repeat(6) }, tokV);
+      check("אכיפת החוזה (מדמה): מזהה בקשה של משתמש אחר — forbidden (גם עם שם מבקש אחר); מנהל מורשה; מזהה אחר באותו שם ותאריך — תיקייה ״(2)״", f1.error === "forbidden" && f2.error === "forbidden" && adm.ok === true && v2.ok === true && /\(2\)$/.test(e2._bk.folders.find(f => f.rid === "cd34".repeat(6)).name) && adm.url && !f1.url, JSON.stringify([f1.error, f2.error, adm.ok, v2.folder]));
+      check("אכיפת החוזה (מדמה): משתמש רגיל לא מקבל קישור/מזהה דרייב בתשובה; שם התיקייה מחושב מ-who ומ-day (dd.mm.yyyy)", !("url" in r1) && r1.folder === "דנה — " + today.split("-").reverse().join(".") && !/https?:/.test(JSON.stringify(r1)), JSON.stringify(r1));
+      const full = call({ rid: "ef56".repeat(6), name: "x1.json" }, tokU, { backupMaxFiles: 1 }), full2 = call({ rid: "ef56".repeat(6), name: "x2.json" }, tokU, { backupMaxFiles: 1 }), old = call({}, tokU, { backupOldServer: true });
+      check("אכיפת החוזה (מדמה): תקרת קבצים לתיקייה (backup_full) ושרת שטרם עודכן (bad_action)", full.ok === true && full2.error === "backup_full" && old.error === "bad_action", JSON.stringify([full2.error, old.error]));
+    }
+
+    /* ===== סבב 2 (אימות עוין): הבלוקר, מזהה/שם/יום בלחיצה, גיבוב ל-KML ותמונות, הדפסה, bad_day, קישור ״ההורדה לא התחילה?״ ובדיקות למוטנטים ששרדו ===== */
+    // כרטיס נוהל הסיכונים: מקבלים את ה-hook (window.__SORA_HOOK) ומחליפים את zipFile בערך מדומה (window.__SORA_ZIP) — כדי לשלוט בבייטים ובאסימון של ערך ה-SORA ב-ZIP
+    const SORA_INIT = () => { let v; Object.defineProperty(window, "ReqSoraUI", { configurable: true, get: () => v, set: x => { const h = x.hook; x.hook = function (hh) { window.__SORA_HOOK = hh; return h.apply(this, arguments); }; x.zipFile = async () => window.__SORA_ZIP || null; v = x; } }); };
+    const DOCX_M = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+    const revOf = page => page.evaluate(() => window.__REQ.S.rev), ridOf = page => page.evaluate(() => window.__REQ.S.rid);
+    // מחליף את הבקשה במקום אחר (בקשה חדשה, מזהה חדש) ומחכה שהניתוח יסתיים; readyB: גם מסמן את הסקירה ומחכה למוכנות
+    const switchPlace = async (page, readyB) => {
+      await page.fill("#coord", "32.150000, 34.850000"); await page.dispatchEvent("#coord", "change");
+      await page.evaluate(() => window.__REQ.run());
+      await page.waitForFunction(() => { const S = window.__REQ.S; return !S.running && S.res && Math.abs(S.res.inp.lat - 32.15) < 1e-6; }, null, { timeout: 150000 });
+      if (readyB) { await page.check("#reviewOk"); await page.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 30000 }); }
+    };
+    // כל סעיף חדש מבודד: חריגה (למשל מאפיין שאינו קיים בקוד ישן) נרשמת ככישלון ולא מפילה את שאר הסעיפים
+    const sec = async (name, fn) => { try { await fn(); } catch (e) { check("סעיף " + name + " לא הסתיים (חריגה)", false, String((e && e.message) || e).split("\n")[0].slice(0, 200)); } };
+    const bkSt = page => page.evaluate(() => (window.__REQ.bkState ? window.__REQ.bkState() : { busy: -1, ledger: -1, offer: false, inst: { done: 0, gen: 0 }, bk: null, missing: true }));
+    const busyZero = page => until(page, async () => (await bkSt(page)).busy === 0 && !(await page.evaluate(() => window.__REQ.S.zipping)), 90000);
+
+    /* ---- י. הבלוקר: מסמך נוהל שמשתנה בלי שגרסת הבקשה השתנתה אסור שיישאר בלי גיבוי. השער המרומז של H.download (כרטיס שאינו קורא ל-H.backup), H.backup בלי אסימון, וערך ה-SORA ב-ZIP — כולם לפי גיבוב הבייטים בפועל ---- */
+    await sec("י", async () => {
+      const { ctx, page } = await openP({ autosave: false, initScript: SORA_INIT });
+      await readyRequest(page); await openMore(page);
+      const NM = "בדיקה — נוהל סיכונים SORA 2.5.docx", A8 = [1, 2, 3, 4, 5, 6, 7, 8], B8 = [9, 9, 9, 9, 9, 9, 9, 9], shaOf = a => sha(Buffer.from(a));
+      let got = 0; page.on("download", () => { got++; });
+      const dl = (name, bytes) => page.evaluate(([n, b]) => window.__SORA_HOOK.download(n, "application/octet-stream", new Blob([new Uint8Array(b)])), [name, bytes]);
+      const hb = (name, bytes, tk) => page.evaluate(([n, b, t]) => window.__SORA_HOOK.backup([{ name: n, mime: "application/octet-stream", bytes: new Uint8Array(b) }], t), [name, bytes, tk]);
+      const rv0 = await revOf(page);
+      const r1 = await dl(NM, A8); await until(page, () => got === 1, 20000);
+      const r2 = await dl(NM, B8); await until(page, () => got === 2, 20000);
+      const fl = bkn(page, 0).files;
+      check("בלוקר, השער המרומז של H.download (בלי H.backup): אותו שם, שני מסמכים שונים באותה גרסת בקשה — שתי הורדות, שני backupFile, ושני הגיבובים בגיבוי (הראשון כ״(גרסה 1)״, השני בשם הרגיל)", r1 === true && r2 === true && got === 2 && nB(page) === 2 && (await revOf(page)) === rv0 && fl.length === 2 && fl.some(f => f.sha === shaOf(A8) && /\(גרסה 1\)/.test(f.name)) && fl.some(f => f.sha === shaOf(B8) && !/\(גרסה/.test(f.name)) && lastB(page).res.status === "versioned", "הורדות=" + got + " גיבויים=" + nB(page) + " " + fl.map(f => f.name.slice(-22) + ":" + f.sha.slice(0, 6)).join(" | "));
+      await dl(NM, B8); await until(page, () => got === 3, 20000); await dl(NM, A8); await until(page, () => got === 4, 20000);
+      check("בלוקר: אותם בייטים בדיוק שוב (גם של המסמך הראשון) — ההורדה מתבצעת ואין העלאה חוזרת (המפתח הוא גיבוב הבייטים)", got === 4 && nB(page) === 2 && bkn(page, 0).files.length === 2, "גיבויים=" + nB(page));
+      // H.backup: אסימון שהכרטיס מסר (קשור לתוכן) — כפילות לפי אסימון; אסימון חדש — העלאה; בלי אסימון (ריק) — גיבוב
+      const N2 = "כרטיס — נוהל סיכונים SORA 2.5.docx", n1 = nB(page);
+      const h1 = await hb(N2, A8, "t1"), h2 = await hb(N2, B8, "t1"), n2 = nB(page), h3 = await hb(N2, B8, "t2"), n3 = nB(page), h4 = await hb(N2, A8, ""), h5 = await hb(N2, B8, ""), h6 = await hb(N2, B8, "");
+      check("H.backup עם אסימון הכרטיס: אותו אסימון — אין העלאה נוספת (נתיב מהיר); אסימון חדש — מועלה; אסימון ריק = לא הוכח קשר לתוכן ← גיבוב (שני מסמכים שונים — שתי העלאות, אותם בייטים — אחת)", [h1, h2, h3, h4, h5, h6].every(x => x.ok === true && x.message === "") && n2 === n1 + 1 && n3 === n1 + 2 && nB(page) === n1 + 4, "n1=" + n1 + " n2=" + n2 + " n3=" + n3 + " סוף=" + nB(page));
+      // ZIP: קודם בלי ערך SORA — כל ששת קבצי התוכן עולים; אחר כך ערך SORA בלי אסימון — לפי גיבוב; עם אסימון — לפי אסימון
+      const NZ = "ZIP — נוהל סיכונים SORA 2.5.docx", setZ = (bytes, token) => page.evaluate(([n, b, t]) => { window.__SORA_ZIP = { name: n, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", b64: b, ...(t == null ? {} : { token: t }) }; }, [NZ, Buffer.from(bytes).toString("base64"), token]);
+      const zipOnce = async () => { const n0 = nB(page), z = await dlb(page, "#btnZip", 90000); return { z, nw: page._calls.backups.slice(n0).map(x => x.body.name), shas: page._calls.backups.slice(n0).map(x => x.body.name) }; };
+      const z1 = await zipOnce(), zip1 = await JZb.loadAsync(z1.z.bytes), zn1 = Object.keys(zip1.files);
+      check("ZIP (בלי ערך SORA) כשכלום לא הורד קודם: שישה קבצי תוכן עולים (Word, KML, 4 תמונות), כל אחד בבייטים של הארכיון, וה-ZIP עצמו לא", z1.nw.length === 6 && zn1.length === 6 && zn1.every(x => !!bkFile(page, x)) && !z1.nw.some(x => /\.zip$/.test(x)) && (await Promise.all(zn1.map(async x => sha(await zip1.file(x).async("nodebuffer")) === (bkFile(page, x) || {}).sha))).every(Boolean), z1.nw.length + " / " + zn1.length);
+      await setZ(A8, null); const z2 = await zipOnce(), zip2 = await JZb.loadAsync(z2.z.bytes);
+      check("ZIP עם ערך SORA (בלי אסימון): ערך ה-SORA עולה (והוא בארכיון), שאר הקבצים לא", z2.nw.length === 1 && z2.nw[0] === NZ && !!zip2.file(NZ) && (bkFile(page, NZ) || {}).sha === shaOf(A8), z2.nw.join(","));
+      await setZ(B8, null); const z3 = await zipOnce(), zip3 = await JZb.loadAsync(z3.z.bytes);
+      check("ZIP: ערך ה-SORA שהשתנה (אותו שם, אותה גרסת בקשה, בלי אסימון) — עולה שוב; המסמך הקודם נשמר כ״(גרסה N)״ ובארכיון הבייטים החדשים", z3.nw.length === 1 && z3.nw[0] === NZ && (await zip3.file(NZ).async("nodebuffer")).equals(Buffer.from(B8)) && (bkFile(page, NZ) || {}).sha === shaOf(B8) && bkn(page, 0).files.some(f => f.sha === shaOf(A8) && /\(גרסה \d+\)/.test(f.name) && f.name.startsWith("ZIP")), z3.nw.join(","));
+      const z4 = await zipOnce();
+      check("ZIP: ערך ה-SORA ללא שינוי בבייטים — אין העלאה חוזרת", z4.nw.length === 0, String(z4.nw.length));
+      await setZ(A8, "tok-1"); const z5 = await zipOnce(); await setZ(B8, "tok-1"); const z6 = await zipOnce(); await setZ(B8, "tok-2"); const z7 = await zipOnce();
+      check("ZIP: ערך SORA עם אסימון של הכרטיס — אסימון חדש מועלה, אותו אסימון לא (נתיב מהיר רק כשהכרטיס הוכיח קשר לתוכן), ואסימון חדש שוב מועלה", z5.nw.length === 1 && z6.nw.length === 0 && z7.nw.length === 1, [z5.nw.length, z6.nw.length, z7.nw.length].join(","));
+      // שינוי בבקשה: ה-Word בארכיון (אסימון הלחיצה) עולה שוב, KML ותמונות לא (גיבוב זהה)
+      await page.click("#incChecks"); await page.waitForTimeout(300);
+      const z8 = await zipOnce();
+      check("ZIP אחרי שינוי בבקשה (דף הבדיקות): רק ה-Word עולה מחדש (אסימון הלחיצה השתנה); KML והתמונות — אותם בייטים, לא עולים", z8.nw.filter(x => /\.docx$/.test(x) && !x.startsWith("ZIP")).length === 1 && !z8.nw.some(x => /\.(kml|png|jpg)$/.test(x)), z8.nw.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- יא. מזהה / שם / יום נקבעים בלחיצה או בתחילת השמירה (לא כשההעלאה שבתור רצה בפועל); העלאה שבתור שהבקשה שלה הוחלפה מדולגת ומדווחת; שום קובץ לא נשמר במזהה של בקשה אחרת ואין מזהה חדש כתוצאה מהעלאה מאוחרת ---- */
+    await sec("יא-א", async () => { // א: Word בעיצומו של גיבוי איטי, תמונה בתור מאחוריו, והבקשה מוחלפת במקום אחר
+      const { ctx, page, o } = await openP({ autosave: false });
+      await readyRequest(page); await openMore(page);
+      await dlb(page, "#btnKml"); const ridA = await ridOf(page), n0 = nB(page);
+      let got = 0; page.on("download", () => { got++; });
+      o.backupDelay = 6000; page.click("#btnDocx").catch(() => {});
+      await until(page, () => nB(page) === n0 + 1, 40000); o.backupDelay = 0;
+      page.click("#btnAerial").catch(() => {});
+      await page.waitForTimeout(700);
+      await switchPlace(page, false);
+      await busyZero(page); await page.waitForTimeout(500);
+      const rA = await ridOf(page), rids = page._calls.backups.map(x => x.body.rid);
+      check("מזהה בלחיצה (בדיקת הפיילוט א): בקשה שהוחלפה בזמן שהוורד באוויר והתמונה בתור — כל העלאה נשלחה במזהה של הבקשה שבנתה אותה; הקובץ שבתור (תמונה) דולג ולא עלה במזהה של הבקשה החדשה", rids.length === 2 && rids.every(r => r === ridA) && nB(page) === n0 + 1 && bkf(page).length === 1 && bkn(page, 0).files.length === 2 && bkn(page, 0).files.some(f => /\.docx$/.test(f.name)) && !bkn(page, 0).files.some(f => /\.png$|\.jpg$/.test(f.name)), "גיבויים=" + nB(page) + " תיקיות=" + bkf(page).length + " " + bkn(page, 0).files.map(f => f.name.slice(-14)).join("|"));
+      check("מזהה בלחיצה: אין הורדה של אף אחד משני הקבצים שהבקשה שלהם הוחלפה, וההעלאה המאוחרת לא הטביעה מזהה חדש לדף (S.rid נשאר של הבקשה הקודמת)", got === 0 && rA === ridA, "הורדות=" + got + " " + rA.slice(0, 6) + "/" + ridA.slice(0, 6));
+      await page.check("#reviewOk"); await page.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 30000 });
+      await dlb(page, "#btnKml"); const ridB = await ridOf(page);
+      check("מזהה בלחיצה: הבקשה החדשה מגובה במזהה משלה ובתיקייה נפרדת (״(2)״) שמכילה את הקובץ שלה בלבד; תיקיית הבקשה הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 1 && /\.kml$/.test(bkn(page, 1).files[0].name) && bkn(page, 0).files.length === 2 && /\(2\)$/.test(bkn(page, 1).name), JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
+      await ctx.close();
+    });
+    await sec("יא-ב", async () => { // ב: שמירה בדרייב בעיצומה (7 קבצים, איטית) והבקשה מוחלפת באמצע — כל הקבצים של הבקשה הישנה בתיקיית הגיבוי שלה, שום דבר זר בתיקייה של החדשה
+      const { ctx, page, o } = await openP({ autosave: false, apiDelayBy: { saveFile: 1800 } });
+      await readyRequest(page);
+      page.click("#btnDrive").catch(() => {});
+      await until(page, () => page._calls.actions.filter(a => a === "saveFile").length >= 2, 60000);
+      const ridA = (page._calls.begins[0] || {}).rid;
+      await switchPlace(page, false);
+      await until(page, async () => !(await page.evaluate(() => window.__REQ.S.sending)), 180000); await page.waitForTimeout(500);
+      const m1 = await msgOf(page), ends = page._calls.saveEnds || [];
+      check("מזהה בתחילת השמירה (בדיקת הפיילוט ב): בקשה שהוחלפה באמצע שמירה — כל שבעת הקבצים של הבקשה הישנה בתיקיית הגיבוי שלה (אותו מזהה כמו saveBegin), אין תיקייה נוספת ואין קובץ זר", nB(page) === 7 && page._calls.backups.every(x => x.body.rid === ridA) && bkf(page).length === 1 && bkn(page, 0).files.length === 7 && bkn(page, 0).rid === ridA, "גיבויים=" + nB(page) + " תיקיות=" + JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
+      check("מזהה בתחילת השמירה: ההתנהגות הקיימת נשמרת — saveEnd עם ready:false, ״הבקשה שונתה בזמן השמירה״, והדף לא קיבל מזהה חדש מההעלאות", ends.length === 1 && ends[0].ready === false && /הבקשה שונתה בזמן השמירה/.test(m1.t) && (await ridOf(page)) === ridA, JSON.stringify(ends) + " " + m1.t);
+      o.apiDelayBy = null; await page.check("#reviewOk"); await page.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 30000 });
+      await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
+      const ridB = (page._calls.begins[page._calls.begins.length - 1] || {}).rid;
+      check("מזהה בתחילת השמירה: שמירה של הבקשה החדשה — מזהה חדש, תיקיית גיבוי נפרדת עם שבעת הקבצים שלה, ותיקיית הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 7 && bkn(page, 0).files.length === 7, JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
+      await ctx.close();
+    });
+    await sec("יא-ג", async () => { // ג: ZIP — הגיבוי הראשון באוויר והבקשה מוחלפת: שאר הקבצים לא עולים (מדולגים), ה-ZIP לא יורד, ואין מזהה חדש
+      const { ctx, page, o } = await openP({ autosave: false });
+      await readyRequest(page); await openMore(page);
+      let got = 0; page.on("download", () => { got++; });
+      o.backupDelay = 3000; page.click("#btnZip").catch(() => {});
+      await until(page, () => nB(page) === 1, 60000); o.backupDelay = 0;
+      const ridZ = page._calls.backups[0].body.rid;
+      await switchPlace(page, false);
+      await busyZero(page); await page.waitForTimeout(500);
+      const m = await msgOf(page);
+      check("ZIP בלחיצה: בקשה שהוחלפה באמצע הגיבוי — ההעלאה שכבר באוויר נשלחה במזהה הבקשה שלה, חמשת הקבצים האחרים דולגו (העלאה אחת בלבד), ה-ZIP לא ירד, ולדף אין מזהה חדש; ההודעה כנה", nB(page) === 1 && got === 0 && bkf(page).length === 1 && bkn(page, 0).files.length === 1 && (await ridOf(page)) === ridZ && /ZIP לא הורד/.test(m.t) && /הבקשה שונתה/.test(m.t), "גיבויים=" + nB(page) + " הורדות=" + got + " " + m.t);
+      await ctx.close();
+    });
+
+    await sec("יא-ד", async () => { // H.backup של כרטיס נוהל הסיכונים: קובץ שבתור שהבקשה שלו השתנתה מדולג, והתשובה כנה (ok:false)
+      const { ctx, page, o } = await openP({ autosave: false, initScript: SORA_INIT });
+      await readyRequest(page); await openMore(page);
+      o.backupDelay = 2000;
+      const pr = page.evaluate(() => window.__SORA_HOOK.backup([1, 2].map(i => ({ name: "תור" + i + " — נוהל סיכונים SORA 2.5.docx", mime: "application/octet-stream", bytes: new Uint8Array([i, i, i, 5]) })), "tkQ"));
+      await until(page, () => nB(page) === 1, 30000);
+      await setVisit(page, null, "עריכה בזמן הגיבוי " + Date.now());
+      const r = await pr; o.backupDelay = 0; await page.waitForTimeout(300);
+      check("H.backup (נוהל סיכונים): הבקשה שונתה בזמן שהקובץ השני בתור — הוא לא מועלה, התשובה {ok:false} בעברית שאומרת שהבקשה שונתה, ובגיבוי הקובץ הראשון בלבד", r.ok === false && /הבקשה שונתה בזמן הגיבוי/.test(r.message) && nB(page) === 1 && bkn(page, 0).files.length === 1, JSON.stringify(r) + " גיבויים=" + nB(page));
+      await ctx.close();
+    });
+
+    await sec("יא-ה", async () => { // already_sent (התיקייה של המזהה נעולה: הבקשה נשלחה חי): אותה בקשה — מזהה חדש ושמירה מחדש; בקשה שהוחלפה בינתיים — לא נוגעים במזהה שלה ולא שומרים כלום
+      const st = { n: 0, on: false };
+      const { ctx, page, o } = await openP({ autosave: false, intercept: b => (st.on && b.action === "saveBegin" && st.n++ === 0 ? { ok: false, error: "already_sent", sentAt: Date.now() } : undefined) });
+      await readyRequest(page);
+      const done = () => page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה|הבקשה שונתה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
+      st.on = true; await page.click("#btnDrive"); await done();
+      const bg = page._calls.begins, m1 = await msgOf(page);
+      check("already_sent על אותה בקשה: מזהה חדש ושמירה מחדש — שני saveBegin במזהים שונים, כל שבעת הקבצים מגובים במזהה החדש (תיקיית גיבוי אחת)", bg.length === 2 && bg[0].rid !== bg[1].rid && nB(page) === 7 && page._calls.backups.every(x => x.body.rid === bg[1].rid) && bkf(page).length === 1 && /נשמרו 7 קבצים/.test(m1.t), "saveBegin=" + bg.length + " גיבויים=" + nB(page) + " " + m1.t);
+      const rid1 = await ridOf(page), sf0 = page._calls.actions.filter(a => a === "saveFile").length, n1 = nB(page);
+      st.n = 0; o.apiDelayBy = { saveBegin: 2500 }; await page.click("#btnDrive");
+      await until(page, () => page._calls.begins.length === 3, 30000);
+      await page.evaluate(() => { const S = window.__REQ.S; S.res = Object.assign({}, S.res, { inp: Object.assign({}, S.res.inp, { lat: S.res.inp.lat + 0.01 }) }); });
+      await page.waitForFunction(() => /הבקשה שונתה בזמן השמירה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 30000 }).catch(() => {}); await page.waitForTimeout(800);
+      const m2 = await msgOf(page);
+      check("already_sent כשהבקשה הוחלפה בזמן שהשמירה התחילה: ״הבקשה שונתה בזמן השמירה״ — אין saveBegin נוסף, אין saveFile, אין גיבוי, והמזהה של הדף לא הוחלף", /הבקשה שונתה בזמן השמירה/.test(m2.t) && page._calls.begins.length === 3 && page._calls.actions.filter(a => a === "saveFile").length === sf0 && nB(page) === n1 && (await ridOf(page)) === rid1, "saveBegin=" + page._calls.begins.length + " גיבויים=" + (nB(page) - n1) + " " + m2.t);
+      await ctx.close();
+    });
+    await sec("יא-ו", async () => { // bad_day כשהבקשה הוחלפה בזמן שההעלאה באוויר: אין סיבוב מזהה (הוא היה מטביע מזהה חדש לבקשה האחרת) ואין ניסיון חוזר
+      const { ctx, page, o } = await openP({ autosave: false });
+      await readyRequest(page); await openMore(page);
+      await dlb(page, "#btnKml"); const ridA = await ridOf(page);
+      await page.click("#incChecks"); await page.waitForTimeout(250);
+      await page.evaluate(d => { window.__REQ.S.bk.day = d; }, ilYmd(Date.now() - 5 * 86400000));
+      let got = 0; page.on("download", () => { got++; });
+      const n0 = nB(page); o.backupDelay = 1500; page.click("#btnDocx").catch(() => {});
+      await until(page, () => nB(page) === n0 + 1, 30000);
+      await page.evaluate(() => { const S = window.__REQ.S; S.res = Object.assign({}, S.res, { inp: Object.assign({}, S.res.inp, { lat: S.res.inp.lat + 0.01 }) }); });
+      await page.waitForTimeout(2500); o.backupDelay = 0;
+      check("bad_day כשהבקשה הוחלפה בזמן ההעלאה: אין סיבוב מזהה ואין ניסיון חוזר (העלאה אחת, המזהה של הדף ללא שינוי), ואין הורדה", nB(page) === n0 + 1 && page._calls.backups[n0].res.error === "bad_day" && (await ridOf(page)) === ridA && got === 0 && bkf(page).length === 1, "גיבויים=" + (nB(page) - n0) + " הורדות=" + got);
+      await ctx.close();
+    });
+
+    /* ---- יב. עריכה רכה אחרי שמירה אוטומטית: מועלים רק מה שהשתנה (Word ו-JSON) — KML והתמונות אותם בייטים ולכן אפס קריאות ---- */
+    await sec("יב", async () => {
+      const { ctx, page } = await openP({ autosave: 300 });
+      await readyRequest(page);
+      await until(page, () => nEnd(page) >= 1 && nB(page) >= 7, 120000); await page.waitForTimeout(600);
+      const n1 = nB(page), e1 = nEnd(page), first = page._calls.backups.slice();
+      check("שמירה אוטומטית ראשונה: שבע קריאות backupFile (Word, KML, 4 תמונות, נתוני הבקשה), כולן created", first.length === 7 && first.every(x => x.res.status === "created"), first.length + " " + first.map(x => x.res && x.res.status).join(","));
+      await setVisit(page, null, "הערת סיור ראשונה " + Date.now());
+      await until(page, () => nEnd(page) >= e1 + 1, 120000); await page.waitForTimeout(600);
+      const nw = page._calls.backups.slice(n1);
+      check("עריכה רכה (הערות סיור) ושמירה אוטומטית שנייה: לכל היותר שתי קריאות backupFile — רק ה-Word ונתוני הבקשה, שניהם versioned; KML וארבע התמונות (אותם בייטים) לא נשלחו", nw.length >= 1 && nw.length <= 2 && nw.every(x => /\.(docx|json)$/.test(x.body.name) && x.res.status === "versioned") && nw.some(x => /\.docx$/.test(x.body.name)), nw.length + " " + nw.map(x => x.body.name.slice(-16) + ":" + x.res.status).join(" | "));
+      const n2 = nB(page), e2 = nEnd(page);
+      await setVisit(page, null, "הערת סיור שנייה " + Date.now());
+      await until(page, () => nEnd(page) >= e2 + 1, 120000); await page.waitForTimeout(600);
+      const nw2 = page._calls.backups.slice(n2);
+      check("עריכה רכה נוספת: שוב לכל היותר שתי קריאות; בתיקיית הגיבוי KML אחד וארבע תמונות בלבד (בלי גרסאות), ו-Word ו-JSON עם גרסאות קודמות", nw2.length >= 1 && nw2.length <= 2 && bkf(page).length === 1 && bkn(page, 0).files.filter(x => /\.kml$/.test(x.name)).length === 1 && bkn(page, 0).files.filter(x => /\.(png|jpg)$/.test(x.name)).length === 4 && bkn(page, 0).files.filter(x => /\(גרסה/.test(x.name)).length >= 2, nw2.length + " קבצים=" + bkn(page, 0).files.length);
+      await ctx.close();
+    });
+
+    /* ---- יג. bad_day: סיבוב מזהה רק כשהדף נשאר פתוח מעבר לחצות (היום שנקבע בלחיצה שונה מהיום עכשיו); שעון מכשיר שגוי — אין סיבוב, וההודעה מבקשת לבדוק את תאריך ושעת המכשיר ---- */
+    await sec("יג", async () => {
+      const { ctx, page, o } = await openP({ autosave: false }); const RAW = "RAW-SERVER-TEXT-12345";
+      await readyRequest(page); await openMore(page);
+      await dlb(page, "#btnKml"); const rid1 = await ridOf(page);
+      await page.click("#incChecks"); await page.waitForTimeout(250);
+      o.backupFail = () => ({ ok: false, error: "bad_day", message: RAW });
+      const b0 = nB(page), none = await noDl(page, "#btnDocx", 1800), mA = await msgOf(page);
+      check("bad_day כששעון המכשיר שגוי (היום שנקבע בלחיצה = היום עכשיו): ניסיון אחד בלבד (בלי ניסיון חוזר), אין הורדה, מזהה הבקשה לא הוחלף, וההודעה מבקשת לבדוק את תאריך והשעה במכשיר (בלי טקסט גולמי)", none && nB(page) === b0 + 1 && (await ridOf(page)) === rid1 && /תאריך והשעה במכשיר/.test(mA.t) && /הקובץ לא הורד/.test(mA.t) && /err/.test(mA.c) && !mA.t.includes(RAW), mA.t);
+      const none2 = await noDl(page, "#btnDocx", 1800);
+      check("bad_day חוזר: עדיין בלי סיבוב מזהה ובלי תיקיית גיבוי חדשה (אין ״נדידה״ של מזהים בכל ניסיון)", none2 && nB(page) === b0 + 2 && (await ridOf(page)) === rid1 && page._calls.backups.slice(b0).every(x => x.body.rid === rid1) && bkf(page).length === 1, "גיבויים=" + (nB(page) - b0));
+      o.backupFail = undefined; const okd = await dlb(page, "#btnDocx");
+      check("אחרי שהשעון תוקן: ההורדה מצליחה באותו מזהה ובאותה תיקייה", okd.bytes.length > 1000 && lastB(page).body.rid === rid1 && lastB(page).res.ok === true && bkf(page).length === 1, "");
+      // דף שנשאר פתוח מעבר לחצות: היום שנקבע בלחיצה (S.bk.day) ישן; השרת (המדמה אוכף את החלון [היום-3, היום+1]) דוחה; מזהה חדש ויום חדש וניסיון אחד נוסף
+      await page.click("#incChecks"); await page.waitForTimeout(250);
+      const old = ilYmd(Date.now() - 5 * 86400000); await page.evaluate(d => { window.__REQ.S.bk.day = d; }, old);
+      const b1 = nB(page), dd = await dlb(page, "#btnDocx"), rid2 = await ridOf(page), c0 = page._calls.backups[b1], c1 = page._calls.backups[b1 + 1] || { body: {}, res: {} };
+      check("bad_day אחרי חצות (הדף נשאר פתוח): המזהה מוחלף, היום מתעדכן להיום, ניסיון אחד נוסף מצליח וההורדה מתבצעת — בתיקיית גיבוי חדשה", nB(page) === b1 + 2 && c0.body.day === old && c0.res.error === "bad_day" && c1.body.day === ilYmd(Date.now()) && c1.body.rid === rid2 && rid2 !== rid1 && c1.res.ok === true && dd.bytes.length > 1000 && bkf(page).length === 2 && bkn(page, 1).rid === rid2, "גיבויים=" + (nB(page) - b1) + " " + rid1.slice(0, 6) + "→" + rid2.slice(0, 6));
+      await ctx.close();
+    });
+
+    /* ---- יד. בדיקות למוטנטים ששרדו: אישור H.backup (U6), כפל לחיצה (U7), התנתקות באמצע גיבוי (U10), שם/יום בבקשה שנייה (U14), הקשר הלחיצה (U15), PNG גדול מדי → JPEG (U18) ---- */
+    await sec("יד-1", async () => { // U15 + U18 + U14 על אותו דף (U14 מחליף את הבקשה, לכן אחרון)
+      const { ctx, page } = await openP({ autosave: false });
+      await readyRequest(page); await openMore(page);
+      let got = 0; page.on("download", () => { got++; });
+      // U15: עריכה מיד אחרי הלחיצה (בזמן שה-Word נבנה) — האסימון וגרסת הבקשה של הלחיצה גוברים: אין העלאה, אין הורדה, ההודעה מסבירה
+      const n0 = nB(page);
+      await page.click("#btnDocx");
+      await page.evaluate(() => { const e = document.getElementById("siteName"); e.value = "שונה בזמן הבנייה " + Date.now(); e.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.waitForTimeout(5000);
+      const m = await msgOf(page);
+      check("הקשר הלחיצה: עריכה מיד אחרי הלחיצה על Word (בזמן הבנייה) — אין הורדה ואין העלאה של קובץ מיושן, וההודעה אומרת שהבקשה שונתה בזמן הגיבוי", got === 0 && nB(page) === n0 && /הבקשה שונתה בזמן הגיבוי/.test(m.t) && /err/.test(m.c) && !(await page.isDisabled("#btnDocx")), "הורדות=" + got + " גיבויים=" + (nB(page) - n0) + " " + m.t);
+      // U18: PNG גדול מדי לשרת → נשמר, מגובה ומורד כ-JPEG (אותם בייטים בדיוק)
+      await page.waitForTimeout(800);
+      await page.evaluate(() => { window.__REQ.S.imgs.aerial.dataUrl = "data:image/png;base64," + "A".repeat(9 * 1024 * 1024); });
+      const jb = Buffer.from((await page.evaluate(() => window.__REQ.S.imgs.aerial.jpegUrl.split(",")[1])), "base64"), nI = nB(page), di = await dlb(page, "#btnAerial");
+      check("תמונה שגדולה מדי כ-PNG: יורדת כ-JPEG (סיומת .jpg, בייטים של ה-JPEG), ובאותם בייטים בדיוק (sha256) מגובה בשמה", /\.jpg$/.test(di.name) && di.bytes[0] === 0xff && di.bytes[1] === 0xd8 && di.sha === sha(jb) && nB(page) === nI + 1 && lastB(page).body.name === di.name && lastB(page).res.ok === true && (bkFile(page, di.name) || {}).sha === di.sha, di.name.slice(-12) + " " + di.bytes.length + " / " + jb.length);
+      // U14: בקשה שנייה (מקום אחר, שם מבקש אחר) — תיקיית גיבוי חדשה בשם המבקש החדש, לא בשם החשבון
+      await dlb(page, "#btnKml"); const rid1 = await ridOf(page);
+      await page.fill("#reqName", "מבקש שני בשם אחר");
+      await switchPlace(page, true);
+      await dlb(page, "#btnKml"); const rid2 = await ridOf(page), bks = (await bkSt(page)).bk;
+      check("בקשה שנייה (מקום אחר ושם מבקש אחר): מזהה חדש, ושם המבקש והיום נקבעים מחדש — תיקיית הגיבוי ״<השם החדש> — dd.mm.yyyy״ (ולא שם החשבון ולא השם הישן)", rid2 !== rid1 && bkf(page).length === 2 && bkn(page, 1).name === "מבקש שני בשם אחר — " + dmy() && lastB(page).body.who === "מבקש שני בשם אחר" && !!bks && bks.rid === rid2 && bks.who === "מבקש שני בשם אחר", JSON.stringify(bkf(page).map(f => f.name)) + " " + JSON.stringify(bks));
+      await ctx.close();
+    });
+    await sec("יד-2", async () => { // U6 + U7 + U10 על כרטיס נוהל הסיכונים (hook)
+      const { ctx, page, o } = await openP({ autosave: false, initScript: SORA_INIT });
+      await readyRequest(page); await openMore(page);
+      const NM = "אישור — נוהל סיכונים SORA 2.5.docx", NM2 = "כפל — נוהל סיכונים SORA 2.5.docx", F8 = [5, 4, 3, 2, 1, 5, 4, 3];
+      let got = 0; page.on("download", () => { got++; });
+      const hb = name => page.evaluate(([n, b]) => window.__SORA_HOOK.backup([{ name: n, mime: "application/octet-stream", bytes: new Uint8Array(b) }], "tk"), [name, F8]);
+      const hd = name => page.evaluate(([n, b]) => window.__SORA_HOOK.download(n, "application/octet-stream", new Blob([new Uint8Array(b)])), [name, F8]);
+      // U6: אישור שניתן ב-H.backup אינו תקף אחרי שהבקשה השתנתה — ההורדה מגבה בעצמה
+      const g = await hb(NM), nG = nB(page), rv = await revOf(page);
+      await setVisit(page, null, "עריכה אחרי האישור " + Date.now());
+      const rv2 = await revOf(page), d1 = await hd(NM); await until(page, () => got === 1, 20000);
+      check("אישור H.backup אינו תקף אחרי שינוי בבקשה: ההורדה מגבה בעצמה (קריאת backupFile נוספת) ואז מורידה — האישור היה של גרסה אחרת", g.ok === true && rv2 > rv && d1 === true && got === 1 && nB(page) === nG + 1 && lastB(page).body.name === NM, "rev " + rv + "→" + rv2 + " גיבויים " + nG + "→" + nB(page));
+      const g2 = await hb(NM + ".x.docx"), nG2 = nB(page), d2 = await hd(NM + ".x.docx");
+      check("אישור H.backup באותה גרסה: ההורדה מורידה בלי להעלות שוב, והאישור נצרך (חד-פעמי)", g2.ok === true && d2 === true && nB(page) === nG2 && (await bkSt(page)).ledger === 0, "גיבויים " + nG2 + "→" + nB(page));
+      // האישור קשור לבייטים (גיבוב) ולא רק לשם ולגודל: מסמך אחר באותו שם ובאותו גודל מגבה את עצמו לפני ההורדה
+      { const NM3 = "בייטים — נוהל סיכונים SORA 2.5.docx", X8 = [1, 2, 3, 4, 5, 6, 7, 8], Y8 = [8, 7, 6, 5, 4, 3, 2, 1];
+        const hb3 = (n, b) => page.evaluate(([n, b]) => window.__SORA_HOOK.backup([{ name: n, mime: "application/octet-stream", bytes: new Uint8Array(b) }], "tkX"), [n, b]);
+        const hd3 = (n, b) => page.evaluate(([n, b]) => window.__SORA_HOOK.download(n, "application/octet-stream", new Blob([new Uint8Array(b)])), [n, b]);
+        const okb = await hb3(NM3, X8), nT = nB(page), gT = got; await hd3(NM3, Y8); await until(page, () => got === gT + 1, 20000);
+        check("אישור H.backup קשור לבייטים: מסמך אחר באותו שם ובאותו גודל לא נהנה מהאישור — מגבה את עצמו (העלאה נוספת, ובגיבוי הבייטים שירדו בפועל)", okb.ok === true && got === gT + 1 && nB(page) === nT + 1 && !!bkFile(page, NM3) && bkFile(page, NM3).sha === sha(Buffer.from(Y8)), "גיבויים " + nT + "→" + nB(page)); }
+      // U7: שתי הורדות מקבילות של אותו קובץ (כפל לחיצה) — אחת בלבד מורידה
+      await page.waitForTimeout(800);   // כל עריכה רכה קודמת מסתיימת: ui.js מקדם את S.rev פעם נוספת 450 מ״ש אחריה (onSoftInputChange), וזה היה נופל על חלון הגיבוי
+      o.backupDelay = 700; const nD = nB(page), g0 = got;
+      const both = await page.evaluate(([n, b]) => Promise.all([0, 1].map(() => window.__SORA_HOOK.download(n, "application/octet-stream", new Blob([new Uint8Array(b)])))), [NM2, F8]);
+      await page.waitForTimeout(1200); o.backupDelay = 0;
+      check("כפל לחיצה (שתי הורדות מקבילות של אותו קובץ): הורדה אחת, העלאה אחת — השנייה נדחית בזמן שהראשונה מגבה", both.filter(Boolean).length === 1 && got === g0 + 1 && nB(page) === nD + 1, JSON.stringify(both) + " הורדות=" + (got - g0) + " גיבויים=" + (nB(page) - nD));
+      const g1 = got, nK = nB(page); o.backupDelay = 700; await page.dblclick("#btnKml"); await page.waitForTimeout(3500); o.backupDelay = 0;
+      check("כפל לחיצה על ״KML״ בממשק: הורדה אחת והעלאה אחת בלבד", got === g1 + 1 && nB(page) === nK + 1, "הורדות=" + (got - g1) + " גיבויים=" + (nB(page) - nK));
+      // U10: התנתקות באמצע גיבוי — מצב הגיבוי מתאפס (מזהה/שם/יום, אישורים, כפילויות, והתור מבוטל), ואין הורדה
+      await page.click("#incChecks"); await page.waitForTimeout(250);
+      o.backupDelay = 4000; const nL = nB(page), gL = got; page.click("#btnDocx").catch(() => {});
+      await until(page, () => nB(page) === nL + 1, 40000);
+      const st = await page.evaluate(() => { if (!window.__REQ.bkState) return { before: { bk: null, inst: { done: 0, gen: 0 } }, after: { bk: null, ledger: -1, busy: -1, inst: { done: 0, gen: 0 } } }; const before = window.__REQ.bkState(); document.dispatchEvent(new CustomEvent("req-logout", { cancelable: true })); return { before, after: window.__REQ.bkState() }; });
+      check("התנתקות באמצע גיבוי: resetPage מאפס את מצב הגיבוי — מזהה/שם/יום נמחקים, האישורים והכפילויות נמחקים, והמופע מבוטל (gen מתקדם) — לא נשאר דבר של המשתמש הקודם", !!st.before.bk && st.before.inst.done > 0 && st.after.bk === null && st.after.ledger === 0 && st.after.busy === 0 && st.after.inst.done === 0 && st.after.inst.gen === st.before.inst.gen + 1, JSON.stringify(st));
+      await page.waitForTimeout(5500);
+      check("התנתקות באמצע גיבוי: ה-Word שבדרך לא ירד (אחרי ההתנתקות)", got === gL, "הורדות=" + (got - gL));
+      await ctx.close();
+    });
+
+    /* ---- טו. הדפסה / ״שמור כ-PDF״ (btnPrint): ה-Word של המצב הנוכחי מגובה לפני window.print(); כשל גיבוי = לא מדפיסים. (Ctrl+P ותפריט הדפדפן אינם עוברים כאן — מתועד) ---- */
+    await sec("טו-1", async () => {
+      const { ctx, page, o } = await openP({ autosave: false, initScript: () => { window.__prints = 0; window.print = () => { window.__prints++; }; } }); const RAW = "RAW-SERVER-TEXT-12345";
+      await readyRequest(page); await openMore(page);
+      const prints = () => page.evaluate(() => window.__prints);
+      o.backupFail = () => ({ ok: false, error: "backup_failed", message: RAW });
+      await page.click("#btnPrint"); await until(page, () => nB(page) === 1, 60000); await page.waitForTimeout(800);
+      const m = await msgOf(page);
+      check("הדפסה, כשל גיבוי: לא נפתחת הדפסה, ההודעה בעברית (״ההדפסה לא התחילה״ והסיבה, בלי טקסט גולמי) והלחצן חוזר לפעול", (await prints()) === 0 && /ההדפסה לא התחילה/.test(m.t) && /הגיבוי בדרייב נכשל/.test(m.t) && /err/.test(m.c) && !m.t.includes(RAW) && !(await page.isDisabled("#btnPrint")), m.t);
+      o.backupFail = undefined; await page.click("#btnPrint"); await until(page, async () => (await prints()) === 1, 60000);
+      const bp = lastB(page);
+      check("הדפסה: אחרי גיבוי מוצלח של ה-Word של המצב הנוכחי (בשם הקובץ של ההורדה) נפתחת ההדפסה, וההודעה נמחקת", nB(page) === 2 && bp.res.ok === true && /\.docx$/.test(bp.body.name) && /wordprocessingml/.test(bp.body.mime) && !!bkFile(page, bp.body.name) && (await msgOf(page)).t === "", bp.body.name.slice(-20));
+      await page.click("#btnPrint"); await until(page, async () => (await prints()) === 2, 60000);
+      check("הדפסה חוזרת על אותה גרסה: מדפיסה בלי העלאה נוספת (אסימון הלחיצה זהה)", nB(page) === 2, String(nB(page)));
+      await page.click("#incChecks"); await page.waitForTimeout(250);   // בקשה ששונתה: ה-Word החדש חייב העלאה, והיא איטית — בזמן הזה עורכים שוב
+      o.backupDelay = 1500; await page.click("#btnPrint"); await page.waitForTimeout(300);
+      await page.evaluate(() => { const e = document.getElementById("siteName"); e.value = "שונה באמצע ההדפסה " + Date.now(); e.dispatchEvent(new Event("input", { bubbles: true })); });
+      await page.waitForTimeout(4500); o.backupDelay = 0;
+      const m2 = await msgOf(page);
+      check("הדפסה, הבקשה שונתה בזמן הגיבוי: לא מדפיסים, וההודעה מבקשת ללחוץ שוב", (await prints()) === 2 && /הבקשה שונתה בזמן הגיבוי/.test(m2.t), (await prints()) + " " + m2.t);
+      await ctx.close();
+    });
+    await sec("טו-2", async () => {
+      const { ctx, page } = await openP({ autosave: false, backupOldServer: true, initScript: () => { window.__prints = 0; window.print = () => { window.__prints++; }; } });
+      await readyRequest(page); await openMore(page);
+      await page.click("#btnPrint"); await page.waitForTimeout(2500);
+      const m = await msgOf(page);
+      check("הדפסה מול שרת שטרם עודכן: לא מדפיסים, וההודעה אומרת שהשרת טרם עודכן", (await page.evaluate(() => window.__prints)) === 0 && /טרם עודכן/.test(m.t) && /ההדפסה לא התחילה/.test(m.t), m.t);
+      await ctx.close();
+    });
+    await sec("טו-3", async () => {
+      const { ctx, page } = await openP({ autosave: false, features: { backup: false }, backupOldServer: true, initScript: () => { window.__prints = 0; window.print = () => { window.__prints++; }; } });
+      await readyRequest(page); await openMore(page);
+      await page.evaluate(() => { window.__sawBk = false; const e = document.getElementById("driveMsg"); new MutationObserver(() => { if (/מגבה|הגיבוי|ההדפסה לא/.test(e.textContent)) window.__sawBk = true; }).observe(e, { childList: true, characterData: true, subtree: true }); });
+      await page.click("#btnPrint"); await page.waitForFunction(() => window.__prints === 1, null, { timeout: 5000 }).catch(() => {}); await page.waitForTimeout(300);
+      check("הדפסה כשהדגל כבוי (features.backup=false): מיידית כמו קודם, בלי אף קריאת גיבוי (גם מול שרת שטרם עודכן) ובלי להציג בשורת הסטטוס אף הודעת גיבוי", (await page.evaluate(() => window.__prints)) === 1 && nB(page) === 0 && !(await page.evaluate(() => window.__sawBk)), "");
+      await ctx.close();
+    });
+
+    /* ---- טז. ״ההורדה לא התחילה? לחצו כאן״: אחרי הורדה מוצלחת שעברה את שער הגיבוי — קישור קטן באזור הסטטוס לזמן מוגבל, שמוריד שוב את אותו קובץ בלי גיבוי נוסף (מחוות משתמש ← עובד גם ב-iOS Safari) ---- */
+    await sec("טז", async () => {
+      const { ctx, page, o } = await openP({ autosave: false, cfgExtra: { download_retry_ms: 4000 }, initScript: () => { const c = HTMLAnchorElement.prototype.click; window.__ac = []; HTMLAnchorElement.prototype.click = function () { if (this.download) window.__ac.push(this.download); return c.apply(this, arguments); }; } });
+      await readyRequest(page); await openMore(page);
+      const lk = () => page.evaluate(() => { const e = document.getElementById("dlRetry"); return e ? { t: e.textContent, prev: e.previousElementSibling && e.previousElementSibling.id, link: !!e.querySelector("a"), shown: e.getClientRects().length > 0 } : null; });
+      check("לפני הורדה אין קישור ״ההורדה לא התחילה?״", (await lk()) === null, "");
+      const w = await dlb(page, "#btnKml"), L = await lk(), n0 = nB(page);
+      check("אחרי הורדה מוצלחת: קישור ״ההורדה לא התחילה? לחצו כאן״ מוצג באזור הסטטוס (מיד אחרי #driveMsg)", !!L && L.t === "ההורדה לא התחילה? לחצו כאן" && L.prev === "driveMsg" && L.link && L.shown, JSON.stringify(L));
+      const [d2] = await Promise.all([page.waitForEvent("download", { timeout: 15000 }), page.click("#dlRetry a")]), p2 = path.join(OUT, "bk-retry-" + w.name); await d2.saveAs(p2);
+      check("לחיצה על הקישור מורידה שוב את אותו קובץ בדיוק (אותם בייטים ושם), בלי גיבוי נוסף", d2.suggestedFilename() === w.name && sha(fs.readFileSync(p2)) === w.sha && nB(page) === n0, d2.suggestedFilename().slice(-12) + " גיבויים=" + (nB(page) - n0));
+      { // הלחיצה על הקישור מפעילה את ההורדה באותו רגע (סינכרונית בתוך אירוע הלחיצה) — מחוות משתמש, כדי שגם iOS Safari לא יפיל אותה; ובלי גיבוי נוסף
+        const r = await page.evaluate(() => { const n0 = window.__ac.length; document.querySelector("#dlRetry a").click(); return { d: window.__ac.length - n0, name: window.__ac[window.__ac.length - 1] }; });
+        check("לחיצה על הקישור: הורדה מתחילה סינכרונית באותה לחיצה (a.click בתוך האירוע, בשם הקובץ) — מחוות משתמש — ובלי גיבוי נוסף", r.d === 1 && r.name === w.name && nB(page) === n0, JSON.stringify(r)); }
+      await page.waitForTimeout(4600);
+      check("הקישור נעלם אחרי הזמן שהוגדר (download_retry_ms; ברירת המחדל בקוד 60 שניות)", (await lk()) === null && /const DL_RETRY_MS = 60000;/.test(fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "js", "ui.js"), "utf8")), "");
+      const w2 = await dlb(page, "#btnDocx"); check("הורדה נוספת: הקישור מוצג שוב", !!(await lk()), "");
+      await page.evaluate(() => { const e = document.getElementById("siteName"); e.value = "שונה אחרי ההורדה " + Date.now(); e.dispatchEvent(new Event("input", { bubbles: true })); }); await page.waitForTimeout(300);
+      check("שינוי בבקשה מסיר את הקישור (הוא של הגרסה הקודמת)", (await lk()) === null && w2.bytes.length > 1000, "");
+      await page.waitForFunction(() => !document.getElementById("btnKml").disabled, null, { timeout: 30000 });
+      o.backupFail = () => ({ ok: false, error: "backup_failed", message: "x" }); await noDl(page, "#btnDocx", 1500);
+      check("הורדה שנכשלה בגיבוי: אין קישור ״ההורדה לא התחילה?״ (שום דבר לא הורד)", (await lk()) === null, "");
+      await ctx.close();
+    });
+
+    /* ---- ט. בדיקה שלילית: מבטלים את השער ב-ui.js (עותק מוזרק בזיכרון, בלי לגעת בקובץ) — אותו תנאי שמוכיח את הגיבוי בבדיקות למעלה נכשל, וההורדה כן יוצאת (בלי גיבוי). בקרה חיובית על העותק התקין ---- */
+    {
+      const uiSrc = fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "js", "ui.js"), "utf8");
+      const GATE = "async function backupGate(files, c, o) {\n    o = o || {};\n    if (!bkOn()) return { ok: true, off: true };";
+      check("בדיקה שלילית: נקודת השינוי (תחילת backupGate) קיימת בדיוק פעם אחת בקוד", uiSrc.split(GATE).length === 2, "");
+      const mutated = uiSrc.replace(GATE, "async function backupGate(files, c, o) {\n    return { ok: true, off: true };   /* MUTATION: השער בוטל */");
+      const holds = async (page, sel) => { const n0 = nB(page), d = await dlb(page, sel), b = page._calls.backups[n0], f = b && bkFile(page, d.name); return { downloaded: d.bytes.length > 100, backups: nB(page) - n0, holds: nB(page) === n0 + 1 && !!b && b.t1 > 0 && b.t1 <= d.t && b.body.name === d.name && !!f && f.sha === d.sha }; };
+      { const { ctx, page } = await openP({ autosave: false }); await readyRequest(page); await openMore(page);
+        const r = await holds(page, "#btnKml"); check("בדיקה שלילית, בקרה חיובית (קוד תקין): הורדת KML מגובה לפני ההורדה — התנאי מתקיים", r.downloaded && r.holds, JSON.stringify(r)); await ctx.close(); }
+      { const o = { autosave: false }, { ctx, page } = await newPage(browser, o);
+        await page.route(/\/requests\/js\/ui\.js/, r => r.fulfill({ status: 200, contentType: "text/javascript; charset=utf-8", body: mutated }));
+        await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+        await readyRequest(page); await openMore(page);
+        const mutLoaded = await page.evaluate(() => fetch("js/ui.js").then(r => r.text()).then(t => t.includes("MUTATION: השער בוטל")));
+        const rk = await holds(page, "#btnKml"), rw = await holds(page, "#btnDocx");
+        check("בדיקה שלילית: בעותק שבו השער בוטל — ההורדות יוצאות בלי גיבוי, ולכן אותו תנאי נכשל (אפס קריאות backupFile) — כלומר הבדיקות למעלה היו נכשלות", mutLoaded && rk.downloaded && rw.downloaded && !rk.holds && !rw.holds && rk.backups === 0 && rw.backups === 0 && nB(page) === 0, JSON.stringify({ mutLoaded, rk, rw }));
+        await ctx.close(); }
+    }
+
+    /* ---- יז. P2: נרשם רגיל (הצג כנרשם רגיל) מקבל הודעות ניטרליות — בלי ״גיבוי / דרייב / מודול / טרם עודכן״ — ומנהל את המדויקות; ״מכין את הקובץ…״ מול ״מגבה בדרייב…״; ניסיון חוזר אחד ל-busy; backup_notice ---- */
+    {
+      const { ctx, page, o } = await openP({ autosave: false, cfgExtra: { backup_timeout_ms: 1500, backup_notice: "ההורדה עשויה להימשך כמה שניות." } });
+      await readyRequest(page); await openMore(page);
+      const RAW = "RAW-SERVER-TEXT-12345", TECH = /גיבוי|דרייב|מודול|טרם עודכן|Ctrl/, N_RETRY = "לא ניתן להוריד כרגע — נסו שוב בעוד כמה דקות; אם הבעיה נמשכת פנו לתמיכה";
+      const clear = () => { o.backupFail = undefined; o.backupOldServer = false; o.backupAbort = false; o.backupRaw = undefined; o.backupHang = false; o.backupDelay = 0; };
+      const isAdvNow = () => page.evaluate(() => window.ReqAuth.isAdv());
+      const nt = await page.evaluate(() => { const e = document.getElementById("bkNotice"), r = document.querySelector("#actions > .row"); return { t: e ? e.textContent : null, after: !!e && !!r && r.nextElementSibling === e, inActions: !!e && !!e.closest("#actions"), count: document.querySelectorAll("#bkNotice").length, cls: e ? e.className : "", vis: !!e && e.getBoundingClientRect().height > 0, elsewhere: [...document.querySelectorAll("#report, #reviewBox, #moreOptions, #sendBox")].some(x => x.textContent.includes("ההורדה עשויה להימשך")) }; });
+      check("backup_notice (config.json): שורה קטנה אחת מתחת לשורת הכפתורים של כרטיס ״הפקות״ — בטקסט שהוגדר, גלויה, ורק שם", nt.t === "ההורדה עשויה להימשך כמה שניות." && nt.after && nt.inActions && nt.count === 1 && /small/.test(nt.cls) && nt.vis && !nt.elsewhere, JSON.stringify(nt));
+      // מנהל (תצוגה מתקדמת): ההודעות המדויקות והטקסט ״מגבה בדרייב…״ כמו היום
+      check("תצוגה מתקדמת (מנהל): isAdv", (await isAdvNow()) === true, "");
+      { clear(); o.backupDelay = 900; const pDl = dlb(page, "#btnDocx"); await page.waitForFunction(() => document.getElementById("driveMsg").textContent === "מגבה בדרייב…", null, { timeout: 5000 }).then(() => true, () => false).then(ok => check("מנהל: בזמן הגיבוי מוצג ״מגבה בדרייב…״", ok, "")); await pDl; clear(); await page.click("#incChecks"); await page.waitForTimeout(250); }
+      { clear(); o.backupOldServer = true; const g = await noDl(page, "#btnDocx", 1200), m = await msgOf(page); check("מנהל: שרת שטרם עודכן — ההודעה המדויקת כמו היום (״השרת טרם עודכן לגיבוי בדרייב״)", g && /הקובץ לא הורד\. השרת טרם עודכן לגיבוי בדרייב/.test(m.t) && /err/.test(m.c), m.t); clear(); }
+      // נרשם רגיל: מצב ״הצג כנרשם רגיל״ (isAdv=false, התפקיד user; הטוקן בשרת נשאר של המנהל)
+      await page.evaluate(() => window.ReqAuth.togglePreview());
+      check("נרשם רגיל (תצוגת נרשם): isAdv=false", (await isAdvNow()) === false, "");
+      { clear(); o.backupDelay = 900; await page.click("#incChecks"); await page.waitForTimeout(250); const pDl = dlb(page, "#btnDocx"); const ok = await page.waitForFunction(() => document.getElementById("driveMsg").textContent === "מכין את הקובץ…", null, { timeout: 5000 }).then(() => true, () => false); await pDl; const mm = await msgOf(page);
+        check("נרשם רגיל: בזמן ההכנה מוצג ״מכין את הקובץ…״ (לא ״מגבה בדרייב…״), ואחרי ההצלחה ההודעה נמחקת", ok && mm.t === "" , mm.t); clear(); await page.click("#incChecks"); await page.waitForTimeout(250); }
+      const modes = [
+        ["שגיאת שרת (backup_failed)", () => { o.backupFail = () => ({ ok: false, error: "backup_failed", message: RAW }); }, new RegExp("^" + N_RETRY)],
+        ["שרת שטרם עודכן (bad_action)", () => { o.backupOldServer = true; }, new RegExp("^" + N_RETRY)],
+        ["מגבלת קצב כללית (rate, בלי סוג מוכר)", () => { o.backupFail = () => ({ ok: false, error: "rate", scope: "user", kind: "backup", message: RAW }); }, /^לא ניתן להוריד כרגע — נסו שוב מאוחר יותר; אם הבעיה נמשכת פנו לתמיכה/],
+        ["תיקיית גיבוי מלאה (backup_full)", () => { o.backupFail = () => ({ ok: false, error: "backup_full", message: RAW }); }, /^לא ניתן להוריד כרגע — פנו לתמיכה/],
+        ["מכסת הדרייב (backup_quota)", () => { o.backupFail = () => ({ ok: false, error: "backup_quota", message: RAW }); }, new RegExp("^" + N_RETRY)],
+        ["אין הרשאה (forbidden)", () => { o.backupFail = () => ({ ok: false, error: "forbidden", message: RAW }); }, /^לא ניתן להוריד כרגע — רעננו את הדף ונסו שוב; אם הבעיה נמשכת פנו לתמיכה/],
+        ["קוד שגיאה לא מוכר", () => { o.backupFail = () => ({ ok: false, error: "weird_new_code", message: RAW }); }, new RegExp("^" + N_RETRY)],
+        ["אין חיבור לשרת", () => { o.backupAbort = true; }, /^לא ניתן להוריד כרגע — אין חיבור לשרת\. בדקו את החיבור ונסו שוב/],
+        ["השרת לא עונה (פסק זמן)", () => { o.backupHang = true; }, new RegExp("^" + N_RETRY)]
+      ];
+      for (const [label, set, re] of modes) {
+        clear(); set(); const n0 = nB(page), none = await noDl(page, "#btnDocx", label.includes("פסק זמן") ? 2800 : 1200), m = await msgOf(page);
+        check("נרשם רגיל — " + label + ": אין הורדה, שורה ניטרלית אחת (בלי ״גיבוי / דרייב / מודול / טרם עודכן״ ובלי טקסט גולמי), כשגיאה, והלחצן פעיל", none && nB(page) === n0 + 1 && re.test(m.t) && !TECH.test(m.t.replace(SUPPORT, "")) && !m.t.includes(RAW) && !/^הקובץ לא הורד/.test(m.t) && /err/.test(m.c) && !(await page.isDisabled("#btnDocx")), m.t + " | " + m.c);
+      }
+      { clear(); o.backupFail = () => ({ ok: false, error: "rate", scope: "user", kind: "backup", message: "יותר מדי פעולות גיבוי בשעה האחרונה — נסו שוב בעוד זמן מה" }); const none = await noDl(page, "#btnDocx", 1200), m = await msgOf(page);
+        check("נרשם רגיל — מגבלה שאומרת מתי לנסות שוב (rate_calls): ההודעה נשארת כמו היום, בלי קידומת כפולה אחרי ״הקובץ לא הורד.״", none && /^הקובץ לא הורד\. בוצעו יותר מדי פעולות גיבוי בשעה האחרונה — המתינו עד שעה ונסו שוב\./.test(m.t) && /err/.test(m.c), m.t); }
+      // ZIP והדפסה: הקידומת נשמטת ב-ZIP (ההודעה כבר אומרת ״לא ניתן להוריד״) ונשארת בהדפסה
+      { clear(); o.backupFail = () => ({ ok: false, error: "backup_failed", message: RAW }); const none = await noDl(page, "#btnZip", 1200), m = await msgOf(page);
+        check("נרשם רגיל — ZIP שנכשל: ההודעה הניטרלית בלבד (בלי ״קובץ ה-ZIP לא הורד.״ כפול, בלי ״גיבוי״)", none && new RegExp("^" + N_RETRY).test(m.t) && !TECH.test(m.t.replace(SUPPORT, "")), m.t);
+        await page.evaluate(() => { window.__printsP2 = 0; window.print = () => { window.__printsP2++; }; }); await page.click("#btnPrint"); await page.waitForTimeout(1200); const mp = await msgOf(page);
+        check("נרשם רגיל — הדפסה שנכשלה: לא מדפיסים, ״ההדפסה לא התחילה.״ ואחריה השורה הניטרלית", (await page.evaluate(() => window.__printsP2)) === 0 && new RegExp("^ההדפסה לא התחילה\\. " + N_RETRY).test(mp.t) && !TECH.test(mp.t.replace(SUPPORT, "")), mp.t); clear(); }
+      // busy: שגיאה ראשונה ← אותה קריאה שוב אחרי ~2 שנ׳ ← ההורדה מצליחה; הקובץ מגובה פעם אחת (בלי העלאה נוספת בהורדה הבאה)
+      { clear(); await page.click("#incChecks"); await page.waitForTimeout(250); let k = 0; o.backupFail = () => (++k === 1 ? { ok: false, error: "busy", message: RAW } : undefined); const n0 = nB(page), w = await dlb(page, "#btnDocx"), b1 = page._calls.backups[n0], b2 = page._calls.backups[n0 + 1], gap = b2 ? b2.t0 - b1.t1 : -1;
+        check("busy: השרת עסוק פעם אחת — אותה בקשה נשלחת שוב אחרי כ-2 שניות (מרווח 1.7–4.5 שנ׳), בגוף זהה, וההורדה מצליחה בלי הודעת שגיאה", w.bytes.length > 1000 && nB(page) === n0 + 2 && b1.res.error === "busy" && b2.res.ok === true && gap >= 1700 && gap <= 4500 && b1.body.rid === b2.body.rid && b1.body.name === b2.body.name && b1.body.b64len === b2.body.b64len && b1.body.day === b2.body.day && (await msgOf(page)).t === "", JSON.stringify({ calls: nB(page) - n0, gap, r1: b1.res.error, r2: b2.res.ok }));
+        const w2 = await dlb(page, "#btnDocx"); check("busy: הקובץ נספר כמגובה פעם אחת — ההורדה הבאה של אותה גרסה לא מעלה שוב", w2.bytes.length > 1000 && nB(page) === n0 + 2, String(nB(page) - n0)); clear(); }
+      // busy פעמיים: אין הורדה, שתי קריאות בלבד (לא שלוש), והודעה ניטרלית
+      { clear(); await page.click("#incChecks"); await page.waitForTimeout(250); o.backupFail = () => ({ ok: false, error: "busy", message: RAW }); const n0 = nB(page), none = await noDl(page, "#btnDocx", 3800), m = await msgOf(page); await page.waitForTimeout(1500);
+        check("busy פעמיים: אין הורדה, שתי קריאות בלבד (ניסיון חוזר אחד), והודעה ניטרלית קצרה (״נסו שוב בעוד רגע״) כשגיאה", none && nB(page) === n0 + 2 && /^לא ניתן להוריד כרגע — נסו שוב בעוד רגע/.test(m.t) && /err/.test(m.c) && !m.t.includes(RAW), m.t + " | " + (nB(page) - n0)); clear(); }
+      // שגיאה אחרת — בלי ניסיון חוזר (קריאה אחת); ואחרי חזרה לתצוגת מנהל — ההודעה המדויקת של busy
+      { clear(); o.backupFail = () => ({ ok: false, error: "server", message: RAW }); const n0 = nB(page), none = await noDl(page, "#btnDocx", 3300); check("שגיאה שאינה busy — קריאה אחת בלבד, בלי ניסיון חוזר", none && nB(page) === n0 + 1, String(nB(page) - n0)); clear(); }
+      await page.evaluate(() => window.ReqAuth.togglePreview());
+      { clear(); o.backupFail = () => ({ ok: false, error: "busy", message: RAW }); const n0 = nB(page), none = await noDl(page, "#btnDocx", 3800), m = await msgOf(page);
+        check("מנהל, busy פעמיים: ההודעה המדויקת (״השרת עסוק — נסו שוב בעוד רגע.״) אחרי קידומת ההורדה, שתי קריאות בלבד", none && nB(page) === n0 + 2 && /^הקובץ לא הורד\. השרת עסוק — נסו שוב בעוד רגע\./.test(m.t), m.t + " | " + (nB(page) - n0)); clear(); }
+      await ctx.close();
+    }
+    { // backup_notice: חסר / ריק / HTML — אינו נוצר / הטקסט כמות שהוא
+      for (const [label, cfgExtra, want] of [["מפתח חסר", {}, null], ["מחרוזת ריקה", { backup_notice: "" }, null], ["רווחים בלבד", { backup_notice: "   " }, null], ["HTML — מוצג כטקסט", { backup_notice: "<img src=x onerror=window.__bkx=1> & ״ציטוט״" }, "<img src=x onerror=window.__bkx=1> & ״ציטוט״"]]) {
+        const { ctx, page } = await openP({ autosave: false, cfgExtra }); await readyRequest(page);
+        const r = await page.evaluate(() => { const e = document.getElementById("bkNotice"); return { n: document.querySelectorAll("#bkNotice").length, t: e ? e.textContent : null, img: document.querySelectorAll("#actions img").length, x: window.__bkx === 1, text: !!e && e.children.length === 0 }; });
+        check("backup_notice — " + label + (want === null ? ": אין אלמנט בכלל" : ": הטקסט כמו שהוא, בלי אלמנטים ובלי הרצת קוד"), want === null ? r.n === 0 : r.n === 1 && r.t === want && r.img === 0 && !r.x && r.text, JSON.stringify(r)); await ctx.close();
+      }
+    }
+  }
+  /* BACKUP-END */
+  /* ADVISORY-BEGIN */
+  {
+    /* ===== "הודעות ותזכורות לידיעת המבקש" (features.advisories; js/advisory.js + airspace.js + הבלוק "advisories" ב-ui.js) — בדפדפן אמיתי מול הדף האמיתי, data/airspace.json האמיתי ושרת Apps Script המדומה (backupFile לפי חוזה SPEC §2).
+       עקרונות: (א) מידע בלבד — שום דבר אינו חוסם הורדה / שמירה / שליחה / הדפסה / מוכנות, גם כשדבר לא סומן; (ב) סימון תיבה הוא עריכה: S.rev מתקדם בדיוק באחד, דף הבדיקות ו-Word מתעדכנים
+       (״המבקש סימן: ראיתי / קיבלתי אישור״ מול ״לא אושר על ידי המבקש — באחריותו המלאה״), ההורדה הבאה מעלה Word חדש לגיבוי, ושום דבר אחר לא משתנה (S.ready, #reviewOk, S.reviewAt, ההצהרה); (ג) משפט האחריות יושב בין הפאנל לבין ההצהרה,
+       מחוץ ל-#declBox; (ד) דגל כבוי / מודול חסר / שחור — הדוח זהה לזה שלפני התוספת; (ה) כשל בטעינת airspace.json אינו שובר את הדוח הרגיל; (ו) שמות עוינים אינרטיים; (ז) ZIP, הדפסה, שמירה אוטומטית ושליחה נושאים את אותו מצב; (ח) נייד 360.
+       E2E_ADV_ONLY="A,B": רק הסעיפים האלה (לבדיקת מוטציות). ===== */
+    const JZa = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js"));
+    const sha = b => crypto.createHash("sha256").update(b).digest("hex");
+    const CFGA = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "config.json"), "utf8")), SENTENCE = ((CFGA.sora || {}).override_declaration || {}).text || "";
+    const ONLY_A = process.env.E2E_ADV_ONLY ? process.env.E2E_ADV_ONLY.split(",").map(x => x.trim()) : null;
+    const sec = async (name, fn) => { if (ONLY_A && !ONLY_A.includes(name.split(" ")[0])) return; try { await fn(); } catch (e) { check("הודעות ותזכורות: סעיף " + name + " לא הסתיים (חריגה)", false, String((e && e.message) || e).split("\n")[0].slice(0, 240)); } };
+    const ak = (n, ok, d) => check("הודעות ותזכורות: " + n, ok, d);
+    const UNACK = "לא אושר על ידי המבקש — באחריותו המלאה", ACK = "המבקש סימן: ראיתי / קיבלתי אישור", INFO = "לידיעה בלבד";
+    const flat = t => String(t).replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").replace(/[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");   // טקסט בלי רווחים ובלי תווי כיווניות (ה-Word עוטף אסימונים לטיניים בסימוני כיווניות)
+    const stamps = t => t.replace(/\d{4}-\d{2}-\d{2}\d{2}:\d{2}UTC/g, "TS").replace(/\d{1,2}\.\d{1,2}\.\d{4},\d{1,2}:\d{2}:\d{2}/g, "NOW");   // חותמות זמן משתנות (נתוני OSM / נוטמים ״נשלפו ב…״ ו״מצב נכון ל-…״ עם שניות)
+    const openA = async o => { o = o || {}; const { ctx, page } = await newPage(browser, o); page._o = o; if (o.initScript) await page.addInitScript(o.initScript); if (o.pre) await o.pre(page); await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page, o.user, o.pass); return { ctx, page, o }; };
+    const dlA = async (page, sel, ms) => { const [d] = await Promise.all([page.waitForEvent("download", { timeout: ms || 60000 }), page.click(sel)]); const bytes = fs.readFileSync(await d.path()); return { name: d.suggestedFilename(), bytes, sha: sha(bytes) }; };
+    const wordA = async bytes => { const z = await JZa.loadAsync(bytes), xml = await z.file("word/document.xml").async("string"); return { xml, rows: (xml.match(/<w:tr[ >][\s\S]*?<\/w:tr>/g) || []).map(t => flat(t.replace(/<[^>]+>/g, ""))), text: flat(xml.replace(/<[^>]+>/g, "")) }; };
+    const scrRows = page => page.evaluate(() => [...document.querySelectorAll("#report .paper.checks table.ck tr")].map(tr => [...tr.cells].map(c => c.innerText).join(" "))).then(a => a.map(flat));
+    const advList = page => page.evaluate(() => window.__REQ.S.adv.map(x => ({ id: x.id, title: x.title, text: x.text, level: x.level, pageOnly: !!x.pageOnly })));
+    // מצב ההודעה בשורה: "ack" (המבקש סימן: ראיתי / קיבלתי אישור) / "unack" (לא אושר…) / "info" (לידיעה בלבד) / null (אין שורה)
+    const stOf = (rows, title) => { const t = flat(title), r = rows.find(x => x.replace(/^\d+/, "").startsWith(t)); return !r ? null : r.includes(flat(ACK)) ? "ack" : r.includes(flat(UNACK)) ? "unack" : r.includes(flat(INFO)) ? "info" : "none"; };
+    const stMap = (rows, list) => Object.fromEntries(list.map(x => [x.id, stOf(rows, x.title)]));
+    const adv = page => page.evaluate(() => { const S = window.__REQ.S, b = document.getElementById("advBox"), d = document.getElementById("declBox"); return { ids: S.adv.map(x => x.id), n: S.adv.length, ack: Object.keys(S.advAck).sort(), rev: S.rev, running: !!S.running, ready: S.ready, reviewAt: S.reviewAt ? +new Date(S.reviewAt) : 0, reviewChecked: document.getElementById("reviewOk").checked, hidden: b.hidden, empty: b.innerHTML === "", boxes: [...b.querySelectorAll("input[data-adv]")].map(e => e.getAttribute("data-adv")), checked: [...b.querySelectorAll("input[data-adv]:checked")].map(e => e.getAttribute("data-adv")), resp: (document.getElementById("advResp") || {}).textContent || "", gate: document.querySelector("#gate").textContent.replace(/\s+/g, " ").slice(0, 90), decl: d ? d.innerText.replace(/\s+/g, " ") : "", sent: !!S.sent, saved: !!S.saved }; });
+    const OUTS = ["btnDocx", "btnKml", "btnZip", "btnPrint", "btnDrive", "btnSend", "btnCopy", "btnAerial", "btnStreet", "btnOverview", "btnRegion"];
+    const enabled = page => page.evaluate(ids => ids.filter(i => { const e = document.getElementById(i); return !e || e.disabled; }), OUTS);   // רשימת הכפתורים החסומים (ריקה = הכול פתוח)
+    const bkfA = page => bkState(page._env).folders, nBA = page => page._calls.backups.length, lastBA = page => page._calls.backups[page._calls.backups.length - 1] || { body: {}, res: {} };
+    const driveA = env => { const fo = reqFolders(env)[0]; return fo ? { docx: fo.files.find(f => !f.trashed && /\.docx$/.test(f.name)), json: fo.files.find(f => !f.trashed && / — נתוני הבקשה\.json$/.test(f.name)) } : {}; };
+    const recA = env => { const j = driveA(env).json; try { return JSON.parse(j.bytes.toString("utf8")); } catch (e) { return null; } };
+    const idle = (page, ms) => page.waitForFunction(() => { const S = window.__REQ.S; return S.ready && !S.pending && !S.building && !S.running; }, null, { timeout: ms || 60000 });
+    const tick = async (page, id, on) => { const l = page.locator('#advBox input[data-adv="' + id + '"]'); if (on === false) await l.uncheck(); else await l.check(); };
+
+    /* ---- A. פאנל ושער: לפני ההרצה אין מה להציג; נקודה במרחב מבוקר (הדוגמה: CTR נתב״ג) ← פאנל עם תיבה לכל הודעה, בלי סימון מראש; המשפט מחוץ להצהרה; הבקשה מוכנה וכל ההפקות פתוחות ---- */
+    await sec("A panel", async () => {
+      const { ctx, page } = await openA({});
+      const b0 = await adv(page);
+      ak("לפני הרצה: #advBox מוסתר וריק, אין הודעות ואין משפט אחריות", b0.hidden && b0.empty && b0.n === 0 && b0.boxes.length === 0 && b0.resp === "", JSON.stringify(b0));
+      await readyRequest(page);
+      const s = await adv(page), ackable = s.ids.filter(i => i !== "air-note");
+      ak("נקודה במרחב מבוקר (CTR נתב״ג, 80 מ׳, קשר עין): הפאנל גלוי, עם air-controlled ו-vlos-exempt, בלי notam-req ובלי h-100, ותיבה לכל הודעה למעט air-note (לידיעה בלבד)", !s.hidden && !s.empty && s.ids.includes("air-controlled") && s.ids.includes("vlos-exempt") && !s.ids.includes("notam-req") && !s.ids.includes("h-100") && s.boxes.length === ackable.length && ackable.length >= 3 && !s.boxes.includes("air-note"), JSON.stringify({ ids: s.ids, boxes: s.boxes }));
+      ak("אין סימון מראש: אף תיבה לא מסומנת, S.advAck ריק, והמשפט ״באחריותי המלאה״ מוצג במלואו (הנוסח מההגדרות)", s.checked.length === 0 && s.ack.length === 0 && s.resp === SENTENCE && /באחריותי המלאה/.test(s.resp) && SENTENCE.length > 40, JSON.stringify({ resp: s.resp, SENTENCE }));
+      const lay = await page.evaluate(() => { const b = document.getElementById("advBox"), d = document.getElementById("declBox"), ok = document.getElementById("reviewOk"), r = document.getElementById("advResp"), rb = document.getElementById("reviewBox"); return { next: b.nextElementSibling === d, inReview: b.parentElement === rb, dp: d.querySelectorAll("p").length, respInDecl: !!d.querySelector("#advResp"), respInBox: !!(r && b.contains(r)), okAfter: !!(b.compareDocumentPosition(ok) & Node.DOCUMENT_POSITION_FOLLOWING), styles: document.querySelectorAll("#advStyle").length, bdi: [...b.querySelectorAll("bdi")].map(x => x.textContent), src: b.querySelectorAll("details.adv-src").length, open: b.querySelectorAll("details[open]").length, panels: b.querySelectorAll(".adv-panel").length, hasHandlers: !!b.querySelector("[onclick],[onchange],[onerror]") }; });
+      ak("מיקום: #advBox מיד לפני #declBox בתוך #reviewBox ולפני תיבת אישור הסקירה; משפט האחריות בתוך #advBox ומחוץ ל-#declBox (שנשאר עם 3 פסקאות); סגנון אחד; ציטוטי המקור סגורים; בלי מאזיני HTML פנימיים", lay.next && lay.inReview && lay.dp === 3 && !lay.respInDecl && lay.respInBox && lay.okAfter && lay.styles === 1 && lay.panels === 1 && lay.src >= 1 && lay.open === 0 && !lay.hasHandlers, JSON.stringify(lay));
+      ak("אסימונים לטיניים בפאנל (CTR, AMSL…) עטופים ב-<bdi> — הסדר הדו-כיווני של שורת הטקסט נשמר", lay.bdi.length >= 1 && lay.bdi.some(x => /^(CTR|AMSL|TMA|AIP|Ben-Gurion)/.test(x)), JSON.stringify(lay.bdi.slice(0, 8)));
+      { // מספר עם פסיק אלפים (2,000 / 2,500 ברצפות ה-TMA של נתב״ג) בשורה מימין לשמאל: אסימון אחד ב-bdi ולא ״2״ + ״,״ + ״000״ (שני בידודים — מוצגים כ-״000,2״); הספרה הראשונה משמאל לאחרונה. גם בפאנל וגם בדף הבדיקות שבמסך
+        const nb = await page.evaluate(() => { const one = sel => { const out = { bdi: 0, num: [], split: 0, order: true, measured: 0 }; for (const e of document.querySelectorAll(sel + " bdi")) { const t = e.textContent; out.bdi++; if (/^\d[\d,:.]*\d$/.test(t) && /[,:]/.test(t)) { out.num.push(t); const n = e.firstChild, r1 = document.createRange(), r2 = document.createRange(); r1.setStart(n, 0); r1.setEnd(n, 1); r2.setStart(n, t.length - 1); r2.setEnd(n, t.length); const a = r1.getBoundingClientRect(), z = r2.getBoundingClientRect(); if (a.width > 0 && z.width > 0) { out.measured++; if (!(a.left < z.left)) out.order = false; } }
+          const nx = e.nextSibling; if (/\d$/.test(t) && nx && nx.nodeType === 3 && /^[,:]$/.test(nx.textContent) && e.nextElementSibling && e.nextElementSibling.tagName === "BDI" && /^\d/.test(e.nextElementSibling.textContent)) out.split++; } return out; }; return { panel: one("#advBox"), report: one("#report .paper.checks") }; });
+        ak("מספרים עם פסיק אלפים בפאנל ובדף הבדיקות שבמסך: ״2,000״ / ״2,500״ אסימון אחד ב-<bdi> (בלי פיצול ל-״2״ + ״000״), והספרה הראשונה משמאל לאחרונה — סדר חזותי נכון ולא ״000,2״", nb.panel.num.includes("2,000") && nb.panel.num.includes("2,500") && nb.report.num.includes("2,000") && nb.panel.split === 0 && nb.report.split === 0 && nb.panel.order && nb.report.order && nb.panel.measured >= 2, JSON.stringify(nb)); }
+      { // מיקום לפי מזהה (מוטציה שמסירה / מעירה את advPlace() ב-init משאירה את #advBox לפני #partiesBox, ורק בדיקה בדפדפן אמיתי תופסת זאת): הסדר בתוך #reviewBox הוא [#partiesBox?] ← #advBox ← #declBox, ו-#advBox צמוד להצהרה
+        const pl = await page.evaluate(() => { const b = document.getElementById("advBox"), p = document.getElementById("partiesBox"), d = document.getElementById("declBox"), n = b.nextElementSibling, pv = b.previousElementSibling; return { next: n && n.id, prev: pv && pv.id, parties: !!p, partiesNext: p && p.nextElementSibling && p.nextElementSibling.id, partiesFirst: p ? !!(p.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : true, sameParent: b.parentElement === d.parentElement }; });
+        ak("מיקום לפי מזהה: document.getElementById(\"advBox\").nextElementSibling.id === \"declBox\"; כשיש עורך גורמים (#partiesBox) — הוא ישר לפני #advBox (partiesBox ← advBox ← declBox) ואותו הורה", pl.next === "declBox" && pl.sameParent && pl.partiesFirst && (!pl.parties || (pl.prev === "partiesBox" && pl.partiesNext === "advBox")), JSON.stringify(pl)); }
+      { // עץ הנגישות בדפדפן אמיתי: לכל תיבה שם ייחודי = התווית הגלויה + כותרת ההודעה (בלי זה: N פעמים ״ראיתי / קיבלתי אישור״ זהה)
+        const L = (await advList(page)).filter(x => !x.pageOnly), snap = await page.locator("#advBox").ariaSnapshot(), cbs = ariaCheckboxNames(snap);   // ב-YAML של ariaSnapshot שם עם נקודתיים (״סעיף 7(ה): …״) מצוטט כולו בגרש בודד
+        const dom = await page.evaluate(() => { const b = document.getElementById("advBox"), ids = [...b.querySelectorAll("[id]")].map(e => e.id).filter(i => i !== "advResp"), bad = [...b.querySelectorAll("input[data-adv]")].filter(i => (i.getAttribute("aria-labelledby") || "").split(" ").some(t => !t || document.querySelectorAll('[id="' + t + '"]').length !== 1 || !b.contains(document.getElementById(t)))).length; return { ids: ids.length, uniq: new Set(ids).size, bad, n: b.querySelectorAll("input[data-adv]").length, vis: [...b.querySelectorAll(".adv-ck")].map(l => l.textContent.trim()) }; });
+        ak("נגישות (עץ הנגישות, ariaSnapshot): לכל תיבת סימון שם נגיש ייחודי = ״ראיתי / קיבלתי אישור״ + כותרת ההודעה, לפי סדר ההודעות — לא אותו שם בכל התיבות", L.length >= 3 && cbs.length === L.length && new Set(cbs).size === cbs.length && cbs.every((c, i) => flat(c) === flat("ראיתי / קיבלתי אישור" + L[i].title)), JSON.stringify({ cbs, titles: L.map(x => x.title) }));
+        ak("נגישות: מזהי האלמנטים בפאנל ייחודיים, כל הפניית aria-labelledby מצביעה על אלמנט אחד בדיוק בתוך הפאנל, והטקסט הגלוי של כל תווית ללא שינוי (״ראיתי / קיבלתי אישור״)", dom.n === L.length && dom.ids === 2 * dom.n && dom.uniq === dom.ids && dom.bad === 0 && dom.vis.length === dom.n && dom.vis.every(t => t === "ראיתי / קיבלתי אישור"), JSON.stringify(dom)); }
+      { const R09 = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "data", "pmt-b09-rules.json"), "utf8")).rules, r7d = (R09.find(r => r.id === "7ד") || {}).text || "", pt = flat(await page.evaluate(() => document.getElementById("advBox").textContent));
+        ak("ציטוט המקור: הפאנל מכיל את נוסח סעיף 7(ד) כלשונו מהקובץ שבדף הבדיקות (data/pmt-b09-rules.json) — לא הפניה בלבד", r7d.length > 60 && pt.includes(flat(r7d.slice(0, 70))), "rule=" + r7d.slice(0, 70) + " | panel has quote=" + pt.includes(flat(r7d.slice(0, 20)))); }
+      const vis = await page.evaluate(() => { const r = document.getElementById("advResp"), ok = document.getElementById("reviewOk"), rr = r.getBoundingClientRect(), ro = ok.getBoundingClientRect(), cs = getComputedStyle(r); return { shown: rr.width > 0 && rr.height > 0 && cs.visibility !== "hidden" && cs.display !== "none", above: rr.bottom <= ro.top + 2, text: r.textContent.trim() }; });
+      ak("בשלב אישור הסקירה: משפט האחריות גלוי, ממוקם מעל תיבת אישור ההצהרה (#reviewOk), ושווה בדיוק לנוסח ההגדרות", vis.shown && vis.above && vis.text === SENTENCE, JSON.stringify(vis));
+      const fetches = page._calls.air.map(x => x.url.replace(/^.*airspace\.json/, ""));
+      ak("airspace.json נמשך פעם אחת בלבד, בחתימת ?adv= (של ההודעות), ולא בחתימת ?_= של כרטיס נוהל הסיכונים", fetches.length === 1 && /^\?adv=\d+$/.test(fetches[0]), JSON.stringify(fetches));
+      ak("מידע בלבד: בלי סימון דבר — הבקשה מוכנה לשליחה, אישור הסקירה מסומן, והבאנר ״הבקשה מוכנה לשליחה״; כל כפתורי ההפקה (Word, KML, ZIP, הדפסה, דרייב, שליחה, העתקה, ארבע התמונות) פתוחים", s.ready && s.reviewChecked && /הבקשה מוכנה לשליחה/.test(s.gate) && (await enabled(page)).length === 0, JSON.stringify({ gate: s.gate, blocked: await enabled(page) }));
+      await ctx.close();
+    });
+
+    /* ---- B. סימון: S.rev +1 בדיוק; אין שינוי ב-S.ready / אישור הסקירה / ההצהרה; דף הבדיקות ו-Word מתעדכנים לכל הודעה; הורדה אחרי סימון מעלה Word חדש לגיבוי (גרסה); ללא שינוי — אין העלאה נוספת; ביטול סימון ---- */
+    await sec("B tick", async () => {
+      const { ctx, page } = await openA({});
+      await readyRequest(page); await openMore(page);
+      const s0 = await adv(page), L = await advList(page), ackable = L.filter(x => !x.pageOnly);
+      const w0 = await dlA(page, "#btnDocx"), W0 = await wordA(w0.bytes), n0 = nBA(page), sr0 = await scrRows(page);
+      const m0 = stMap(W0.rows, L), c0 = stMap(sr0, L);
+      ak("לפני סימון, Word: כל הודעה הניתנת לאישור נרשמה ״לא אושר על ידי המבקש — באחריותו המלאה״, ואף אחת לא ״המבקש סימן: ראיתי / קיבלתי אישור״; ההודעה לידיעה בלבד (air-note) ״לידיעה בלבד״", ackable.every(x => m0[x.id] === "unack") && L.filter(x => x.pageOnly).every(x => m0[x.id] === "info") && !W0.text.includes(flat(ACK)), JSON.stringify(m0));
+      ak("לפני סימון, מסך: דף הבדיקות מציג את אותם מצבים בדיוק כמו ה-Word (שורה לכל הודעה, באותו סדר)", JSON.stringify(c0) === JSON.stringify(m0) && L.length >= 4, JSON.stringify(c0));
+      ak("הורדת Word ראשונה: backupFile אחד (created); הורדה חוזרת בלי שינוי אינה מעלה Word נוסף", n0 === 1 && lastBA(page).res.status === "created" && (await dlA(page, "#btnDocx")).bytes.length > 1000 && nBA(page) === 1, "n=" + nBA(page));
+      // סימון הודעה אחת
+      const id1 = ackable[0].id, r0 = s0.rev;
+      await tick(page, id1);
+      const s1 = await adv(page), W1v = await scrRows(page), c1 = stMap(W1v, L);
+      { const q = { rev: s1.rev === r0 + 1, ready: s1.ready, rc: s1.reviewChecked, at: s1.reviewAt === s0.reviewAt, gate: /הבקשה מוכנה לשליחה/.test(s1.gate), decl: s1.decl === s0.decl, ack: JSON.stringify(s1.ack) === JSON.stringify([id1]) };
+        ak("סימון הודעה אחת: S.rev +1 בדיוק; S.ready, אישור הסקירה (#reviewOk, S.reviewAt), הבאנר וההצהרה (#declBox) ללא שינוי", Object.values(q).every(Boolean), JSON.stringify({ q, r0, rev: s1.rev, at: [s0.reviewAt, s1.reviewAt] })); }
+      ak("סימון: התיבה נשארת מסומנת ובמיקוד אחרי הרינדור מחדש; דף הבדיקות: רק ההודעה שסומנה ״המבקש סימן: ראיתי / קיבלתי אישור״ והשאר ״לא אושר…״", s1.checked.length === 1 && s1.checked[0] === id1 && (await page.evaluate(i => document.activeElement && document.activeElement.getAttribute("data-adv") === i, id1)) && c1[id1] === "ack" && ackable.filter(x => x.id !== id1).every(x => c1[x.id] === "unack"), JSON.stringify(c1));
+      ak("סימון: שורת הסיכום בדף הבדיקות עודכנה (״המבקש סימן ״ראיתי / קיבלתי אישור״ בהודעה אחת״) ומשפט האחריות עדיין מוצג (יש הודעות שלא סומנו)", W1v.some(r => r.includes(flat("המבקש סימן ״ראיתי / קיבלתי אישור״ בהודעה אחת"))) && s1.resp === SENTENCE, W1v.filter(r => /המבקש סימן/.test(r)).join("|").slice(0, 200));
+      ak("סימון: אין שום הורדה או העלאה אוטומטית (בלי שמירה אוטומטית) — הגיבוי עדיין באותו מספר קריאות", nBA(page) === n0, nBA(page) + "/" + n0);
+      // הורדה אחרי סימון
+      const w1 = await dlA(page, "#btnDocx"), W1 = await wordA(w1.bytes), lb = lastBA(page), m1 = stMap(W1.rows, L);
+      const files = bkfA(page).flatMap(f => f.files).filter(f => f.name === w1.name || /\(גרסה \d+\)/.test(f.name));
+      ak("הורדה אחרי סימון: backupFile אחד נוסף (גרסה חדשה של אותו Word), בבייטים של הקובץ שירד — הגיבוי בתיקייה מכיל בדיוק את שתי גרסאות ה-Word (sha256)", nBA(page) === n0 + 1 && lb.res.ok === true && lb.res.status === "versioned" && lb.body.name === w1.name && files.length === 2 && files.some(f => f.sha === w1.sha) && files.some(f => f.sha === w0.sha) && w1.sha !== w0.sha, JSON.stringify({ n: nBA(page), n0, st: lb.res.status, files: files.map(f => f.name.slice(-18) + ":" + f.sha.slice(0, 6)), w1: w1.sha.slice(0, 6) }));
+      ak("Word אחרי סימון: ההודעה שסומנה ״המבקש סימן: ראיתי / קיבלתי אישור״ והאחרות ״לא אושר על ידי המבקש — באחריותו המלאה״, זהה למסך", m1[id1] === "ack" && ackable.filter(x => x.id !== id1).every(x => m1[x.id] === "unack") && JSON.stringify(m1) === JSON.stringify(c1), JSON.stringify(m1));
+      await dlA(page, "#btnDocx"); ak("הורדה חוזרת בלי שינוי נוסף: אין העלאה נוספת", nBA(page) === n0 + 1, String(nBA(page)));
+      // סימון כל השאר: משפט האחריות נעלם, כל השורות ״המבקש סימן: ראיתי / קיבלתי אישור״, S.rev מתקדם באחד לכל סימון
+      for (const x of ackable.slice(1)) await tick(page, x.id);
+      const s2 = await adv(page), c2 = stMap(await scrRows(page), L);
+      ak("סימון כל ההודעות: משפט האחריות נעלם, כל השורות ״המבקש סימן: ראיתי / קיבלתי אישור״ (air-note נשאר ״לידיעה בלבד״), S.rev התקדם באחד לכל סימון, והבקשה מוכנה עם הסקירה מאושרת", s2.resp === "" && ackable.every(x => c2[x.id] === "ack") && L.filter(x => x.pageOnly).every(x => c2[x.id] === "info") && s2.rev === r0 + ackable.length && s2.ready && s2.reviewChecked && s2.reviewAt === s0.reviewAt && s2.checked.length === ackable.length, JSON.stringify({ s2: { ...s2, decl: "", gate: "" }, c2, r0 }));
+      const w2 = await dlA(page, "#btnDocx"), W2 = await wordA(w2.bytes), m2 = stMap(W2.rows, L);
+      ak("Word אחרי סימון הכול: כל ההודעות ״המבקש סימן: ראיתי / קיבלתי אישור״, ואין ״לא אושר על ידי המבקש — באחריותו המלאה״ באף שורת הודעה; עוד Word בגיבוי", ackable.every(x => m2[x.id] === "ack") && nBA(page) === n0 + 2 && lastBA(page).res.status === "versioned", JSON.stringify(m2));
+      // ביטול סימון אחד: המשפט חוזר, Word חוזר ל״לא אושר״
+      await tick(page, ackable[1].id, false);
+      const s3 = await adv(page), w3 = await dlA(page, "#btnDocx"), m3 = stMap((await wordA(w3.bytes)).rows, L);
+      ak("ביטול סימון: S.rev מתקדם, משפט האחריות חוזר, ה-Word החדש מציג אותה ״לא אושר…״ ואת השאר ״המבקש סימן: ראיתי / קיבלתי אישור״, וההורדה מעלה גרסה נוספת", s3.rev === s2.rev + 1 && s3.resp === SENTENCE && m3[ackable[1].id] === "unack" && ackable.filter((x, i) => i !== 1).every(x => m3[x.id] === "ack") && nBA(page) === n0 + 3 && s3.ready && s3.reviewChecked, JSON.stringify({ rev: [s2.rev, s3.rev], m3, n: nBA(page) }));
+      await ctx.close();
+    });
+
+    /* ---- עזרים לסעיפים הבאים: דוח שלם (מסך) ו-Word של בקשה, כלי השוואה לדוח שלפני התוספת ---- */
+    const OPEN_T = "הודעות ותזכורות לידיעת המבקש";
+    const isAdvRow = (r, list) => { const b = r.replace(/^\d+/, ""); return b.startsWith(flat(OPEN_T)) || list.some(x => b.startsWith(flat(x.title))); };
+    const repOf = async page => { const [t, rows, list] = await Promise.all([page.evaluate(() => document.getElementById("report").innerText), scrRows(page), advList(page)]); return { rep: stamps(flat(t)), advRows: rows.filter(r => isAdvRow(r, list)).map(stamps), list }; };
+    const stripRows = (txt, rows) => rows.reduce((a, r) => a.replace(r, ""), txt);
+    const wordOf = async page => { await openMore(page); const w = await dlA(page, "#btnDocx"), W = await wordA(w.bytes), list = await advList(page); return { ...W, text: stamps(W.text), rows: W.rows.map(stamps), advRows: W.rows.filter(r => isAdvRow(r, list)).map(stamps), w }; };
+    let baseP = null;   // הדוח והמסמך של הבקשה הרגילה כשהדגל כבוי: ״הדוח שלפני התוספת״ שאליו משווים (נבנה פעם אחת)
+    const base = () => baseP || (baseP = (async () => { const { ctx, page } = await openA({ features: { advisories: false } }); await readyRequest(page); const r = await repOf(page), w = await wordOf(page); await ctx.close(); return { r, w }; })());
+    const firstDiff = (a, b) => { let i = 0; while (i < a.length && i < b.length && a[i] === b[i]) i++; return i === a.length && i === b.length ? "זהים" : "@" + i + " [" + a.slice(Math.max(0, i - 25), i + 40) + "] מול [" + b.slice(Math.max(0, i - 25), i + 40) + "]"; };
+    const advMsgs = page => page.evaluate(() => ({ drive: document.getElementById("driveMsg").textContent, send: document.getElementById("sendMsg").textContent }));
+
+    /* ---- C. כלום לא נחסם כשלא סומן דבר: הורדות, שמירה בדרייב, שליחה (מצב בדיקה), הדפסה; אחרי סימון — הודעות ״נשמר/נשלח״ נמחקות והשליחה הבאה שומרת ושולחת Word חדש עם הסימון ---- */
+    await sec("C nothing-blocked", async () => {
+      const { ctx, page } = await openA({ initScript: () => { window.__prints = 0; window.print = () => { window.__prints++; }; } });
+      await readyRequest(page); await openMore(page);
+      const L = await advList(page), ackable = L.filter(x => !x.pageOnly), env = page._env;
+      const w = await dlA(page, "#btnDocx"), W = await wordA(w.bytes), k = await dlA(page, "#btnKml");
+      ak("בלי סימון: הורדת Word וקובץ KML מצליחות; ה-Word נושא את כל ההודעות כ״לא אושר על ידי המבקש — באחריותו המלאה״", w.bytes.length > 5000 && /\.docx$/.test(w.name) && k.bytes.length > 500 && /<kml/.test(k.bytes.toString("utf8")) && ackable.every(x => stOf(W.rows, x.title) === "unack"), w.name + " / " + k.name);
+      await page.click("#btnDrive");
+      await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה|לא נשמר/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
+      const dr = driveA(env), dw = dr.docx ? await wordA(dr.docx.bytes) : null, rec = recA(env);
+      ak("בלי סימון: שמירה בדרייב מצליחה — נוצרה תיקיית בקשה עם Word (כל ההודעות ״לא אושר…״) וקובץ נתוני הבקשה, והרשומה בלי שדה advisories", !!dw && ackable.every(x => stOf(dw.rows, x.title) === "unack") && !!rec && !("advisories" in rec) && ["savedAt", "site", "inputs"].every(q => q in rec), JSON.stringify(Object.keys(rec || {})));
+      // שליחה (מצב בדיקה): חלון, אישור, שליחה
+      const send = async () => { await page.click("#btnSend"); await page.waitForSelector(".sendBox"); await page.check("#sendOk"); await page.click("#sendGo"); await page.waitForFunction(() => /נשלח במצב בדיקה|נכשלה/.test(document.querySelector("#sendProg").textContent), null, { timeout: 120000 }); const t = await page.textContent("#sendProg"); await page.click("#mdClose"); return t; };
+      const sbN = () => page._calls.actions.filter(a => a === "saveBegin").length, sb0 = sbN(), t1 = await send(), sbMid = sbN(), m1 = env.mails[env.mails.length - 1], sw1 = await wordA(m1.attachments.find(a => /\.docx$/.test(a.name)).bytes);
+      ak("בלי סימון: שליחה במצב בדיקה מצליחה (״נשלח במצב בדיקה״, מייל אחד לבעלים בלבד), וה-Word המצורף נושא את ההודעות כ״לא אושר…״ ואף אחת ״המבקש סימן: ראיתי / קיבלתי אישור״", /נשלח במצב בדיקה/.test(t1) && env.mails.length === 1 && /^\[בדיקה — לא נשלח למשרד נוטאם\]/.test(m1.subject) && ackable.every(x => stOf(sw1.rows, x.title) === "unack") && !sw1.text.includes(flat(ACK)), t1.slice(0, 80));
+      const msg1 = await advMsgs(page);
+      await page.click("#btnPrint"); await page.waitForFunction(() => window.__prints === 1, null, { timeout: 60000 });
+      ak("בלי סימון: הדפסה (window.print) מתבצעת אחרי הגיבוי", (await page.evaluate(() => window.__prints)) === 1 && (await enabled(page)).length === 0, "");
+      // סימון: ההודעות ״נשמר/נשלח״ של הבקשה הקודמת נמחקות, והשליחה הבאה שומרת מחדש ושולחת Word עם הסימון
+      const id1 = ackable[0].id; await tick(page, id1);
+      const msg2 = await advMsgs(page);
+      ak("סימון אחרי שליחה ושמירה: הודעות ״נשמר בדרייב״ / ״נשלח״ נמחקות (הבקשה השתנתה), והבקשה נשארת מוכנה וכל הכפתורים פתוחים", msg1.drive !== "" && msg1.send !== "" && msg2.drive === "" && msg2.send === "" && (await adv(page)).ready && (await enabled(page)).length === 0, JSON.stringify([msg1, msg2]));
+      const t2 = await send(), m2 = env.mails[env.mails.length - 1], sw2 = await wordA(m2.attachments.find(a => /\.docx$/.test(a.name)).bytes), sb1 = sbN();
+      ak("שליחה: הבקשה שנשמרה בדרייב ולא השתנתה נשלחת בלי שמירה נוספת (saveBegin ללא שינוי); אחרי סימון — נשמרת מחדש לפני השליחה (saveBegin אחד נוסף), נשלח מייל שני", /נשלח במצב בדיקה/.test(t2) && env.mails.length === 2 && sbMid === sb0 && sb1 === sb0 + 1, "saveBegin " + sb0 + "/" + sbMid + "→" + sb1 + " " + t2.slice(0, 60));
+      const dw2 = await wordA(driveA(env).docx.bytes);
+      ak("אחרי סימון ושליחה: ההודעה שסומנה ״המבקש סימן: ראיתי / קיבלתי אישור״ ב-Word של המייל וב-Word שבדרייב, והאחרות ״לא אושר…״", stOf(sw2.rows, ackable[0].title) === "ack" && stOf(dw2.rows, ackable[0].title) === "ack" && ackable.slice(1).every(x => stOf(sw2.rows, x.title) === "unack" && stOf(dw2.rows, x.title) === "unack"), JSON.stringify(stMap(sw2.rows, L)));
+      await ctx.close();
+    });
+
+    /* ---- D. ZIP והדפסה נושאים את אותו מצב: ה-Word שב-ZIP, ה-Word שמגובה לפני ההדפסה, ודף הבדיקות שמודפס (media=print): ההודעה שסומנה ״המבקש סימן: ראיתי / קיבלתי אישור״ והפאנל עצמו אינו נכלל בהדפסה ---- */
+    await sec("D zip-print", async () => {
+      const { ctx, page } = await openA({ initScript: () => { window.__prints = 0; window.print = () => { window.__prints++; }; } });
+      await readyRequest(page); await openMore(page);
+      const L = await advList(page), ackable = L.filter(x => !x.pageOnly), id1 = ackable[0].id, id2 = ackable[ackable.length - 1].id;
+      await tick(page, id1); await tick(page, id2);
+      const want = stMap(await scrRows(page), L), n0 = nBA(page);
+      const z = await dlA(page, "#btnZip", 120000), zz = await JZa.loadAsync(z.bytes), dn = Object.keys(zz.files).find(f => /\.docx$/.test(f));
+      const zb = await zz.file(dn).async("nodebuffer"), zw = await wordA(zb), zm = stMap(zw.rows, L);
+      ak("ZIP אחרי סימון שתי הודעות: ה-Word שבתוכו נושא את אותו מצב כמו המסך (שתי הודעות ״המבקש סימן: ראיתי / קיבלתי אישור״, השאר ״לא אושר…״), והגיבוי קיבל Word חדש בבייטים של הקובץ שבתוך ה-ZIP", JSON.stringify(zm) === JSON.stringify(want) && zm[id1] === "ack" && zm[id2] === "ack" && Object.values(zm).filter(v => v === "ack").length === 2 && Object.values(zm).filter(v => v === "unack").length === ackable.length - 2 && bkfA(page).flatMap(f => f.files).some(f => f.sha === sha(zb)), JSON.stringify({ zm, want, n: nBA(page) - n0 }));
+      // הדפסה: סימון שלישי ← ההדפסה מגבה Word חדש (גרסה) לפני window.print, ובבייטים שלו שלוש הודעות מסומנות
+      const id3 = ackable[1].id; await tick(page, id3);
+      const want3 = stMap(await scrRows(page), L), docs0 = bkfA(page).flatMap(f => f.files).filter(f => /\.docx$/.test(f.name)).length, np0 = nBA(page);
+      await page.click("#btnPrint"); await page.waitForFunction(() => window.__prints === 1, null, { timeout: 60000 });
+      const pb = lastBA(page), pdocs = bkfA(page).flatMap(f => f.files).filter(f => /\.docx$/.test(f.name)), pw = pdocs.length ? await wordA(pdocs[pdocs.length - 1].bytes) : { rows: [] }, pm = stMap(pw.rows, L);
+      ak("הדפסה אחרי סימון שלישי: backupFile אחד נוסף (Word חדש, גרסה) לפני window.print, ובבייטים שלו שלוש הודעות ״המבקש סימן: ראיתי / קיבלתי אישור״ וכל השאר ״לא אושר…״ — כמו המסך", nBA(page) === np0 + 1 && pdocs.length === docs0 + 1 && /\.docx$/.test(pb.body.name) && pb.res.ok === true && pb.res.status === "versioned" && JSON.stringify(pm) === JSON.stringify(want3) && Object.values(pm).filter(v => v === "ack").length === 3, JSON.stringify({ pm, want3, st: pb.res.status, n: nBA(page) - np0 }));
+      await page.emulateMedia({ media: "print" });
+      const pr = await page.evaluate(() => { const b = document.getElementById("advBox"), ck = document.querySelector("#report .paper.checks"), r = ck.getBoundingClientRect(); return { adv: b.getBoundingClientRect().height, advVisible: !!b.offsetParent, ckH: Math.round(r.height), txt: ck.innerText, inputs: [...document.querySelectorAll("#report input[data-adv]")].length }; });
+      ak("דף הבדיקות שמודפס (media=print): הפאנל האינטראקטיבי (#advBox) אינו מוצג, ודף הבדיקות מוצג עם שלוש השורות ״המבקש סימן: ראיתי / קיבלתי אישור״ ושאר ההודעות ״לא אושר…״ ובלי תיבות סימון", pr.adv === 0 && !pr.advVisible && pr.ckH > 100 && pr.inputs === 0 && (pr.txt.match(new RegExp(ACK, "g")) || []).length === 3 && (pr.txt.match(new RegExp(UNACK, "g")) || []).length === ackable.length - 3, JSON.stringify({ ...pr, txt: pr.txt.length }));
+      await page.emulateMedia({ media: "screen" });
+      await ctx.close();
+    });
+
+    /* ---- E. דגל כבוי / מודול חסר: אין פאנל, אין משיכת airspace.json, אין הודעות, אין שורות; הדוח (מסך ו-Word) זהה בשני המצבים וזהה לדוח עם ההודעות לאחר הסרת שורותיהן (הדוח שלפני התוספת) ---- */
+    await sec("E flag-off", async () => {
+      const B = await base();
+      const off = await openA({ features: { advisories: false } }); await readyRequest(off.page);
+      const so = await adv(off.page), ro = await repOf(off.page), wo = await wordOf(off.page), enOff = await off.page.evaluate(() => ({ en: typeof ReqAdvisory === "undefined" ? "missing" : ReqAdvisory.enabled(window.__REQ.S.cfg), air: window.__REQ.S.data.airspace === undefined || window.__REQ.S.data.airspace === null }));
+      ak("דגל כבוי: #advBox מוסתר וריק, אין הודעות ואין משפט, אין משיכה של airspace.json, והבקשה מוכנה עם כל ההפקות פתוחות", so.hidden && so.empty && so.n === 0 && so.boxes.length === 0 && so.resp === "" && off.page._calls.air.length === 0 && enOff.en === false && enOff.air && so.ready && so.reviewChecked && (await enabled(off.page)).length === 0, JSON.stringify({ so: { ...so, decl: "" }, air: off.page._calls.air.length, enOff }));
+      ak("דגל כבוי: אין בדף הבדיקות ובמסמך ה-Word שורות הודעות (״הודעות ותזכורות לידיעת המבקש״), ואין ״המבקש סימן: ראיתי / קיבלתי אישור״ או ״לא אושר על ידי המבקש״", !ro.rep.includes(flat(OPEN_T)) && !ro.rep.includes(flat(UNACK)) && !ro.rep.includes(flat(ACK)) && !wo.text.includes(flat(OPEN_T)) && !wo.text.includes(flat(UNACK)) && !wo.text.includes(flat(ACK)), "");
+      await off.ctx.close();
+      const mis = await openA({ pre: p => p.route(/\/js\/advisory\.js/, r => r.fulfill({ status: 404, body: "nf" })) }); await readyRequest(mis.page);
+      const sm = await adv(mis.page), rm = await repOf(mis.page), wm = await wordOf(mis.page), mm = await mis.page.evaluate(() => typeof window.ReqAdvisory);
+      ak("מודול advisory.js חסר (404): ReqAdvisory לא מוגדר, הפאנל מוסתר וריק, אין משיכת airspace.json, הבקשה מוכנה — בלי שגיאת JS", mm === "undefined" && sm.hidden && sm.empty && sm.n === 0 && mis.page._calls.air.length === 0 && sm.ready && sm.reviewChecked && (await enabled(mis.page)).length === 0, JSON.stringify({ mm, air: mis.page._calls.air.length }));
+      ak("מודול חסר מול דגל כבוי: דף הבדיקות והדוח כולו זהים (מסך), ושורות ה-Word זהות", rm.rep === ro.rep && rm.rep === B.r.rep && JSON.stringify(wm.rows) === JSON.stringify(wo.rows) && JSON.stringify(wo.rows) === JSON.stringify(B.w.rows), "מסך " + firstDiff(rm.rep, ro.rep) + " | word " + firstDiff(wm.text, wo.text) + " | base " + firstDiff(wo.text, B.w.text));
+      await mis.ctx.close();
+      const on = await openA({}); await readyRequest(on.page);
+      const rn = await repOf(on.page), wn = await wordOf(on.page);
+      ak("הודעות דולקות: בדוח (מסך) יש 1 + N שורות הודעות, ולאחר הסרתן הדוח זהה בדיוק לדוח של דגל כבוי (אין שום שינוי אחר בדוח שלפני התוספת)", rn.advRows.length === rn.list.length + 1 && rn.list.length >= 4 && stripRows(rn.rep, rn.advRows) === B.r.rep, "שורות=" + rn.advRows.length + " " + firstDiff(stripRows(rn.rep, rn.advRows), B.r.rep));
+      ak("הודעות דולקות: במסמך ה-Word יש אותן 1 + N שורות הודעות, ולאחר הסרתן המסמך זהה למסמך של דגל כבוי", wn.advRows.length === rn.list.length + 1 && stripRows(wn.text, wn.advRows) === B.w.text, "שורות=" + wn.advRows.length + " " + firstDiff(stripRows(wn.text, wn.advRows), B.w.text));
+      await on.ctx.close();
+    });
+
+    /* ---- F. כשל / חוסר / איחור של data/airspace.json: ההרצה לא נחסמת, הבקשה מוכנה, ההודעה ״בדיקת המרחב האווירי לא בוצעה״ מוצגת, והדוח הרגיל (מסך ו-Word) זהה בדיוק לדוח של דגל כבוי אחרי הסרת שורות ההודעות; ריצה הבאה מנסה שוב ---- */
+    await sec("F airspace-fail", async () => {
+      const B = await base();
+      const airN = page => page._calls.air.filter(x => /airspace\.json\?adv=\d+$/.test(x.url)).length;
+      const cases = [["500", "שרת מחזיר 500", { airspace: "500" }], ["abort", "ניתוק רשת", { airspace: "abort" }], ["bad", "JSON פגום", { airspace: "bad" }], ["404", "קובץ חסר (404)", { pre: p => p.route(/\/data\/airspace\.json/, r => r.fulfill({ status: 404, body: "nf" })) }]];
+      for (const [mode, label, o] of cases) {
+        const { ctx, page } = await openA(o); await readyRequest(page);
+        const s = await adv(page), R = await repOf(page), Wd = await wordOf(page), q = await page.evaluate(() => { const S = window.__REQ.S; return { air: S.data.airspace, failed: Object.keys(S.statuses).filter(k => S.statuses[k] && S.statuses[k].ok === false), err: document.getElementById("e_run").textContent, titles: S.adv.map(x => x.id + "|" + x.title) }; });
+        ak("airspace.json — " + label + ": ההרצה הסתיימה והבקשה מוכנה (הסקירה מאושרת, כל ההפקות פתוחות), אין סטטוס כושל ואין הודעת שגיאה בהרצה", s.ready && s.reviewChecked && /הבקשה מוכנה לשליחה/.test(s.gate) && (await enabled(page)).length === 0 && q.failed.length === 0 && q.err === "", JSON.stringify({ gate: s.gate, failed: q.failed, err: q.err }));
+        ak("airspace.json — " + label + ": הפאנל גלוי עם ההודעה ״בדיקת מרחב אווירי מבוקר לא בוצעה״ (air-unavailable) ובלי air-controlled, S.data.airspace=null, ותיבות הסימון של שאר ההודעות פעילות", !s.hidden && s.ids.includes("air-unavailable") && !s.ids.includes("air-controlled") && q.air === null && s.boxes.includes("air-unavailable") && s.boxes.includes("vlos-exempt") && q.titles.some(t => /^air-unavailable\|.*לא בוצעה/.test(t)), JSON.stringify(q.titles));
+        ak("airspace.json — " + label + ": הדוח הרגיל שלם — אחרי הסרת שורות ההודעות הוא זהה בדיוק לדוח של דגל כבוי (מסך ו-Word), והשורה ״לא בוצעה״ מופיעה בשניהם", stripRows(R.rep, R.advRows) === B.r.rep && stripRows(Wd.text, Wd.advRows) === B.w.text && R.rep.includes(flat("לא בוצעה")) && Wd.text.includes(flat("לא בוצעה")), firstDiff(stripRows(R.rep, R.advRows), B.r.rep) + " | " + firstDiff(stripRows(Wd.text, Wd.advRows), B.w.text));
+        if (mode === "500") {
+          const n0 = airN(page), s0 = await adv(page); o.airspace = "";   // השרת חוזר לעבוד: הריצה הבאה מושכת שוב ומחשבת עם נתוני המרחב
+          await page.evaluate(() => { window.__prevRes = window.__REQ.S.res; }); await page.click("#runBtn");
+          await page.waitForFunction(() => { const S = window.__REQ.S; return !S.running && S.res && S.res !== window.__prevRes; }, null, { timeout: 150000 });
+          const s1 = await adv(page);
+          ak("כשל נקודתי: אחרי שהשרת חוזר, הריצה הבאה מושכת את airspace.json שוב (משיכה אחת נוספת בחתימת ?adv=) ומחשבת עם הנתונים — air-controlled מופיע וההודעה ״לא בוצעה״ נעלמת", airN(page) === n0 + 1 && s1.ids.includes("air-controlled") && !s1.ids.includes("air-unavailable") && s0.ids.includes("air-unavailable"), JSON.stringify({ n0, n1: airN(page), ids: s1.ids }));
+        }
+        await ctx.close();
+      }
+      { // איחור: airspace.json נתקע — ההרצה אינה ממתינה לו יותר מכמה שניות, הבקשה מוכנה והדוח שלם; אחרי שהקובץ מגיע, הריצה הבאה כוללת את בדיקת המרחב
+        let release; const held = new Promise(r => { release = r; });
+        const { ctx, page } = await openA({ airspace: d => d, pre: p => { p._airHold = () => held; } });
+        const t0 = Date.now(); await readyRequest(page);
+        const s = await adv(page), R = await repOf(page), dt = Date.now() - t0, heldN = page._calls.air.length;
+        ak("airspace.json תקוע (איטי מאוד): ההרצה מסתיימת בתוך זמן סביר (פחות מ-45 שניות, המתנה של עד 5 שניות בלבד) בלי להמתין לו (המשיכה עדיין תלויה), הבקשה מוכנה, ההודעה ״לא בוצעה״ מוצגת, והדוח הרגיל שלם", s.ready && s.reviewChecked && s.ids.includes("air-unavailable") && !s.ids.includes("air-controlled") && heldN >= 1 && dt < 45000 && stripRows(R.rep, R.advRows) === B.r.rep, JSON.stringify({ ids: s.ids, dt, heldN }));
+        release(); await page.waitForFunction(() => !!window.__REQ.S.data.airspace, null, { timeout: 30000 });
+        await page.evaluate(() => { window.__prevRes = window.__REQ.S.res; }); await page.click("#runBtn");
+        await page.waitForFunction(() => { const S = window.__REQ.S; return !S.running && S.res && S.res !== window.__prevRes; }, null, { timeout: 150000 });
+        ak("אחרי שהקובץ הגיע: הריצה הבאה כוללת את בדיקת המרחב האווירי (air-controlled)", (await adv(page)).ids.includes("air-controlled"), JSON.stringify((await adv(page)).ids));
+        await ctx.close();
+      }
+      { // נתונים ישנים (נשלפו לפני כ-200 יום): הערת המקור (air-note) הופכת לניתנת לאישור, ובשורה כתוב כמה ימים
+        const old = new Date(Date.now() - 200 * 86400000).toISOString().slice(0, 10);
+        const { ctx, page } = await openA({ airspace: d => ({ ...d, fetched: old }) }); await readyRequest(page);
+        const s = await adv(page), L = await advList(page), note = L.find(x => x.id === "air-note"), Wd = await wordOf(page);
+        ak("נתוני מרחב אווירי ישנים (200 יום): air-note ניתנת לאישור (יש לה תיבה), הנוסח מציין ״נשלפו לפני … ימים״, וההודעה מופיעה ב-Word כ״לא אושר…״", !!note && !note.pageOnly && s.boxes.includes("air-note") && /נשלפו לפני \d+ ימים/.test(note.text) && stOf(Wd.rows, note.title) === "unack", JSON.stringify({ boxes: s.boxes, text: note && note.text.slice(-120) }));
+        await tick(page, "air-note");
+        ak("סימון הערת הנתונים הישנים: ״המבקש סימן: ראיתי / קיבלתי אישור״ בדף הבדיקות, והבקשה נשארת מוכנה", stOf(await scrRows(page), note.title) === "ack" && (await adv(page)).ready, "");
+        await ctx.close();
+      }
+    });
+
+    /* ---- G. שמות עוינים: שמות מרחב אווירי / מהדורה (airspace.json) ושם כלי טיס (config) עם XSS, __proto__, RLO ושם ארוך — מוצגים כטקסט בלבד בפאנל ובדוח, נשמרים כטקסט נקי ב-Word (XML תקין), בלי הרצת קוד ובלי זיהום אב-טיפוס; אירועי change מזויפים אינרטיים ---- */
+    await sec("G hostile", async () => {
+      const HV = /img src=x onerror=window\.__pwnA=1/, H0 = "<img src=x onerror=window.__pwnA=1>", H1 = '"><script>window.__pwnA=2</script>', H2 = "' onmouseover='window.__pwnA=3", LONG = "Y".repeat(140);
+      const mutate = d => { const n = JSON.parse(JSON.stringify(d)); n.edition = H0 + " AIRAC"; n.items.forEach((it, i) => { it.name = H0 + " | " + H1 + " " + LONG + " " + it.name; it.he = i % 2 ? H2 : "__proto__ " + H0; }); return n; };
+      const { ctx, page } = await openA({ airspace: mutate }); await readyRequest(page);
+      const s = await adv(page), L = await advList(page), Wd = await wordOf(page);
+      const dom = await page.evaluate(() => { const q = sel => document.querySelectorAll(sel).length; return { inj: q("#advBox img, #advBox script, #advBox iframe, #advBox [onerror], #advBox [onmouseover], #advBox style"), injR: q("#report [onerror], #report [onmouseover], #report script, #report iframe"), pwn: [window.__pwnA, window.__pwnB], proto: ({}).polluted === undefined && ({}).x === undefined, advAckProto: Object.getPrototypeOf(window.__REQ.S.advAck) === Object.prototype, txt: document.getElementById("advBox").textContent, rep: document.getElementById("report").textContent, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
+      ak("שמות מרחב עוינים: הפאנל מציג אותם כטקסט — בלי img / script / iframe / מאפייני אירוע בפאנל ובדוח, בלי הרצת קוד, בלי זיהום אב-טיפוס, והטקסט המילולי נראה", s.ids.includes("air-controlled") && dom.inj === 0 && dom.injR === 0 && dom.pwn.every(x => x === undefined) && dom.proto && dom.advAckProto && HV.test(dom.txt) && HV.test(dom.rep) && !dom.txt.includes("<img") && !dom.txt.includes("<script"), JSON.stringify({ inj: dom.inj, injR: dom.injR, pwn: dom.pwn, txt: dom.txt.slice(0, 120) }));
+      ak("שמות מרחב עוינים: תווי כיווניות מסוכנים (RLO) לא מגיעים לפאנל ולדוח, שם ארוך ללא רווחים לא גורם לגלישה אופקית (1280)", !/[\u202E\u2067]/.test(dom.txt + dom.rep) && dom.sw <= dom.vw, JSON.stringify({ sw: dom.sw, vw: dom.vw }));
+      const parsed = await page.evaluate(xml => { const d = new DOMParser().parseFromString(xml, "application/xml"); return { err: !!d.querySelector("parsererror"), imgs: d.getElementsByTagName("img").length }; }, Wd.w ? (await JZa.loadAsync(Wd.w.bytes).then(z => z.file("word/document.xml").async("string"))) : "");
+      ak("שמות מרחב עוינים ב-Word: ה-XML תקין (אין parsererror), אין אלמנט img / script, ואין RLO; השם מופיע כטקסט (בסוגריים מנוטרלים)", !parsed.err && parsed.imgs === 0 && Wd.text.includes(flat("img src=x onerror=window.__pwnA=1")) && !/[\u202E\u2067]/.test(Wd.xml) && !/<img[ >]/.test(Wd.xml) && !/<script/i.test(Wd.xml), JSON.stringify(parsed));
+      await tick(page, "air-controlled");
+      ak("סימון תחת שמות עוינים עובד: ״המבקש סימן: ראיתי / קיבלתי אישור״ בדוח ובלי שינוי בהרצת קוד", stOf(await scrRows(page), L.find(x => x.id === "air-controlled").title) === "ack" && (await page.evaluate(() => window.__pwnA === undefined)), "");
+      // אירועי change מזויפים: מזהה זר / אב-טיפוס / הודעה לידיעה בלבד / מזהה עם גרשיים / כפילות — אינרטיים (S.rev ו-S.advAck לא משתנים)
+      const before = await adv(page);
+      const f = await page.evaluate(() => { const b = document.getElementById("advBox"), S = window.__REQ.S, r0 = S.rev, a0 = JSON.stringify(S.advAck), res = []; const fire = (id, chk) => { const i = document.createElement("input"); i.type = "checkbox"; i.setAttribute("data-adv", id); i.checked = chk; b.appendChild(i); i.dispatchEvent(new Event("change", { bubbles: true })); i.remove(); res.push([id.slice(0, 12), S.rev - r0]); };
+        ["__proto__", "constructor", "zzz-unknown", "air-note", 'a"b', "", "x".repeat(60), "h-100"].forEach(id => fire(id, true));
+        const t = b.querySelector('input[data-adv="air-controlled"]'); t.dispatchEvent(new Event("change", { bubbles: true }));   // כפילות: האירוע בלי שינוי מצב
+        return { res, drev: S.rev - r0, same: JSON.stringify(S.advAck) === a0, proto: ({}).polluted === undefined && Object.getPrototypeOf(S.advAck) === Object.prototype, keys: Object.keys(S.advAck).sort() }; });
+      ak("אירועי change מזויפים (מזהה זר, __proto__, constructor, הודעה לידיעה בלבד, גרשיים, ריק, ארוך, הודעה שאינה ברשימה) וכפילות על תיבה מסומנת: S.rev ו-S.advAck לא השתנו ואין זיהום אב-טיפוס", f.drev === 0 && f.same && f.proto && JSON.stringify(f.keys) === JSON.stringify(before.ack), JSON.stringify(f));
+      await ctx.close();
+      { // משפט האחריות מההגדרות (cfg.advisories.sentence) עוין: מוצג כטקסט בפאנל ובדוח
+        const HS = "<img src=x onerror=window.__pwnS=1> אני מאשר/ת באחריותי", o = await openA({ cfgExtra: { advisories: { sentence: HS } } }); await readyRequest(o.page);
+        const q = await o.page.evaluate(() => { const r = document.getElementById("advResp"); return { txt: r ? r.textContent : "", kids: r ? r.children.length : -1, inj: document.querySelectorAll("#advBox img, #advBox [onerror], #report [onerror]").length, pwn: window.__pwnS === undefined, rep: document.getElementById("report").textContent }; });
+        const Ws = await wordOf(o.page);
+        ak("משפט אחריות עוין מההגדרות (<img onerror>): מוצג כטקסט בלבד בפאנל (בלי אלמנטים בתוך #advResp), בדוח ובמסמך ה-Word, בלי הרצת קוד", q.kids === 0 && q.inj === 0 && q.pwn && /img src=x onerror=window\.__pwnS=1/.test(q.txt) && /img src=x onerror=window\.__pwnS=1/.test(q.rep) && Ws.text.includes(flat("img src=x onerror=window.__pwnS=1")) && !/<img[ >]/.test(Ws.xml), JSON.stringify({ kids: q.kids, inj: q.inj, pwn: q.pwn, txt: q.txt.slice(0, 80) }));
+        await o.ctx.close();
+      }
+      { // כלי טיס בשם עוין (משקל ≥ 25 ק״ג בהגדרות ← הודעה h-mass עם שם הכלי)
+        const NAMES = ["<img src=x onerror=window.__pwnB=1>", "__proto__", "\u202Eevil\u202C"], SA = JSON.parse(JSON.stringify(CFGA.sora));
+        for (const n of NAMES) Object.defineProperty(SA.aircraft, n, { value: { dim: 1.2, speed: 20, mtom: 30 }, enumerable: true, configurable: true, writable: true });
+        const o = await openA({ cfgExtra: { sora: SA } }); const p = o.page;
+        for (const n of NAMES) { await p.fill("#acNew", n); await p.click("#acAdd"); }
+        await readyRequest(p, { aircraft: false });
+        const s2 = await adv(p), L2 = await advList(p), hm = L2.find(x => x.id === "h-mass");
+        const d2 = await p.evaluate(() => ({ inj: document.querySelectorAll("#advBox img, #advBox script, #advBox [onerror]").length, pwn: window.__pwnB === undefined, proto: ({}).polluted === undefined && Object.getPrototypeOf(window.__REQ.S.advAck) === Object.prototype, bdis: [...document.querySelectorAll("#advBox bdi")].map(b => b.textContent), txt: document.getElementById("advBox").textContent, sw: document.documentElement.scrollWidth, vw: innerWidth }));
+        ak("כלי טיס בשמות עוינים (30 ק״ג בהגדרות): ההודעה על משקל 25 ק״ג ומעלה (h-mass) מוצגת עם השמות כטקסט בלבד, בלי img / אירוע / הרצת קוד / זיהום, ובלי גלישה", !!hm && s2.boxes.includes("h-mass") && d2.inj === 0 && d2.pwn && d2.proto && /img src=x onerror=window\.__pwnB=1/.test(d2.txt) && !/[\u202E\u2067]/.test(d2.txt) && d2.sw <= d2.vw, JSON.stringify({ hm: !!hm, boxes: s2.boxes, d2: { ...d2, txt: d2.txt.length, bdis: d2.bdis.slice(0, 4) } }));
+        await tick(p, "h-mass"); const W2 = await wordOf(p);
+        ak("כלי טיס עוינים: סימון h-mass נרשם ב-Word כ״המבקש סימן: ראיתי / קיבלתי אישור״ וה-XML תקין", stOf(W2.rows, hm.title) === "ack" && !/<img[ >]/.test(W2.xml) && W2.text.includes(flat("img src=x onerror=window.__pwnB=1")), "");
+        await o.ctx.close();
+      }
+    });
+
+    /* ---- H. שמירה אוטומטית בדרייב: סימון הוא עריכה — saveBegin חדש, ה-Word בדרייב נושא את הסימון, רשומת נתוני הבקשה ללא שדה advisories ובאותם שדות; בלי שינוי אין שמירה נוספת ---- */
+    await sec("H autosave", async () => {
+      const { ctx, page } = await openA({ autosave: 400 });
+      await readyRequest(page);
+      const ends = () => (page._calls.saveEnds || []).length, begins = () => page._calls.begins.length;
+      await page.waitForFunction(() => /נשמר אוטומטית בדרייב/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
+      const L = await advList(page), ackable = L.filter(x => !x.pageOnly), b0 = begins(), e0 = ends(), rec0 = recA(page._env), keys0 = Object.keys(rec0 || {}).sort().join();
+      const dw0 = await wordA(driveA(page._env).docx.bytes);
+      ak("שמירה אוטומטית ראשונה: נשמרה תיקיית בקשה, ה-Word שבדרייב נושא את כל ההודעות כ״לא אושר…״, והרשומה בלי שדה advisories (שדות שלב א׳ בלבד)", b0 === 1 && !!rec0 && !("advisories" in rec0) && ["savedAt", "site", "version", "edition", "declaration", "inputs", "zones", "items"].every(k => k in rec0) && ackable.every(x => stOf(dw0.rows, x.title) === "unack"), JSON.stringify({ b0, keys0 }));
+      await page.waitForTimeout(1600);
+      ak("בלי שינוי אין שמירה נוספת (1.6 שניות אחרי השמירה: אותו מספר saveBegin)", begins() === b0, begins() + "/" + b0);
+      const id1 = ackable[0].id; await tick(page, id1);
+      const t0 = Date.now(); while (Date.now() - t0 < 60000 && ends() < e0 + 1) await page.waitForTimeout(150);
+      const s1 = await adv(page), rec1 = recA(page._env), dw1 = await wordA(driveA(page._env).docx.bytes);
+      ak("סימון הודעה = עריכה: נשמרה גרסה חדשה אוטומטית (saveBegin ו-saveEnd נוספים), ה-Word בדרייב נושא ״המבקש סימן: ראיתי / קיבלתי אישור״ להודעה שסומנה ו״לא אושר…״ לאחרות, הרשומה באותם שדות בלי advisories, הבקשה מוכנה והסקירה מאושרת", begins() === b0 + 1 && ends() === e0 + 1 && stOf(dw1.rows, L.find(x => x.id === id1).title) === "ack" && ackable.filter(x => x.id !== id1).every(x => stOf(dw1.rows, x.title) === "unack") && Object.keys(rec1 || {}).sort().join() === keys0 && !("advisories" in rec1) && s1.ready && s1.reviewChecked, JSON.stringify({ b: begins(), e: ends(), b0, e0, keys: Object.keys(rec1 || {}).join() }));
+      ak("הצהרת המבקש ברשומה לא נגעה: אותו אובייקט declaration לפני ואחרי הסימון, ואין בו את משפט האחריות של ההודעות", JSON.stringify(rec1.declaration) === JSON.stringify(rec0.declaration) && !!rec0.declaration && !JSON.stringify(rec1).includes(SENTENCE.slice(0, 40)), JSON.stringify(rec1.declaration).slice(0, 120));
+      ak("אחרי השמירה האוטומטית של הסימון: ללא הודעת שגיאה (״נשמר אוטומטית בדרייב״) ולא ״הבקשה שונתה בזמן השמירה״", /נשמר אוטומטית בדרייב/.test((await advMsgs(page)).drive) && !/נכשל|שונתה בזמן/.test((await advMsgs(page)).drive), (await advMsgs(page)).drive);
+      await tick(page, id1, false);
+      const t1 = Date.now(); while (Date.now() - t1 < 60000 && ends() < e0 + 2) await page.waitForTimeout(150);
+      const dw2 = await wordA(driveA(page._env).docx.bytes);
+      ak("ביטול הסימון נשמר גם הוא: saveBegin נוסף, והמסמך בדרייב חוזר ל״לא אושר…״", begins() === b0 + 2 && stOf(dw2.rows, L.find(x => x.id === id1).title) === "unack", "begins " + begins());
+      await ctx.close();
+    });
+
+    /* ---- I. עריכה רכה (קשר עין), הרצה חוזרת ובקשה חדשה: ההודעות מחושבות מחדש; אישור נשמר רק להודעה שלא השתנתה ולאותה בקשה; בקשה חדשה מתחילה בלי אישורים ---- */
+    await sec("I carry", async () => {
+      const { ctx, page } = await openA({});
+      await readyRequest(page);
+      const L0 = await advList(page), ackable0 = L0.filter(x => !x.pageOnly), s0 = await adv(page);
+      for (const id of ["air-controlled", "vlos-exempt", "h-50"]) await tick(page, id);
+      const r0 = (await adv(page)).rev;
+      await page.selectOption("#vlos", "no");
+      await page.waitForFunction(() => window.__REQ.S.adv.some(x => x.id === "notam-req"), null, { timeout: 30000 }); await idle(page);
+      const s1 = await adv(page), L1 = await advList(page), c1 = stMap(await scrRows(page), L1);
+      const keptOk = s1.ack.every(id => { const a = L0.find(x => x.id === id), b = L1.find(x => x.id === id); return a && b && a.title === b.title && a.text === b.text && ["air-controlled", "vlos-exempt", "h-50"].includes(id); });
+      ak("עריכה רכה (קשר עין ← אין קשר עין): ההודעות חושבו מחדש (notam-req מופיעה, vlos-exempt נעלמת), S.rev התקדם פעמיים לפחות (בתחילת העריכה, ושוב כשהערכים בניתוח עצמו שונו במקום — גיבוי / ZIP שהתחילו בחלון ביניהם נעצרים), הבקשה מוכנה והסקירה מאושרת", s1.ids.includes("notam-req") && !s1.ids.includes("vlos-exempt") && s1.rev >= r0 + 2 && s1.ready && s1.reviewChecked && s1.reviewAt === s0.reviewAt, JSON.stringify({ ids: s1.ids, r0, rev: s1.rev }));
+      ak("עריכה רכה: אישור נשמר רק להודעה שהניסוח שלה (כותרת + טקסט) לא השתנה — ההודעה שנעלמה (vlos-exempt) אינה מסומנת, כל הודעה מסומנת היא אחת מאלה שסומנו ואותו נוסח בדיוק, ודף הבדיקות תואם את התיבות", keptOk && !s1.ack.includes("vlos-exempt") && [...s1.checked].sort().join() === s1.ack.join() && s1.ack.length >= 1 && ackable0.length > s1.ack.length && L1.filter(x => !x.pageOnly).every(x => c1[x.id] === (s1.ack.includes(x.id) ? "ack" : "unack")), JSON.stringify({ ack: s1.ack, c1 }));
+      await page.selectOption("#vlos", "yes");
+      await page.waitForFunction(() => window.__REQ.S.adv.some(x => x.id === "vlos-exempt"), null, { timeout: 30000 }); await idle(page);
+      const s2 = await adv(page);
+      ak("חזרה לקשר עין: vlos-exempt חוזרת כהודעה חדשה, לא מסומנת (אישור שנמחק אינו חוזר מעצמו)", s2.ids.includes("vlos-exempt") && !s2.ack.includes("vlos-exempt") && !s2.checked.includes("vlos-exempt"), JSON.stringify(s2.ack));
+      // הרצה חוזרת של אותה בקשה: האישורים שנשארו נשמרים (הודעה שלא השתנתה)
+      await tick(page, "vlos-exempt");
+      const ackBefore = (await adv(page)).ack.join(), L2 = await advList(page);
+      // הוספת מכשול ידני (ניתוח מחדש של אותה בקשה): ההודעות והאישורים נשמרים, ואישור הסקירה מתאפס כרגיל
+      const idsM0 = (await adv(page)).ids.join(), ackM0 = (await adv(page)).ack.join();
+      await page.fill("#mName", "עגורן בנייה (בדיקה)"); await page.fill("#mCoord", "32.0995, 34.8168"); await page.fill("#mHeight", "60"); await page.click("#mAdd");
+      await page.waitForFunction(() => /הוזן ידנית/.test(document.querySelector("#report").innerText), null, { timeout: 90000 });
+      const sM = await adv(page);
+      ak("הוספת מכשול ידני אחרי הרצה (ניתוח מחדש של אותה בקשה): ההודעות והאישורים נשמרים כמות שהם, הפאנל נשאר, ואישור הסקירה מתאפס כרגיל (נדרש אישור מחדש)", sM.ack.join() === ackM0 && sM.ids.join() === idsM0 && sM.ack.length >= 2 && !sM.hidden && [...sM.checked].sort().join() === sM.ack.join() && !sM.reviewChecked && sM.reviewAt === 0, JSON.stringify({ ackM0, ack: sM.ack, reviewChecked: sM.reviewChecked }));
+      await page.check("#reviewOk"); await page.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 30000 });
+      await page.evaluate(() => { window.__prevRes = window.__REQ.S.res; }); await page.click("#runBtn");
+      await page.waitForFunction(() => window.__REQ.S.running, null, { timeout: 30000 });   // ההרצה מתחילה אחרי בדיקת הסנכרון; מרגע S.running (ללא await באמצע) ההודעות כבר נוקו
+      const during = await adv(page);
+      ak("בזמן הרצה חדשה: הפאנל מוסתר וריק וההודעות והאישורים מוסתרים עד סיום הניתוח (בלי הודעות של ניתוח קודם)", during.running && during.hidden && during.empty && during.n === 0 && during.ack.length === 0 && during.resp === "", JSON.stringify({ running: during.running, hidden: during.hidden, n: during.n }));
+      await page.waitForFunction(() => { const S = window.__REQ.S; return !S.running && S.res && S.res !== window.__prevRes; }, null, { timeout: 150000 });
+      const s3 = await adv(page);
+      ak("הרצה חוזרת של אותה בקשה (בלי שינוי): אותן הודעות ואותם אישורים נשמרים", s3.ack.join() === ackM0 && s3.ack.length >= 2 && JSON.stringify(s3.ids) === JSON.stringify(L2.map(x => x.id)), JSON.stringify({ ackBefore, ack: s3.ack }));
+      // בקשה חדשה (מקום אחר): מתחילים בלי אישורים, והפאנל והמשפט מוצגים מחדש
+      await page.fill("#coord", "32.150000, 34.850000"); await page.dispatchEvent("#coord", "change");
+      await page.evaluate(() => { window.__prevRes = window.__REQ.S.res; }); await page.click("#runBtn");
+      await page.waitForFunction(() => { const S = window.__REQ.S; return !S.running && S.res && S.res !== window.__prevRes && Math.abs(S.res.inp.lat - 32.15) < 1e-6; }, null, { timeout: 150000 });
+      const s4 = await adv(page);
+      ak("בקשה חדשה (מקום אחר): אין אישורים שנגררו מהבקשה הקודמת, אף תיבה לא מסומנת, והמשפט ״באחריותי המלאה״ מוצג", s4.ack.length === 0 && s4.checked.length === 0 && s4.resp === SENTENCE && !s4.hidden, JSON.stringify({ ack: s4.ack, ids: s4.ids }));
+      await ctx.close();
+    });
+
+    /* ---- J. התנתקות / משתמש אחר: הפאנל, ההודעות והאישורים נמחקים ולא נגררים לחשבון אחר ---- */
+    await sec("J logout", async () => {
+      const first = await newPage(browser); const env = first.page._env; await first.ctx.close();
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      env.call({ action: "addUser", token: admTok, newUser: "dave.pilot", newPass: "dave-pass-12345" });
+      const { ctx, page } = await openA({ env });
+      await readyRequest(page); await tick(page, "air-controlled"); await tick(page, "h-50");
+      const s0 = await adv(page);
+      await page.click("#ubOut"); await page.waitForSelector("#authForm"); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      const s1 = await adv(page), box = await page.evaluate(() => ({ html: document.getElementById("advBox").innerHTML, res: window.__REQ.S.res === null || window.__REQ.S.res === undefined }));
+      ak("אחרי התנתקות: הפאנל מוסתר וריק, S.adv ו-S.advAck ריקים, אין משפט אחריות ואין ניתוח", s0.ack.length === 2 && s1.hidden && box.html === "" && s1.n === 0 && s1.ack.length === 0 && s1.resp === "" && box.res, JSON.stringify({ s0: s0.ack, s1: { hidden: s1.hidden, n: s1.n, ack: s1.ack }, box }));
+      await login(page, "dave.pilot", "dave-pass-12345");
+      const s2 = await adv(page);
+      ak("כניסה של משתמש רגיל אחר: הפאנל ריק ומוסתר עד הרצה, ובלי אישורים שנשארו מהחשבון הקודם", s2.hidden && s2.empty && s2.ack.length === 0 && s2.n === 0, JSON.stringify(s2.ack));
+      await readyRequest(page);
+      const s3 = await adv(page), role = await page.evaluate(() => window.ReqAuth.getRole());
+      ak("משתמש רגיל (" + role + ", לא מנהל): הפאנל גלוי עם תיבות סימון, אף אחת לא מסומנת, משפט האחריות מוצג והבקשה מוכנה", role !== "admin" && !s3.hidden && s3.boxes.length >= 3 && s3.checked.length === 0 && s3.resp === SENTENCE && s3.ready && (await enabled(page)).length === 0, JSON.stringify({ role, boxes: s3.boxes.length }));
+      await ctx.close();
+    });
+
+    /* ---- K. נייד 360 ומקלדת: אין גלישה אופקית (גם עם שמות ארוכים), שורת סימון ≥ 44px ותיבה ≥ 22px, הקשה במגע מסמנת; מקלדת: רווח מסמן, Tab עובר בין התיבות ובין ציטוטי המקור, Enter פותח ציטוט בלי לסמן ---- */
+    await sec("K mobile-keyboard", async () => {
+      const LONG = "Z".repeat(160), mutate = d => { const n = JSON.parse(JSON.stringify(d)); n.items.forEach(it => { it.name = LONG + " " + it.name; it.he = LONG; }); return n; };
+      { const { ctx, page } = await openA({ viewport: { width: 360, height: 800 }, touch: true, airspace: mutate });
+        await readyRequest(page);
+        const m = await page.evaluate(() => { const b = document.getElementById("advBox"), vw = innerWidth, over = [...b.querySelectorAll("*")].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > vw + 1 || r.left < -1); }).length, r = document.getElementById("advResp"); return { sw: document.documentElement.scrollWidth, vw, pw: Math.round(b.getBoundingClientRect().width), over, rows: [...b.querySelectorAll(".adv-ck")].map(e => Math.round(e.getBoundingClientRect().height)), cks: [...b.querySelectorAll(".adv-ck input")].map(e => Math.round(e.getBoundingClientRect().width)), respW: r ? Math.round(r.getBoundingClientRect().width) : 0, fs: parseFloat(getComputedStyle(b.querySelector(".adv-text")).fontSize) }; });
+        ak("נייד 360 (שמות מרחב של 160 תווים ללא רווחים): אין גלישה אופקית בדף, אף רכיב בפאנל אינו חורג מהמסך, שורת סימון ≥ 44px, תיבת סימון ≥ 22px, גודל גופן ≥ 12px ומשפט האחריות בתוך המסך", m.sw <= m.vw && m.over === 0 && m.pw <= m.vw && m.rows.length >= 3 && m.rows.every(h => h >= 44) && m.cks.every(w => w >= 22) && m.fs >= 12 && m.respW > 0 && m.respW <= m.vw, JSON.stringify(m));
+        const sm = await page.evaluate(() => { const s = [...document.querySelectorAll("#advBox .adv-src>summary")]; return { n: s.length, h: s.map(e => Math.round(e.getBoundingClientRect().height * 10) / 10), coarse: matchMedia("(pointer:coarse)").matches }; });
+        ak("נייד 360 (מצביע גס): כל ״מקורות״ (summary) בגובה ≥ 44px — כמו שורות התיבות (אין עוד 36px)", sm.coarse && sm.n >= 3 && sm.h.every(h => h >= 44), JSON.stringify(sm));
+        const id = (await adv(page)).boxes[0], r0 = (await adv(page)).rev;
+        await page.locator('#advBox input[data-adv="' + id + '"]').tap();
+        const s = await adv(page);
+        ak("נייד: הקשה במגע על תיבה מסמנת אותה — S.rev +1, הבקשה מוכנה, ודף הבדיקות מתעדכן", s.checked.join() === id && s.rev === r0 + 1 && s.ready && s.reviewChecked && stOf(await scrRows(page), (await advList(page)).find(x => x.id === id).title) === "ack", JSON.stringify(s.checked));
+        await ctx.close(); }
+      for (const w of [320, 390]) { // יעד המגע של ״מקורות״ גם ברוחב 320 ו-390 (ללא גלישה אופקית), ובשולחן עבודה (מצביע עדין) — לפחות 40px
+        const { ctx, page } = await openA({ viewport: { width: w, height: 800 }, touch: true }); await readyRequest(page);
+        const m = await page.evaluate(() => ({ h: [...document.querySelectorAll("#advBox .adv-src>summary")].map(e => e.getBoundingClientRect().height), sw: document.documentElement.scrollWidth, vw: innerWidth }));
+        ak("נייד " + w + " (מצביע גס): ״מקורות״ ≥ 44px ואין גלישה אופקית", m.h.length >= 3 && m.h.every(h => h >= 44) && m.sw <= m.vw, JSON.stringify(m)); await ctx.close(); }
+      { const { ctx, page } = await openA({}); await readyRequest(page);
+        const m = await page.evaluate(() => ({ coarse: matchMedia("(pointer:coarse)").matches, h: [...document.querySelectorAll("#advBox .adv-src>summary")].map(e => e.getBoundingClientRect().height) }));
+        ak("שולחן עבודה (מצביע עדין): ״מקורות״ ≥ 40px", !m.coarse && m.h.length >= 3 && m.h.every(h => h >= 40), JSON.stringify(m)); await ctx.close(); }
+      { const { ctx, page } = await openA({}); await readyRequest(page);
+        const s0 = await adv(page), first = s0.boxes[0];
+        await page.focus('#advBox input[data-adv="' + first + '"]'); await page.keyboard.press("Space");
+        const s1 = await adv(page);
+        ak("מקלדת: רווח על תיבה ממוקדת מסמן אותה (S.rev +1), והמיקוד נשאר על אותה תיבה אחרי הרינדור", s1.checked.join() === first && s1.rev === s0.rev + 1 && (await page.evaluate(i => document.activeElement.getAttribute("data-adv") === i, first)), JSON.stringify(s1.checked));
+        const seq = []; for (let i = 0; i < 4; i++) { await page.keyboard.press("Tab"); seq.push(await page.evaluate(() => { const a = document.activeElement; return a ? (a.tagName === "SUMMARY" ? "summary" : a.getAttribute("data-adv") ? "ck:" + a.getAttribute("data-adv") : a.id || a.tagName) : ""; })); }
+        ak("מקלדת: Tab ממשיך בתוך הפאנל — לציטוטי המקור (summary) ולתיבה הבאה, לפי סדר המסמך", seq[0] === "summary" && /^ck:/.test(seq[1]) && seq[1] !== "ck:" + first && seq.every(x => x), JSON.stringify(seq));
+        for (let i = 0; i < 4; i++) await page.keyboard.press("Shift+Tab");
+        const back = await page.evaluate(() => document.activeElement.getAttribute("data-adv"));
+        await page.keyboard.press("Tab"); const rv = (await adv(page)).rev, op0 = await page.evaluate(() => document.querySelectorAll("#advBox details[open]").length);
+        await page.keyboard.press("Enter");
+        const op1 = await page.evaluate(() => document.querySelectorAll("#advBox details[open]").length), s2 = await adv(page);
+        ak("מקלדת: Shift+Tab חוזר לתיבה; Enter על ״מקורות״ פותח את הציטוט בלי לשנות סימון או S.rev", back === first && op1 === op0 + 1 && s2.rev === rv && s2.checked.join() === first, JSON.stringify({ back, op0, op1 }));
+        await tick(page, s0.boxes[1]);
+        ak("אחרי פתיחת ציטוט וסימון נוסף: הציטוט הפתוח נשאר פתוח (הרינדור מחדש לא סוגר אותו)", (await page.evaluate(() => document.querySelectorAll("#advBox details[open]").length)) === op1, "");
+        // Tab משדה ההערות ועד תיבת ההצהרה עובר דרך תיבות ההודעות ומגיע לתיבת האישור
+        await page.focus("#visitNotes"); let hops = 0, sawAdv = 0, stray = null;
+        for (; hops < 160; hops++) { await page.keyboard.press("Tab"); const k = await page.evaluate(() => { const a = document.activeElement; return { id: a && a.id, adv: !!(a && a.closest && a.closest("#advBox")), ok: !!(a && a.closest && a.closest("#partiesBox, #advBox")) }; }); if (k.id === "reviewOk") break; if (k.adv) sawAdv++; if (!k.ok && !stray) stray = k.id; }
+        ak("מקלדת: Tab משדה הערות הסיור עובר דרך תיבות ההודעות בלבד ומגיע לתיבת אישור ההצהרה (הפאנל לפני ההצהרה, לא נתקע)", (await page.evaluate(() => document.activeElement.id)) === "reviewOk" && sawAdv >= s0.boxes.length && !stray, JSON.stringify({ hops, sawAdv, stray }));
+        const names = await page.evaluate(() => [...document.querySelectorAll("#advBox input[data-adv]")].map(e => ({ lab: (e.labels && e.labels[0] ? e.labels[0].textContent.trim() : ""), sec: !!e.closest("section[aria-label]") })));
+        ak("נגישות: לכל תיבה תווית נראית (״ראיתי / קיבלתי אישור״), והפאנל הוא section עם aria-label", names.length >= 3 && names.every(n => /ראיתי \/ קיבלתי אישור/.test(n.lab) && n.sec), JSON.stringify(names.slice(0, 2)));
+        await ctx.close(); }
+    });
+
+    /* ---- L. מטיס עצמאי רגיל (לא מנהל): ההודעות מוצגות, וכלום לא נחסם בלי סימון — שליחה במצב בדיקה (״שלח בדיקה אליי״) ושליחה ״רק לעצמי״ (עותק לעצמי, מצב חי) יוצאות עם ה-Word המצורף; אחרי סימון — המייל הבא נושא את הסימון ---- */
+    await sec("L pilot-send", async () => {
+      const first = await newPage(browser); const env = first.page._env; await first.ctx.close();
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token, setMode = m => env.call({ action: "setMailMode", token: admTok, mode: m });
+      env.props.WIX_API_KEY = "test-key";
+      env.wix.orders.push({ orderNumber: "ORD-ADV-1", status: "PAID", created: new Date(Date.now() - 3 * 86400000).toISOString(), email: "dana@example.com", firstName: "דנה", memberId: "m-1", tickets: [] });
+      env.call({ action: "regStart", email: "dana@example.com" });
+      const regCode = /(\d{6})/.exec(env.mails[env.mails.length - 1].subject)[1], reg = env.call({ action: "regFinish", email: "dana@example.com", code: regCode, user: "dana.pilot", pass: "dana-pass-1234" });
+      env.mails.length = 0;
+      const { ctx, page } = await openA({ env, user: "dana.pilot", pass: "dana-pass-1234" });
+      await readyRequest(page, { org: "דנה לוי צילום" });
+      const s0 = await adv(page), L = await advList(page), ackable = L.filter(x => !x.pageOnly), role = await page.evaluate(() => window.ReqAuth.getRole());
+      ak("מטיס עצמאי (" + role + ", נרשם עם כתובת): הפאנל גלוי עם תיבות, בלי סימון מראש, הבקשה מוכנה וכל ההפקות פתוחות", reg.ok && role === "user" && !s0.hidden && s0.boxes.length >= 3 && s0.checked.length === 0 && s0.ready && (await enabled(page)).length === 0, JSON.stringify({ reg: reg.ok, role, boxes: s0.boxes.length }));
+      const mailWord = async m => wordA(m.attachments.find(a => /\.docx$/.test(a.name)).bytes);
+      const dlg = async () => { await page.click("#btnSend"); await page.waitForSelector(".sendBox"); };
+      const waitSent = re => page.waitForFunction(r => new RegExp(r).test(document.querySelector("#sendProg").textContent), re, { timeout: 120000 });
+      // מצב בדיקה: ״שלח בדיקה אליי״
+      setMode("test"); await dlg(); await page.check("#sendOk"); await page.click("#sendGo"); await waitSent("נשלח|נכשלה");
+      const p1 = await page.textContent("#sendProg"), m1 = env.mails[env.mails.length - 1], w1 = await mailWord(m1);
+      ak("בלי סימון, מצב בדיקה: ״שלח בדיקה אליי״ מצליח — מייל אחד אל המבקש בלבד (לא למשרד) עם קבצי הבקשה, וה-Word המצורף נושא את ההודעות כ״לא אושר…״", !/נכשלה/.test(p1) && env.mails.length === 1 && m1.to === "dana@example.com" && !/iaa\.gov\.il/.test(JSON.stringify([m1.to, m1.cc, m1.bcc])) && /^\[בדיקה — לא נשלח למשרד נוטאם\]/.test(m1.subject) && ackable.every(x => stOf(w1.rows, x.title) === "unack"), JSON.stringify({ p1: p1.slice(0, 80), to: m1.to, subj: m1.subject.slice(0, 50) }));
+      await page.click("#mdClose");
+      // מצב חי: ״שלח רק לעצמי (עותק לבדיקה)״
+      setMode("live"); await dlg(); await page.check("#sendOk"); await page.click("#sendSelf"); await waitSent("נשלח אליך|נכשלה");
+      const p2 = await page.textContent("#sendProg"), m2 = env.mails[env.mails.length - 1], w2 = await mailWord(m2);
+      ak("בלי סימון, מצב חי: ״שלח רק לעצמי״ מצליח — ״נשלח אליך״, נושא ״[עותק לעצמי — לא נשלח למשרד נוטאם]״, אל המבקש בלבד, וה-Word המצורף נושא את ההודעות כ״לא אושר…״", /נשלח אליך/.test(p2) && env.mails.length === 2 && m2.to === "dana@example.com" && !m2.cc && m2.subject.startsWith("[עותק לעצמי — לא נשלח למשרד נוטאם] ") && ackable.every(x => stOf(w2.rows, x.title) === "unack"), JSON.stringify({ p2: p2.slice(0, 60), subj: m2.subject.slice(0, 50) }));
+      await page.click("#mdClose");
+      // סימון → שליחה חוזרת נושאת את הסימון
+      await tick(page, ackable[0].id); await tick(page, ackable[1].id);
+      const sb0 = page._calls.actions.filter(a => a === "saveBegin").length;
+      await dlg(); await page.check("#sendOk"); await page.click("#sendSelf"); await waitSent("נשלח אליך|נכשלה");
+      const m3 = env.mails[env.mails.length - 1], w3 = await mailWord(m3), m3m = stMap(w3.rows, L);
+      ak("אחרי סימון שתי הודעות: ״שלח רק לעצמי״ שומר מחדש (saveBegin נוסף) ושולח Word עם שתי ההודעות ״המבקש סימן: ראיתי / קיבלתי אישור״ והשאר ״לא אושר…״", env.mails.length === 3 && page._calls.actions.filter(a => a === "saveBegin").length === sb0 + 1 && m3m[ackable[0].id] === "ack" && m3m[ackable[1].id] === "ack" && ackable.slice(2).every(x => m3m[x.id] === "unack"), JSON.stringify(m3m));
+      await page.click("#mdClose");
+      // המשרד: נשלח (מצב חי) גם כשחלק מההודעות לא סומנו — המייל עם Word שנושא ״לא אושר…״
+      await dlg(); await page.check("#sendOk"); await page.click("#sendGo"); await waitSent("נשלחה למשרד|נכשלה|כבר נשלחה");
+      const p4 = await page.textContent("#sendProg"), m4 = env.mails[env.mails.length - 1], w4 = await mailWord(m4);
+      ak("שליחה למשרד נוטאם (מצב חי, חלק מההודעות לא סומנו): מצליחה — אין חסימה בגלל הודעות שלא אושרו — וה-Word שנשלח נושא את האישורים ואת ״לא אושר…״ לאחרות", /נשלחה למשרד/.test(p4) && env.mails.length === 4 && /notamoffice@iaa\.gov\.il/.test(m4.to) && ackable.slice(2).every(x => stOf(w4.rows, x.title) === "unack") && stOf(w4.rows, ackable[0].title) === "ack", JSON.stringify({ p4: p4.slice(0, 80), to: m4.to }));
+      await ctx.close();
+    });
+
+    /* ---- M. גובה ואזור: מעל 100 מ׳ ← notam-req + h-100 (בלי vlos-exempt); בדיוק 100 ← vlos-exempt; 101 ← מעל; נתיב (קו) כאזור ← אותן הודעות ---- */
+    await sec("M height-route", async () => {
+      const { ctx, page } = await openA({});
+      await readyRequest(page, { height: 120 });
+      const s = await adv(page), L = await advList(page), lv = Object.fromEntries(L.map(x => [x.id, x.level]));
+      ak("גובה 120 מ׳ (מעל 100): הפאנל גלוי עם notam-req, h-100 (תזכורת רגילה) ו-h-50, ללא vlos-exempt; תיבה לכל אחת; משפט האחריות מוצג; הבקשה מוכנה", !s.hidden && s.ids.includes("notam-req") && s.ids.includes("h-100") && s.ids.includes("h-50") && !s.ids.includes("vlos-exempt") && lv["h-100"] === "notice" && lv["notam-req"] === "notice" && ["notam-req", "h-100", "h-50"].every(i => s.boxes.includes(i)) && s.resp === SENTENCE && s.ready && s.reviewChecked, JSON.stringify({ ids: s.ids, lv }));
+      await tick(page, "h-100"); const Wd = await wordOf(page);
+      ak("גובה 120: סימון h-100 ← ״המבקש סימן: ראיתי / קיבלתי אישור״ ב-Word, notam-req ו-h-50 ״לא אושר…״", stOf(Wd.rows, L.find(x => x.id === "h-100").title) === "ack" && stOf(Wd.rows, L.find(x => x.id === "notam-req").title) === "unack" && stOf(Wd.rows, L.find(x => x.id === "h-50").title) === "unack", JSON.stringify(stMap(Wd.rows, L)));
+      const rerun = async h => { await page.fill("#height", String(h)); await page.evaluate(() => { window.__prevRes = window.__REQ.S.res; }); await page.click("#runBtn"); await page.waitForFunction(h => { const S = window.__REQ.S; return !S.running && S.res && S.res !== window.__prevRes && S.res.inp.heightM === h; }, h, { timeout: 150000 }); return adv(page); };
+      const a100 = await rerun(100), a101 = await rerun(101);
+      ak("גובה בדיוק 100 מ׳ (עד 100): vlos-exempt, בלי notam-req ובלי h-100, בלי אישורים שנגררו (בקשה אחרת); גובה 101: notam-req + h-100 ובלי vlos-exempt (הגבול ״מעל 100״ חד)", a100.ids.includes("vlos-exempt") && !a100.ids.includes("notam-req") && !a100.ids.includes("h-100") && a100.ack.length === 0 && a101.ids.includes("notam-req") && a101.ids.includes("h-100") && !a101.ids.includes("vlos-exempt") && a101.ack.length === 0, JSON.stringify({ a100: a100.ids, a101: a101.ids }));
+      await ctx.close();
+      { // נתיב (קו) כאזור פעילות
+        const o = await openA({}); const p = o.page;
+        await fillExample(p); await p.click("#akRoute");
+        await p.fill("#rtText", "32.0991, 34.8160\n32.0995, 34.8170\n32.1002, 34.8178"); await p.click("#rtApply");
+        await p.click("#runBtn"); await p.waitForFunction(() => document.querySelector("#gate .banner"), null, { timeout: 150000 });
+        await p.check("#reviewOk"); await p.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 15000 });
+        const sr = await adv(p), Lr = await advList(p), kind = await p.evaluate(() => window.__REQ.S.res.inp.area && window.__REQ.S.res.inp.area.kind);
+        ak("נתיב (קו) כאזור פעילות: ההודעות מחושבות (air-controlled ו-vlos-exempt), הפאנל גלוי עם תיבות, והבקשה מוכנה", kind === "route" && sr.ids.includes("air-controlled") && sr.ids.includes("vlos-exempt") && sr.boxes.length >= 3 && sr.ready, JSON.stringify({ kind, ids: sr.ids }));
+        await tick(p, "air-controlled"); const Wr = await wordOf(p);
+        ak("נתיב: סימון נרשם ב-Word (״המבקש סימן: ראיתי / קיבלתי אישור״ להודעה שסומנה, ״לא אושר…״ לאחרות) והבקשה נשארת מוכנה", stOf(Wr.rows, Lr.find(x => x.id === "air-controlled").title) === "ack" && Lr.filter(x => !x.pageOnly && x.id !== "air-controlled").every(x => stOf(Wr.rows, x.title) === "unack") && (await adv(p)).ready, JSON.stringify(stMap(Wr.rows, Lr)));
+        await o.ctx.close();
+      }
+    });
+
+    /* ---- N. אין מה להציג / מודול שנכשל: רק הערת מקור (לידיעה בלבד) או רשימה ריקה ← אין פאנל, אין משפט ואין שורות הנתונות לאישור; חריגה בחישוב ← הדוח הרגיל זהה לדוח שלפני התוספת; חריגה בהצגת הפאנל ← הפאנל מוסתר אך הדוח עדיין מציג את ההודעות (לא אושר…); חריגה בבניית השורות ← שורת גיבוי אחת; תמיד בלי שגיאת JS ובלי חסימה ---- */
+    await sec("N nothing-or-throws", async () => {
+      const B = await base();
+      const stub = mode => "(" + (function (mode) { let v; Object.defineProperty(window, "ReqAdvisory", { configurable: true, get: () => v, set: x => { if (x && typeof x === "object") { const oc = x.compute; if (mode === "pageOnly") x.compute = function () { return oc.apply(this, arguments).filter(i => i && i.pageOnly); }; if (mode === "empty") x.compute = function () { return []; }; if (mode === "computeThrows") x.compute = function () { throw new Error("boom-compute"); }; if (mode === "htmlThrows") x.html = function () { throw new Error("boom-html"); }; if (mode === "summaryThrows") x.summary = function () { throw new Error("boom-summary"); }; if (mode === "rowsThrow") x.reportRows = function () { throw new Error("boom-rows"); }; } v = x; } }); }).toString() + ")(" + JSON.stringify(mode) + ")";
+      for (const mode of ["pageOnly", "empty"]) {
+        const { ctx, page } = await openA({ initScript: stub(mode) }); await readyRequest(page);
+        const s = await adv(page), R = await repOf(page), Wd = await wordOf(page);
+        ak("אין מה להציג (" + (mode === "pageOnly" ? "רק הערת המקור, לידיעה בלבד" : "רשימה ריקה") + "): #advBox מוסתר וריק, אין תיבות ואין משפט אחריות, הבקשה מוכנה וכל ההפקות פתוחות", s.hidden && s.empty && s.boxes.length === 0 && s.resp === "" && s.ready && s.reviewChecked && (await enabled(page)).length === 0 && (mode === "empty" ? s.n === 0 : s.n >= 1), JSON.stringify({ n: s.n, hidden: s.hidden }));
+        if (mode === "empty") ak("רשימה ריקה: הדוח (מסך ו-Word) זהה בדיוק לדוח של דגל כבוי — אין שום שורת הודעות", R.rep === B.r.rep && Wd.text === B.w.text && R.advRows.length === 0, firstDiff(R.rep, B.r.rep));
+        else ak("רק הערת המקור: אין שום שורה שניתנת לאישור בדוח (אין ״לא אושר…״ ואין ״המבקש סימן: ראיתי / קיבלתי אישור״), ההערה מופיעה כ״לידיעה בלבד״", !R.rep.includes(flat(UNACK)) && !R.rep.includes(flat(ACK)) && !Wd.text.includes(flat(UNACK)) && R.rep.includes(flat(INFO)), "");
+        await ctx.close();
+      }
+      { const { ctx, page } = await openA({ initScript: stub("computeThrows") }); await readyRequest(page);
+        const s = await adv(page), R = await repOf(page), Wd = await wordOf(page);
+        ak("חישוב ההודעות זורק: אין פאנל, אין הודעות, הבקשה מוכנה, וכל הדוח (מסך ו-Word) זהה לדוח של דגל כבוי", s.hidden && s.empty && s.n === 0 && s.ready && s.reviewChecked && (await enabled(page)).length === 0 && R.rep === B.r.rep && Wd.text === B.w.text, firstDiff(R.rep, B.r.rep));
+        await ctx.close(); }
+      for (const mode of ["htmlThrows", "summaryThrows"]) {
+        const { ctx, page } = await openA({ initScript: stub(mode) }); await readyRequest(page);
+        const s = await adv(page), L = await advList(page), R = await repOf(page), Wd = await wordOf(page);
+        ak("הצגת הפאנל זורקת (" + mode + "): הפאנל מוסתר וריק (בלי תיבות), אבל ההודעות נשארות ב-S.adv והדוח (מסך ו-Word) עדיין מציג אותן כ״לא אושר על ידי המבקש — באחריותו המלאה״; הבקשה מוכנה וההפקות פתוחות", s.hidden && s.empty && s.boxes.length === 0 && s.n >= 4 && L.filter(x => !x.pageOnly).every(x => stOf(Wd.rows, x.title) === "unack" && R.advRows.length === L.length + 1) && s.ready && s.reviewChecked && (await enabled(page)).length === 0, JSON.stringify({ n: s.n, hidden: s.hidden, rows: R.advRows.length }));
+        await ctx.close();
+      }
+      { const { ctx, page } = await openA({ initScript: stub("rowsThrow") }); await readyRequest(page);
+        const s = await adv(page), R = await repOf(page), Wd = await wordOf(page);
+        ak("בניית שורות הדוח זורקת: שורת גיבוי אחת (״לא ניתן היה להפיק את ההודעות והתזכורות לבקשה זו״) במסך וב-Word, והשאר זהה לדוח של דגל כבוי; הפאנל עצמו עדיין עובד, והבקשה מוכנה", R.rep.includes(flat("לא ניתן היה להפיק את ההודעות והתזכורות לבקשה זו")) && Wd.text.includes(flat("לא ניתן היה להפיק את ההודעות והתזכורות לבקשה זו")) && s.boxes.length >= 3 && s.ready && s.reviewChecked && (await enabled(page)).length === 0 && stripRows(R.rep, R.advRows).length > 0, JSON.stringify({ rows: R.advRows.length }));
+        await tick(page, s.boxes[0]); ak("בניית שורות הדוח זורקת: סימון תיבה עדיין עובד (S.rev +1) ולא שובר את הדף", (await adv(page)).rev === s.rev + 1 && (await adv(page)).ready, "");
+        await ctx.close(); }
+    });
+
+    /* ---- O. ״הבקשות שלי״ ← ״השתמש כבסיס״: בקשה חדשה — בלי הודעות ובלי אישורים של הקודמת (בזיכרון ובדף) ---- */
+    await sec("O base", async () => {
+      const { ctx, page } = await openA({ autosave: 400 });
+      await readyRequest(page);
+      await page.waitForFunction(() => /נשמר אוטומטית בדרייב/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
+      const e0 = (page._calls.saveEnds || []).length;
+      await tick(page, "air-controlled"); await tick(page, "h-50");
+      for (let i = 0; i < 300 && (page._calls.saveEnds || []).length <= e0; i++) await page.waitForTimeout(300);   // השמירה האוטומטית של הגרסה המסומנת הסתיימה (אחרת ״השתמש כבסיס״ נחסם ״בעיצומה״)
+      await idle(page);
+      const s0 = await adv(page), k0 = await page.evaluate(() => window.__REQ.S.advKey);
+      await page.click("#ubMyReq"); await page.waitForSelector("#mrBody", { state: "attached" });
+      await page.waitForFunction(() => { const b = document.getElementById("mrBody"); return b && !b.hasAttribute("aria-busy") && document.getElementById("mrStatus").textContent.trim() !== ""; }, null, { timeout: 30000 });
+      await page.click('#mrBody button[data-act="base"]'); await page.waitForSelector(".mrConfirm"); await page.click('.mrConfirm button[data-act="yes"]');
+      await page.waitForSelector("#baseNote");
+      const s1 = await adv(page), k1 = await page.evaluate(() => window.__REQ.S.advKey), nb = await page.evaluate(() => ({ html: document.getElementById("advBox").innerHTML, resp: !!document.getElementById("advResp"), res: !window.__REQ.S.res }));
+      ak("״השתמש כבסיס״ (בקשה חדשה): ההודעות והאישורים של הבקשה הקודמת נמחקו מהזיכרון (S.adv, S.advAck, S.advKey) ומהדף — #advBox מוסתר וריק, בלי משפט אחריות", s0.ack.length === 2 && !!k0 && s1.n === 0 && s1.ack.length === 0 && k1 === "" && s1.hidden && nb.html === "" && !nb.resp && nb.res, JSON.stringify({ s0: s0.ack, k0, s1: { n: s1.n, ack: s1.ack, hidden: s1.hidden }, k1, nb }));
+      await ctx.close();
+    });
+
+    /* ---- P. P2: נוסח קצר בפאנל + ״פירוט״ (הנוסח המלא) + תיבה אחרונה + שורת הקדמה למשפט; הנוסח המלא בדף הבדיקות ובוורד; ״ל--״ בדפדפן אמיתי ב-360 ---- */
+    await sec("P short-copy", async () => {
+      const { ctx, page } = await openA({ viewport: { width: 360, height: 900 }, touch: true });
+      await readyRequest(page);
+      const info = await page.evaluate(() => { const S = window.__REQ.S, cmp = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING), rt = e => e.getBoundingClientRect();
+        return [...document.querySelectorAll("#advBox li.adv-item")].map(li => { const t = li.querySelector(".adv-text"), d = li.querySelector("details.adv-src"), ck = li.querySelector("label.adv-ck"), ti = li.querySelector(".adv-title"), id = li.querySelector("input[data-adv]").getAttribute("data-adv"), it = S.adv.find(x => x.id === id), full = d && d.querySelector(".adv-full");
+          return { id, short: it.short, text: it.text, shown: t.textContent, words: t.textContent.trim().split(/\s+/).length, order: cmp(ti, t) && cmp(t, ck) && (!d || (cmp(t, d) && cmp(d, ck))), visual: rt(ck).top >= rt(t).bottom - 1 && (!d || (rt(d).top >= rt(t).bottom - 1 && (d.open ? rt(d).bottom <= rt(ck).top + 1 : Math.abs(rt(d).top + rt(d).height / 2 - (rt(ck).top + rt(ck).height / 2)) < 6))), open: d ? d.open : null, sum: d ? d.querySelector("summary").textContent.trim() : null, fullShown: full ? full.checkVisibility() : null, ckLast: li.lastElementChild === ck }; }); });
+      ak("פאנל חי (360, מגע): בכל הודעה — כותרת, נוסח קצר, פירוט (סגור) ורק אחריהם תיבת האישור (גם בסדר ה-DOM וגם חזותית: ״פירוט״ סגור — באותה שורה עם התיבה, פתוח — מעליה), והתיבה אחרונה בפריט", info.length >= 3 && info.every(x => x.order && x.visual && x.ckLast && x.open !== true), JSON.stringify(info.map(x => [x.id, x.order, x.visual, x.ckLast, x.open])));
+      ak("הנוסח הגלוי הוא הנוסח הקצר של המודול (S.adv[i].short), 1–2 משפטים, עד 60 מילים; ובהודעת 7(ה) — הסייג ״רק אם כל תנאיו מתקיימים״ ו״וללא תוכנית טיסה״, ובמרחב אווירי רלוונטי (כאן: שדה קרוב) — שלושה משפטים עם ההפניה ל-7(ג)–(ד) (בדוגמה ללא מרחב — שניים)", info.every(x => flat(x.shown) === flat(x.short) && x.words <= 60) && (() => { const v = info.find(x => x.id === "vlos-exempt"); return !!v && v.short.includes("רק אם כל תנאיו מתקיימים") && v.short.includes("את השאר בדקו בעצמכם") && v.short.includes("וללא תוכנית טיסה") && v.short.includes("7(ג)–(ד)") && v.short.split(/(?<=[.])\s/).length === 3 && v.words <= 60; })(), JSON.stringify(info.map(x => [x.id, x.words])));
+      ak("״פירוט״: ההודעה שהנוסח הקצר שלה שונה מהמלא נושאת summary ״פירוט״ וכל פירוט סגור כברירת מחדל (הנוסח המלא אינו מוצג)", info.filter(x => x.short !== x.text).length >= 2 && info.filter(x => x.short !== x.text).every(x => x.sum === "פירוט" && x.fullShown === false), JSON.stringify(info.map(x => [x.id, x.sum, x.fullShown])));
+      { const v = info.find(x => x.id === "vlos-exempt"); await page.locator('#advBox li:has(input[data-adv="vlos-exempt"]) details.adv-src > summary').tap();
+        const op = await page.evaluate(() => { const li = document.querySelector('#advBox li:has(input[data-adv="vlos-exempt"])'), f = li.querySelector(".adv-full"), d = li.querySelector("details"), ck = li.querySelector("label.adv-ck"); return { open: d.open, txt: f.textContent, shown: f.checkVisibility(), above: f.getBoundingClientRect().bottom <= ck.getBoundingClientRect().top + 1, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
+        ak("פתיחת ״פירוט״ (הקשה במגע): מוצג הנוסח המלא של 7(ה) כלשונו, מעל תיבת האישור, בלי גלישה אופקית — וסגירה חוזרת מסתירה אותו", op.open && op.shown && flat(op.txt) === flat(v.text) && op.above && op.sw <= op.vw, JSON.stringify({ open: op.open, shown: op.shown, same: flat(op.txt) === flat(v.text), above: op.above }));
+        await page.locator('#advBox li:has(input[data-adv="vlos-exempt"]) details.adv-src > summary').tap();
+        const cl = await page.evaluate(() => { const li = document.querySelector('#advBox li:has(input[data-adv="vlos-exempt"])'), d = li.querySelector("details"), f = li.querySelector(".adv-full"); return { open: d.open, shown: f.checkVisibility() }; });
+        ak("סגירה חוזרת של ״פירוט״ מסתירה את הנוסח המלא (checkVisibility) ושומרת את התיבה", cl.open === false && cl.shown === false, JSON.stringify(cl)); }
+      // שורת ההקדמה למשפט האחריות
+      const lead = await page.evaluate(() => { const r = document.getElementById("advResp"), l = r && r.previousElementSibling; return { lead: l ? l.textContent : null, cls: l ? l.className : "", id: l ? l.id : null, tag: l ? l.tagName : null, resp: r ? r.textContent : null, kids: r ? r.children.length : -1, leadVis: !!l && l.getBoundingClientRect().height > 0, above: !!l && l.getBoundingClientRect().bottom <= r.getBoundingClientRect().top + 1, leadCount: document.querySelectorAll("#advBox .adv-resp-lead").length }; });
+      ak("משפט האחריות: שורת הקדמה ״אם לא תסמנו, ייכתב בבקשה:״ (פסקה בלי id) מיד לפני #advResp, גלויה ומעליו; #advResp עצמו הוא המשפט כלשונו, בלי אלמנטים בתוכו", lead.lead === "אם לא תסמנו, ייכתב בבקשה:" && lead.tag === "P" && /adv-resp-lead/.test(lead.cls) && lead.id === "" && lead.resp === SENTENCE && lead.kids === 0 && lead.leadVis && lead.above && lead.leadCount === 1, JSON.stringify(lead));
+      // הנוסח המלא בדף הבדיקות ובוורד: המלא (לא הקצר), והסטטוס בנוסח החדש
+      const L = await page.evaluate(() => window.__REQ.S.adv.map(x => ({ id: x.id, text: x.text, short: x.short, title: x.title, pageOnly: !!x.pageOnly }))), vx = L.find(x => x.id === "vlos-exempt");
+      { await tick(page, "vlos-exempt"); await idle(page); const rows = await scrRows(page), rj = rows.find(r => r.includes(flat(vx.text.slice(0, 70))));
+        ak("דף הבדיקות שבמסך: שורת 7(ה) נושאת את הנוסח המלא (לא הקצר), והסטטוס ״המבקש סימן: ראיתי / קיבלתי אישור״ (הנוסח הישן ״סומן אישור״ נעלם); שורת הסיכום בנוסח החדש", !!rj && rj.includes(flat(vx.text.slice(-60))) && !rj.includes(flat("את השאר בדקו בעצמכם")) && rj.includes(flat(ACK)) && !rows.some(r => r.includes(flat("סומן אישור"))) && rows.some(r => r.includes(flat("המבקש סימן ״ראיתי / קיבלתי אישור״ בהודעה אחת"))), JSON.stringify({ found: !!rj, status: stOf(rows, vx.title) }));
+        await openMore(page); const d = await dlA(page, "#btnDocx"), w = await wordA(d.bytes);
+        ak("Word: אותה שורה — הנוסח המלא, הסטטוס החדש ושורת הסיכום החדשה; בלי הנוסח הקצר ובלי ״סומן אישור״ הישן", w.text.includes(flat(vx.text.slice(0, 70))) && w.text.includes(flat(vx.text.slice(-60))) && !w.text.includes(flat("את השאר בדקו בעצמכם")) && w.text.includes(flat(ACK)) && !w.text.includes(flat("סומן אישור")) && w.text.includes(flat("המבקש סימן ״ראיתי / קיבלתי אישור״ בהודעה אחת")), String(w.text.length));
+        await tick(page, "vlos-exempt", false); }
+      // סימון כל ההודעות: ההקדמה והמשפט נעלמים יחד
+      { for (const x of L.filter(x => !x.pageOnly)) await tick(page, x.id); const g = await page.evaluate(() => ({ lead: document.querySelectorAll("#advBox .adv-resp-lead").length, resp: !!document.getElementById("advResp") }));
+        ak("סימון כל ההודעות: שורת ההקדמה והמשפט נעלמים יחד; ביטול סימון — חוזרים יחד", g.lead === 0 && !g.resp, JSON.stringify(g));
+        await tick(page, L.filter(x => !x.pageOnly)[0].id, false); const g2 = await page.evaluate(() => ({ lead: document.querySelectorAll("#advBox .adv-resp-lead").length, resp: !!document.getElementById("advResp") })); ak("ביטול סימון אחד: ההקדמה והמשפט חוזרים", g2.lead === 1 && g2.resp, JSON.stringify(g2)); }
+      // ״ל--״ בדפדפן אמיתי ב-360: שם לטיני ארוך עם רווחים ומקפים אחרי ״ל-״ — השם גוש אחד, הקידומת על השורה הראשונה שלו, ובין סוף השורה הראשונה לקידומת יש רווח (אין ״--״ צמודים)
+      { const NAME = "Ben-Gurion TMA - Northern Sector - Approach Control Area Low Level - Sub-sector 12";
+        const m = await page.evaluate(NAME => { const A = window.ReqAdvisory, C = window.ReqCore, items = A.sanitize([{ id: "p2x", kind: "airspace", level: "notice", title: "בדיקת שם ארוך", text: "בסמוך ל-" + NAME + " — 300 מ׳ מקצה האזור.", short: "בסמוך ל-" + NAME + " — 300 מ׳ מקצה האזור.", basis: [] }]), box = document.getElementById("advBox");
+          box.hidden = false; box.innerHTML = A.html(items, {}, C.esc);
+          const bd = [...box.querySelectorAll(".adv-text bdi")].find(b => b.textContent === NAME); if (!bd) return { err: "no bdi" };
+          const t = bd.firstChild, rs = []; for (let i = 0; i < t.length; i++) { const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const q = r.getClientRects()[0]; if (q) rs.push({ c: t.data[i], top: Math.round(q.top), l: q.left, r: q.right }); }
+          const tops = [...new Set(rs.map(x => x.top))].sort((a, b) => a - b), first = rs.filter(x => x.top === tops[0]), pn = bd.parentNode.firstChild, pr = document.createRange(); pr.setStart(pn, Math.max(0, pn.length - 2)); pr.setEnd(pn, pn.length); const pq = pr.getClientRects()[0];
+          const rightOfFirst = Math.max(...first.map(x => x.r));
+          return { bdis: [...box.querySelectorAll(".adv-text bdi")].filter(b => /Ben-Gurion/.test(b.textContent)).length, lines: tops.length, firstEnd: first.map(x => x.c).join(""), prefixText: pn.data.slice(-2), prefixTop: Math.round(pq.top), firstTop: tops[0], gap: Math.round((pq.left - rightOfFirst) * 10) / 10, wrapSpan: bd.parentNode.tagName === "SPAN" && /nowrap/.test(bd.parentNode.getAttribute("style")), sw: document.documentElement.scrollWidth, vw: innerWidth, dbl: /ל--/.test(box.textContent) }; }, NAME);
+        ak("״ל--״ ב-360: השם הלטיני הארוך הוא בידוד bdi אחד שנשבר לכמה שורות, הקידומת ״ל-״ צמודה אליו (nowrap) על השורה הראשונה שלו, ובין סוף השורה הראשונה לקידומת יש רווח רגיל של 6-12px (לא ״ל--״ צמודים, ולא פער של עשרות פיקסלים), בלי גלישה אופקית", m.bdis === 1 && m.lines >= 2 && m.prefixText === "ל-" && m.wrapSpan && Math.abs(m.prefixTop - m.firstTop) <= 3 && m.gap >= 6 && m.gap <= 12 && !m.dbl && m.sw <= m.vw, JSON.stringify(m)); }
+      await ctx.close();
+    });
+    await sec("R row-layout", async () => {
+      // ״פירוט״ סגור ותיבת הסימון באותה שורה (בלי ~35px ריקים בין שתי שורות של 44px) ב-320 / 360 / 390; פירוט פתוח — התיבה מתחתיו; יעדי מגע לא הוקטנו; בלי גלישה אופקית
+      for (const w of [320, 360, 390]) {
+        const { ctx, page } = await openA({ viewport: { width: w, height: 900 }, touch: true });
+        await readyRequest(page, { coord: "32.0,34.9", height: 80 }); await page.waitForTimeout(300);
+        const g = await page.evaluate(() => { const rr = e => e.getBoundingClientRect(); const lis = [...document.querySelectorAll("#advBox li.adv-item")], rows = lis.map(li => { const d = li.querySelector("details.adv-src"), c = li.querySelector("label.adv-ck"), t = li.querySelector(".adv-text"); return d && c && t ? { same: Math.abs((rr(d).top + rr(d).height / 2) - (rr(c).top + rr(c).height / 2)) < 6, dH: Math.round(rr(d).height), cH: Math.round(rr(c).height), below: rr(c).top >= rr(t).bottom - 1, gapTxt: Math.round(rr(c).top - rr(t).bottom), inside: rr(c).left >= rr(li).left - 1 && rr(d).right <= rr(li).right + 1 && rr(d).right <= rr(c).left + rr(c).width + 400 } : null; });
+          return { n: lis.length, rows, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
+        ak("פירוט סגור + תיבה באותה שורה ב-" + w + "px (בכל " + g.n + " ההודעות): יעדי מגע >= 44px, התיבה אחרי הטקסט, פער אנכי קטן מ-16px בין הטקסט לשורה, בלי גלישה אופקית", g.n >= 3 && g.rows.every(r => r && r.same && r.dH >= 40 && r.cH >= 44 && r.below && r.gapTxt >= 0 && r.gapTxt < 16 && r.inside) && g.sw <= g.vw, JSON.stringify(g));
+        const o = await page.evaluate(() => { const d = document.querySelector("#advBox details.adv-src"), c = d.parentNode.querySelector("label.adv-ck"); d.open = true; const a = d.getBoundingClientRect(), b = c.getBoundingClientRect(); return { below: b.top >= a.bottom - 1, wide: Math.round(a.width) > 150 }; });
+        ak("פירוט פתוח ב-" + w + "px: שורה מלאה והתיבה מתחתיו (לא על אותה שורה)", o.below && o.wide, JSON.stringify(o));
+        await ctx.close();
+      }
+    });
+  }
+  /* ADVISORY-END */
   /* SORA-BEGIN */
   {
-    /* ===== נוהל סיכונים לפי SORA 2.5 (features.sora): כרטיס, אישור מפעיל, הורדת Word נפרד, ZIP אופציונלי, ובלי דרייב ומייל ===== */
-    const errs = [];
-    const { ctx, page } = await newPage(browser);
-    page.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
-    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
-    const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js"));
-    const flat = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");   // טקסט המסמך בלי רווחים ובלי תווי כיווניות (המסמך מפצל ריצות)
-    check("נוהל סיכונים: לפני הרצה הכרטיס מוסתר", await page.evaluate(() => { const b = document.getElementById("soraBox"); return !!b && b.hidden; }));
-    await readyRequest(page, {});
-    check("נוהל סיכונים: אחרי הרצה הכרטיס מוצג לפני סעיף ההפקות, סגור כברירת מחדל", await page.evaluate(() => { const b = document.getElementById("soraBox"), a = document.getElementById("actions"); return !b.hidden && !b.open && !!(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING); }));
-    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
-    const aircraft = await page.evaluate(() => window.__REQ.S.res.inp.aircraft[0]);
-    const acIn = k => page.locator('#soraBody input[data-k="' + k + '"]').first();
-    check("נוהל סיכונים: כלי הטיס שנבחר מופיע עם ערכי ברירת המחדל מההגדרות (מימד, מהירות, מסה)", await page.evaluate(([n]) => { const q = k => [...document.querySelectorAll('#soraBody input[data-k="' + k + '"]')].find(i => i.dataset.n === n), c = window.__REQ.S.cfg.sora.aircraft[n]; return !!q("dim") && !!c && parseFloat(q("dim").value) === c.dim && parseFloat(q("speed").value) === c.speed && parseFloat(q("mtom").value) === c.mtom; }, [aircraft]), aircraft);
-    const sum = () => page.evaluate(() => document.getElementById("soraSummary").textContent);
-    check("נוהל סיכונים: הסיכום החי מציג GRC, ARC ו-SAIL", /iGRC \d+/.test(await sum()) && /SAIL מכריע: ?[IVX]+/.test(await sum()) && /ARC שיורי/.test(await sum()), (await sum()).slice(0, 200));
-    check("נוהל סיכונים: אין בורר VLOS/BVLOS ואין סימון ״מעל 150 מ׳״ בכרטיס — סוג ההפעלה והגובה נלקחים מטופס הבקשה", await page.evaluate(() => !document.getElementById("soraOp") && !document.querySelector('#soraBody [data-air="above150m"]') && /VLOS/.test(document.getElementById("soraOpLine").textContent) && /80 מ׳/.test(document.getElementById("soraOpLine").textContent) && /עד 150 מ׳/.test(document.getElementById("soraOpLine").textContent)), await page.textContent("#soraOpLine"));
-    check("נוהל סיכונים: ליד שדה תעופה סיווג המרחב ברירת מחדל שמרנית (מבוקר B/C/D) ויש הסבר שהמערכת אינה בודקת מרחב אווירי", await page.evaluate(() => { const r = window.__REQ.S.res, af = (r.airfields || []).some(a => !a.inactive && /^(aerodrome|heliport)$/.test(a.type) && a.d <= 5000), c = document.querySelector('#soraBody [data-air="classBCD"]'); return (!af || c.checked) && /אינה בודקת את סיווג המרחב/.test(document.getElementById("soraBody").textContent); }));
-    const sail0 = (/SAIL מכריע: ?([IVX]+)/.exec(await sum()) || [])[1], grc0 = (/← GRC (\d+)/.exec(await sum()) || [])[1];
-    // אישור המפעיל: כל שינוי בכרטיס מבטל אותו
-    await page.check("#soraOk");
-    await page.selectOption("#soraMit_m1a", "medium");
-    check("נוהל סיכונים: שינוי בכרטיס (הפחתה) מבטל את אישור המפעיל", await page.evaluate(() => !document.getElementById("soraOk").checked));
-    const grc1 = (/← GRC (\d+)/.exec(await sum()) || [])[1];
-    check("נוהל סיכונים: טענה להפחתה M1(A) מורידה את ה-GRC בסיכום", +grc1 < +grc0, grc0 + " → " + grc1);
-    await page.selectOption("#soraMit_m1a", "none");
-    // קלט לא חוקי חוסם הורדה
-    await acIn("dim").fill(""); await acIn("dim").dispatchEvent("change");
-    check("נוהל סיכונים: מימד חסר מציג אזהרה ונועל את ההורדה", await page.evaluate(() => document.getElementById("soraDl").disabled && /חסרים מימד/.test(document.getElementById("soraSummary").textContent)));
-    await acIn("dim").fill("1e3"); await acIn("dim").dispatchEvent("change");
-    check("נוהל סיכונים: מספר בכתיב מדעי (1e3) נדחה — קלט קפדני", await page.evaluate(() => document.getElementById("soraDl").disabled), "");
-    await acIn("dim").fill("1.43"); await acIn("dim").dispatchEvent("change");
-    check("נוהל סיכונים: תיקון הקלט משחרר את ההורדה", await page.evaluate(() => !document.getElementById("soraDl").disabled));
-    // צפיפות: הצעה מול בחירה, ושינוי מבטל אישור
-    const dens0 = await page.evaluate(() => document.getElementById("soraDens").value), hint0 = await page.textContent("#soraDensHint");
-    check("נוהל סיכונים: הצפיפות מוצעת אוטומטית ומוצגת כהצעה", /הצעת המערכת/.test(hint0) && !/שונה מההצעה/.test(hint0), hint0.slice(0, 120));
-    await page.selectOption("#soraDens", String((+dens0 + 1) % 7));
-    check("נוהל סיכונים: בחירת צפיפות שונה מהצעת המערכת — הרמז מתעדכן (״שונה מההצעה״)", /שונה מההצעה/.test(await page.textContent("#soraDensHint")), await page.textContent("#soraDensHint"));
-    await page.selectOption("#soraDens", dens0);
-    check("נוהל סיכונים: חזרה להצעה — הרמז חוזר לנוסח הרגיל", !/שונה מההצעה/.test(await page.textContent("#soraDensHint")));
-    // בלי אישור — אין הורדה
-    let got = false; page.once("download", () => { got = true; });
-    await page.click("#soraDl"); await page.waitForTimeout(600);
-    check("נוהל סיכונים: בלי אישור המפעיל אין הורדה והודעה מתאימה", !got && /יש לאשר את הנתונים/.test(await page.textContent("#soraErr")), await page.textContent("#soraErr"));
-    // ZIP: סימון בלי אישור — מוסבר, לא נבלע
-    await page.check("#soraZip");
-    check("נוהל סיכונים: סימון ZIP בלי אישור — מוצגת הודעה שהנוהל לא ייכלל", /לא ייכלל ב-ZIP/.test(await page.textContent("#soraZipNote")), await page.textContent("#soraZipNote"));
-    await page.check("#soraOk");
-    check("נוהל סיכונים: אחרי האישור הודעת ה-ZIP נעלמת", (await page.textContent("#soraZipNote")) === "");
-    // הורדה: בקשה שהפכה ישנה — נחסמת
-    await page.fill("#radius", "250"); await page.dispatchEvent("#radius", "change");
-    await page.waitForFunction(() => window.__REQ.S.stale === true, null, { timeout: 10000 });
-    check("נוהל סיכונים: אחרי שינוי בטופס ללא הרצה (הבקשה ישנה) — ההורדה נחסמת עם הסבר", await page.evaluate(() => document.getElementById("soraDl").disabled && /הטופס שונה מאז הרצת הבדיקות/.test(document.getElementById("soraSummary").textContent)), await sum());
-    await page.fill("#radius", "200"); await page.dispatchEvent("#radius", "change");
-    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
-    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner") && !window.__REQ.S.stale, null, { timeout: 150000 });
-    await page.check("#reviewOk").catch(() => {});
-    check("נוהל סיכונים: אחרי הרצה מחדש על אותו אזור — הבחירות נשמרות, ההורדה פתוחה", await page.evaluate(() => !document.getElementById("soraDl").disabled && document.getElementById("soraDens").value !== ""), "");
-    if (!(await page.isChecked("#soraOk"))) await page.check("#soraOk");
-    const [dl] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]);
-    const nm = dl.suggestedFilename(), zp = path.join(OUT, "sora-" + nm.length + ".docx"); await dl.saveAs(zp);
-    const wz = await JZ.loadAsync(fs.readFileSync(zp)), wxml = await wz.file("word/document.xml").async("string"), wplain = wxml.replace(/<[^>]+>/g, " ");
-    check("נוהל סיכונים: מורד קובץ Word עם שם ״… — נוהל סיכונים SORA 2.5.docx״, תקין ומכיל את הסעיפים", /נוהל סיכונים SORA 2\.5\.docx$/.test(nm) && /<w:tbl>/.test(wxml) && wplain.includes("OSO#01") && wplain.includes("SAIL " + sail0) && wplain.includes("Flight Geography") && wplain.includes("לאמת אותם מול המסמך הרשמי"), nm + " | sail " + sail0);
-    check("נוהל סיכונים: המסמך מציג VLOS כפי שבבקשה, ואת הצעת המערכת לצפיפות", /VLOS—בטווחראייה/.test(flat(wplain)) && /הצעתהמערכת/.test(flat(wplain)), wplain.replace(/\s+/g, " ").match(/סוג הפעלה.{0,60}/) ? wplain.replace(/\s+/g, " ").match(/סוג הפעלה.{0,60}/)[0] : "");
-    // אינו נכנס לדרייב ולמייל — כשהנוהל מסומן לכלול ב-ZIP ומאושר (בדיקה לא ריקה): שמירה בדרייב ושליחת בדיקה
-    check("נוהל סיכונים: לפני הבדיקה — הסימון והאישור פעילים", await page.evaluate(() => document.getElementById("soraZip").checked && document.getElementById("soraOk").checked));
-    const zipNames = async () => { await openMore(page); const [d] = await Promise.all([page.waitForEvent("download"), page.click("#btnZip")]); const p2 = path.join(OUT, "sora-zip-" + Date.now() + ".zip"); await d.saveAs(p2); const z = await JZ.loadAsync(fs.readFileSync(p2)); return Object.keys(z.files).filter(x => !z.files[x].dir); };
-    await page.uncheck("#soraZip"); const z0 = await zipNames(); await page.check("#soraZip");
-    check("נוהל סיכונים: ברירת המחדל (בלי סימון) — ה-ZIP האישי בלי הנוהל", z0.length === 6 && !z0.some(n => /SORA/.test(n)), z0.join(" ; "));
-    await page.click("#btnDrive");
-    await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
-    { const folder = reqFolders(page._env)[0], names = folder ? folder.files.filter(f => !f.trashed).map(f => f.name) : [];
-      check("נוהל סיכונים: שמירה בדרייב (כשהנוהל מסומן ומאושר) לא כוללת את קובץ הנוהל — 7 הקבצים הרגילים בלבד", names.length === 7 && !names.some(n => /SORA|נוהל סיכונים/.test(n)), names.join(" ; ")); }
-    await page.click("#btnSend"); await page.waitForSelector(".sendBox");
-    await page.check("#sendOk"); await page.click("#sendGo");
-    await page.waitForFunction(() => /נשלח במצב בדיקה|נשלח|נכשלה/.test(document.querySelector("#sendProg").textContent), null, { timeout: 120000 });
-    { const mails = page._env.mails, att = mails.length ? mails[0].attachments.map(a => a.name) : [];
-      check("נוהל סיכונים: מייל השליחה (כשהנוהל מסומן ומאושר) לא כולל את קובץ הנוהל", mails.length === 1 && att.length === 6 && !att.some(n => /SORA|נוהל סיכונים/.test(n)), mails.length + " מיילים; " + att.join(" ; ")); }
-    { const folder = reqFolders(page._env)[0], names = folder ? folder.files.filter(f => !f.trashed).map(f => f.name) : [];
-      check("נוהל סיכונים: גם אחרי השליחה בתיקיית הבקשה אין קובץ נוהל", !names.some(n => /SORA|נוהל סיכונים/.test(n)), names.join(" ; ")); }
-    await page.click("#mdClose"); await page.waitForSelector("#authModal", { state: "detached" });
-    const z1 = await zipNames();
-    check("נוהל סיכונים: עם הסימון והאישור — הנוהל נכלל ב-ZIP האישי (7 קבצים), ושאר הקבצים כרגיל", z1.length === 7 && z1.filter(n => /SORA 2\.5\.docx$/.test(n)).length === 1 && z1.filter(n => /\.kml$/.test(n)).length === 1, z1.join(" ; "));
-    // שינוי אזור והרצה מחדש: האישור מתבטל; מצב נתיב: המסמך מתאר נתיב
-    await page.fill("#coord", "32.099228, 34.816717"); await page.dispatchEvent("#coord", "change");
-    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
-    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner"), null, { timeout: 150000 });
-    check("נוהל סיכונים: אחרי הרצה על אזור אחר — אישור המפעיל וסימון ה-ZIP מתבטלים", await page.evaluate(() => !document.getElementById("soraOk").checked && !document.getElementById("soraZip").checked));
-    // סוג ההפעלה נלקח מהבקשה: שינוי ל-BVLOS (אחרי הרצה) מתבטא בכרטיס ובמסמך, ומבטל אישור
-    await page.check("#soraOk");
-    await page.selectOption("#vlos", "no");
-    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
-    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner"), null, { timeout: 150000 });
-    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
-    check("נוהל סיכונים: שינוי קשר עין בבקשה ל-BVLOS והרצה מחדש — הכרטיס מציג BVLOS ואישור המפעיל מתבטל", await page.evaluate(() => /BVLOS/.test(document.getElementById("soraOpLine").textContent) && !document.getElementById("soraOk").checked), await page.textContent("#soraOpLine"));
-    await page.check("#soraOk");
-    { const [bd] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]); const bp = path.join(OUT, "sora-bvlos.docx"); await bd.saveAs(bp);
-      const bplain = (await (await JZ.loadAsync(fs.readFileSync(bp))).file("word/document.xml").async("string")).replace(/<[^>]+>/g, " ");
-      check("נוהל סיכונים: מסמך BVLOS — ״BVLOS — מעבר לטווח ראייה״ ו-TMPR של BVLOS", (f => /BVLOS—מעברלטווחראייה/.test(f) && /TMPR\(Step#6\)/.test(f) && /BVLOS:TMPR/.test(f))(flat(bplain)), bplain.replace(/\s+/g, " ").match(/TMPR.{0,60}/) ? bplain.replace(/\s+/g, " ").match(/TMPR.{0,60}/)[0] : ""); }
-    await page.selectOption("#vlos", "yes");
-    // מצב נתיב: הכרטיס מתעדכן, והמסמך מתאר נתיב (לא עיגול)
-    await page.click("#akRoute"); await page.fill("#rtText", "32.0991, 34.8160\n32.0995, 34.8170\n32.1002, 34.8178"); await page.click("#rtApply");
-    await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn");
-    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner"), null, { timeout: 150000 });
-    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
-    await page.check("#soraOk");
-    const [rd] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]);
-    const rp = path.join(OUT, "sora-route.docx"); await rd.saveAs(rp);
-    const rplain = (await (await JZ.loadAsync(fs.readFileSync(rp))).file("word/document.xml").async("string")).replace(/<[^>]+>/g, " ");
-    check("נוהל סיכונים: מצב נתיב — המסמך מתאר נתיב באורך ובכמות נקודות", /נתיב באורך\s+\d/.test(rplain) && !/עיגול ברדיוס/.test(rplain), rplain.replace(/\s+/g, " ").match(/נתיב באורך[^;]{0,60}/) ? rplain.replace(/\s+/g, " ").match(/נתיב באורך[^;]{0,60}/)[0] : "");
-    check("נוהל סיכונים: אין שגיאת JS בדף", errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0, errs.join(" | "));
-    console.log("console errors:", errs.length ? errs.join(" | ") : "none");
-    await ctx.close();
-  }
-  { // כלי טיס בשמות עוינים: מוצגים כטקסט, בלי הרצת קוד ובלי זיהום אב-טיפוס; כמה כלי טיס יחד
-    const errs = [], { ctx, page } = await newPage(browser);
-    page.on("console", m => { if (m.type() === "error") errs.push(m.text()); }); page.on("dialog", d => { errs.push("dialog: " + d.message()); d.dismiss(); });
-    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
-    const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js"));
-    const flat = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&").replace(/[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");
-    const HOSTILE = ["<img src=x onerror=window.__pwn=1>", "__proto__", "constructor"];
-    for (const n of HOSTILE) { await page.fill("#acNew", n); await page.click("#acAdd"); }
-    await readyRequest(page, { aircraft: false });
-    const names = await page.evaluate(() => window.__REQ.S.res.inp.aircraft);
-    check("נוהל סיכונים: כלי טיס בשמות עוינים נבחרו בבקשה (יחד עם כלי נוסף)", names.length >= 3 && HOSTILE.every(h => names.includes(h)), JSON.stringify(names));
-    await page.evaluate(() => { document.getElementById("soraBox").open = true; });
-    check("נוהל סיכונים: השמות העוינים מוצגים כטקסט — אין תגית img בכרטיס, אין הרצת קוד, ואין זיהום אב-טיפוס", await page.evaluate(() => !document.querySelector("#soraBody img") && window.__pwn === undefined && ({}).dim === undefined && Object.prototype.hasOwnProperty.call(Object.prototype, "dim") === false && /<img src=x onerror/.test(document.getElementById("soraBody").textContent)));
-    const nIn = await page.locator('#soraBody input[data-k="dim"]').count();
-    check("נוהל סיכונים: שורת קלט לכל כלי טיס שנבחר", nIn === names.length, nIn + " מול " + names.length);
-    for (let i = 0; i < nIn; i++) for (const [k, v] of [["dim", "1.2"], ["speed", "20"], ["mtom", "5"]]) { const el = page.locator('#soraBody input[data-k="' + k + '"]').nth(i); await el.fill(v); await el.dispatchEvent("change"); }
-    check("נוהל סיכונים: אחרי מילוי הערכים לכל כלי הטיס — הסיכום מציג שורה לכל כלי והורדה אפשרית", await page.evaluate(n => document.querySelectorAll("#soraSummary div").length >= n + 2 && !document.getElementById("soraDl").disabled, names.length), await page.textContent("#soraSummary"));
-    await page.check("#soraOk");
-    const [d1] = await Promise.all([page.waitForEvent("download"), page.click("#soraDl")]); const p1 = path.join(OUT, "sora-hostile.docx"); await d1.saveAs(p1);
-    const x1 = await (await JZ.loadAsync(fs.readFileSync(p1))).file("word/document.xml").async("string");
-    check("נוהל סיכונים: ב-Word השמות העוינים מוצפנים כטקסט (אין תגית גולמית), וכל כלי טיס מופיע", !/<img/.test(x1) && flat(x1.replace(/<[^>]+>/g, "")).includes("<imgsrc=xonerror=window.__pwn=1>") && flat(x1.replace(/<[^>]+>/g, "")).includes("__proto__") && flat(x1.replace(/<[^>]+>/g, "")).includes("constructor"), "");
-    // כלי אחד שונה (ערך מחוץ ל-SORA): ההערכה כולה חסומה והסיבה מוצגת
-    await page.locator('#soraBody input[data-k="dim"]').first().fill("60"); await page.locator('#soraBody input[data-k="dim"]').first().dispatchEvent("change");
-    await page.locator('#soraBody input[data-k="speed"]').first().fill("30"); await page.locator('#soraBody input[data-k="speed"]').first().dispatchEvent("change");
-    check("נוהל סיכונים: כלי טיס אחד מחוץ ל-SORA — אזהרה, בלי SAIL מכריע, והורדה נעולה", await page.evaluate(() => { const t = document.getElementById("soraSummary").textContent; return /מחוץ ל-SORA/.test(t) && /SAIL מכריע: ?לא נקבע/.test(t) && document.getElementById("soraDl").disabled; }), (await page.textContent("#soraSummary")).slice(0, 300));
-    // התנתקות: הדף נטען מחדש והכרטיס מוסתר וריק
-    await page.click("#ubOut"); await page.waitForSelector("#authForm"); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
-    await login(page);
-    check("נוהל סיכונים: אחרי התנתקות וכניסה מחדש הכרטיס מוסתר וריק", await page.evaluate(() => { const b = document.getElementById("soraBox"); return !!b && b.hidden && document.getElementById("soraBody").innerHTML === ""; }));
-    check("נוהל סיכונים: אין שגיאת JS ואין חלון קופץ (כלי טיס עוינים)", errs.filter(e => !/favicon|Failed to load resource/.test(e)).length === 0, errs.join(" | "));
-    await ctx.close();
-  }
-  { // דגל features.sora=false: אין כרטיס כלל
-    const { ctx, page } = await newPage(browser, { features: { sora: false } });
-    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
-    await readyRequest(page, {});
-    check("נוהל סיכונים: דגל כבוי ← אין כרטיס בדף", await page.evaluate(() => !document.getElementById("soraBox")));
-    await ctx.close();
+    /* ===== "בדיקת התכנות ונוהל סיכונים מורחב" (features.sora; js/soraui.js) — הזרימה הסופית, בדפדפן אמיתי מול הדף האמיתי ושרת Apps Script המדומה (backupFile לפי חוזה SPEC §2).
+       עקרונות: (א) אופט-אין — שורה דקה אחת עד הלחיצה, ובלי חישוב / משיכה / טקסט SORA / מצב; (ב) אחרי הלחיצה התקדמות וביטול, תוצאה עם שבבים (GRC / ARC / SAIL / Containment / OSO) וקיפול "ערכים שנקבעו אוטומטית";
+       (ג) שינוי ערך של המטיס ← חלון הצהרה (הנוסח מ-config sora.override_declaration) ו-Word שרושם את ערך המערכת ואחריו את שינוי המטיס; (ד) לא ניתן / חסום ← אין כפתור פעיל וסיבה; כלי טיס שאינו ברשימה ← שדות חובה;
+       (ה) תיבת אישור ← "הכן נוהל סיכונים מורחב (Word)"; כל שינוי בבקשה או בבחירה מבטל את האישור / מסמן ישן; (ו) ההורדה עוברת קודם בגיבוי בדרייב (H.backup), וכשל גיבוי ← בלי הורדה והודעה מתחת לכפתור;
+       (ז) אף בייט של SORA לא נכנס לתיקיית הבקשה ולא למייל; (ח) שמות עוינים אינרטיים; (ט) מודול שנכשל / חסר אינו שובר את הדוח הרגיל; (י) ZIP מגובה; מקלדת / מיקוד; נייד 360. כל סעיף מבודד (sec): חריגה נרשמת ככישלון והשאר ממשיכים.
+       E2E_SORA_ONLY="A,C": רק הסעיפים האלה (לבדיקת מוטציות). ===== */
+    const JZs = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js")), SORA = require(path.join(ROOT, "members-k38p", "requests", "js", "sora.js")), TX = SORA.TEXT;
+    const sha = b => crypto.createHash("sha256").update(b).digest("hex");
+    const CFGJ = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p", "requests", "config.json"), "utf8")), DECL = (CFGJ.sora || {}).override_declaration || {};
+    const ONLY = process.env.E2E_SORA_ONLY ? process.env.E2E_SORA_ONLY.split(",").map(x => x.trim()) : null;
+    const sec = async (name, fn) => { if (ONLY && !ONLY.includes(name.split(" ")[0])) return; try { await fn(); } catch (e) { check("נוהל סיכונים: סעיף " + name + " לא הסתיים (חריגה)", false, String((e && e.message) || e).split("\n")[0].slice(0, 240)); } };
+    const ck = (n, ok, d) => check("נוהל סיכונים: " + n, ok, d);
+    const SORA_NM = /נוהל סיכונים SORA 2\.5\.docx$/, SORA_ENTRY = /SORA 2\.5\.docx$/;
+    const dmy = () => { const [y, m, d] = ilYmd(Date.now()).split("-"); return d + "." + m + "." + y; };
+    const flatS = t => t.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'").replace(/&amp;/g, "&").replace(/[\s\u200E\u200F\u202A-\u202E\u2066-\u2069]/g, "");   // טקסט המסמך בלי רווחים ובלי תווי כיווניות (המסמך מפצל ריצות)
+    let nDl = 0;
+    // מרגל: כל קריאה לפונקציה של ReqSora / ReqAirspace נרשמת ב-window.__spy (עטיפה בהשמה, לפני שכל סקריפט אחר רץ); מדמה את "הלחיצה היא המחשבת" בדפדפן אמיתי
+    const SPY_INIT = () => { const wrap = name => { let v; Object.defineProperty(window, name, { configurable: true, get: () => v, set: x => { v = x && typeof x === "object" ? new Proxy(x, { get(t, k) { const f = t[k]; return typeof f === "function" ? function () { (window.__spy = window.__spy || []).push(name + "." + String(k)); return f.apply(t, arguments); } : f; } }) : x; } }); }; wrap("ReqSora"); wrap("ReqAirspace"); };
+    const openS = async (o, init, pre) => {
+      o = o || {}; if (!o.keepAdv) o.features = Object.assign({ advisories: false }, o.features);   // ההודעות והתזכורות (ui.js) מושכות בעצמן את אותו data/airspace.json באותה כתובת — כאן כבויות כדי שספירת המשיכות תהיה של הכרטיס בלבד; סעיף A השני בודק אותן דלוקות
+      const { ctx, page } = await newPage(browser, o), errs = []; page._errs = errs; page._o = o; page._dl = 0;
+      page.on("console", m => { if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) errs.push(m.text()); });
+      page.on("dialog", d => { errs.push("dialog: " + d.message()); d.dismiss().catch(() => {}); });
+      page.on("download", () => { page._dl++; });
+      if (init) await page.addInitScript(init);
+      if (pre) await pre(page);
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+      return { ctx, page };
+    };
+    const peek = page => page.evaluate(() => (window.ReqSoraUI && window.ReqSoraUI.peek ? window.ReqSoraUI.peek() : null));
+    const T = (page, id) => page.evaluate(i => { const e = document.getElementById(i); return e ? e.textContent.replace(/\s+/g, " ").trim() : null; }, id);
+    const HID = (page, id) => page.evaluate(i => { const e = document.getElementById(i); return !e || e.hidden || !!e.closest("[hidden]"); }, id);
+    const ACT = page => page.evaluate(() => (document.activeElement && document.activeElement.id) || (document.activeElement ? document.activeElement.tagName : ""));
+    const waitDone = (page, ms) => page.waitForFunction(() => { const p = window.ReqSoraUI.peek(); return p.ready || p.failed; }, null, { timeout: ms || 90000 });
+    const runSora = async (page, ms) => { await page.click("#soraGo"); await waitDone(page, ms); };
+    const scanOk = async (page) => { await runSora(page); const p = await peek(page); if (!p.ready) throw new Error("הבדיקה לא הסתיימה בתוצאה: " + JSON.stringify(p) + " " + (await T(page, "soraFailBox"))); };
+    const row = (page, k) => page.locator('#soraBox [data-k="' + k + '"]');
+    const rowVal = async (page, k) => ((await row(page, k).locator(".sval").first().textContent()) || "").replace(/\s+/g, " ").trim();
+    const openVals = async page => { if (!(await page.evaluate(() => document.getElementById("soraVals").open))) await page.locator("#soraVals > summary").click(); };
+    const setV = async (page, k, v) => {
+      const r = row(page, k); if (await r.locator(".sed").first().isHidden()) await r.locator(".sedit").first().click();
+      const c = r.locator("select, input").first(), ty = await c.getAttribute("type");
+      if (ty === "checkbox") await c.setChecked(!!v); else if (ty === "text") { await c.fill(String(v)); await c.dispatchEvent("change"); } else await c.selectOption(String(v));
+    };
+    const force = (page, id) => page.evaluate(i => document.getElementById(i).click(), id);   // לחיצה תוכנתית (כפתור מושבת אינו מגיב — בדיקה שהשבתה אמיתית)
+    const sbk = page => page._calls.backups.filter(b => SORA_NM.test(b.body.name));
+    const tree = page => bkState(page._env).folders;
+    const treeFile = (page, name) => { for (const f of tree(page)) for (const x of f.files) if (x.name === name) return x; return null; };
+    const readDoc = p => { const bytes = fs.readFileSync(p); return JZs.loadAsync(bytes).then(async z => { const xml = await z.file("word/document.xml").async("string"), plain = xml.replace(/<[^>]+>/g, " "); return { xml, plain, flat: flatS(plain) }; }); };
+    const dlFile = async (page, sel, o) => { o = o || {}; const click = Date.now(), [d] = await Promise.all([page.waitForEvent("download", { timeout: o.timeout || 40000 }), page.click(sel)]), t = Date.now(), name = d.suggestedFilename(), p = path.join(OUT, "sora-" + (++nDl) + (/\.zip$/.test(name) ? ".zip" : ".docx")); await d.saveAs(p); const bytes = fs.readFileSync(p); return { name, path: p, bytes, sha: sha(bytes), t, click }; };
+    const dlS = async (page, sel) => { const f = await dlFile(page, sel || "#soraDl"); return Object.assign(f, await readDoc(f.path)); };
+    const noDl = async (page, ms) => { const n0 = page._dl; await page.waitForTimeout(ms || 1200); return page._dl === n0; };
+    const errTxt = page => T(page, "soraErr");
+    const waitErr = (page, ms) => page.waitForFunction(() => { const e = document.getElementById("soraErr"); return !!e && e.textContent.trim().length > 0; }, null, { timeout: ms || 60000 });
+    const hasHe = t => /[\u0590-\u05FF]/.test(t || "");
+    const ovf = page => page.evaluate(() => { const W = document.documentElement.clientWidth, bad = [...document.querySelectorAll("#soraBox *, .soraDlgBack *")].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > W + 1 || r.left < -1); }).map(e => (e.id || e.className || e.tagName) + ""); return { sw: document.documentElement.scrollWidth, W, bad: bad.slice(0, 5), n: bad.length }; });
+    const rerun = async (page) => { await page.evaluate(() => { window.__r0 = window.__REQ.S.res; }); await page.click("#runBtn"); await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res !== window.__r0 && !window.__REQ.S.running && document.querySelector("#gate .banner") && !window.__REQ.S.stale, null, { timeout: 150000 }); };
+
+    /* ---- A. אופט-אין: עד הלחיצה שורה דקה אחת ושום דבר לא מחושב / נמשך / מוצג / נשמר; הלחיצה מחשבת בדיוק פעם אחת (3 שאילתות Overpass, airspace.json אחד, בדיקת מרחב אחת); מבנה התוצאה ---- */
+    await sec("A opt-in", async () => {
+      const { ctx, page } = await openS({}, SPY_INIT), C = page._calls;
+      ck("לפני שיש בקשה בדוח הכרטיס מוסתר", await page.evaluate(() => { const b = document.getElementById("soraBox"); return !!b && b.hidden; }));
+      ck("מיד אחרי ההתחברות (לפני כל ניתוח): אפס משיכות של airspace.json ואפס שאילתות סריקה — הכרטיס לא מושך כלום בהרכבה", C.air.length === 0 && (C.sora || []).length === 0, "air=" + C.air.length);
+      await readyRequest(page, {});
+      const spyS = () => page.evaluate(() => (window.__spy || []).filter(x => /^ReqSora\./.test(x))), spyA = () => page.evaluate(() => (window.__spy || []).filter(x => x === "ReqAirspace.check").length);
+      await page.waitForTimeout(2500);   // זמן לכל חישוב / משיכה "עצמאי" שהיה יוצא מעצמו (אסור שיצא)
+      const bar = await page.evaluate(() => { const b = document.getElementById("soraBox"), a = document.getElementById("actions"), r = b.getBoundingClientRect(); return { shown: !b.hidden, before: !!(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING), h: Math.round(r.height), btns: [...b.querySelectorAll("button")].filter(x => x.getClientRects().length > 0).map(x => x.id), title: (document.getElementById("soraTitle") || {}).textContent || "", go: (document.getElementById("soraGo") || {}).textContent || "", resEmpty: document.getElementById("soraRes").hidden && document.getElementById("soraRes").childNodes.length === 0, prog: document.getElementById("soraProg").hidden, fail: document.getElementById("soraFail").hidden, boxTxt: b.innerText.replace(/\s+/g, " "), body: document.body.innerText }; });
+      ck("אחרי ההרצה הרגילה מוצגת שורה דקה אחת לפני סעיף ההפקות: כותרת, שורה קצרה וכפתור אחד בלבד ״בדיקת התכנות ונוהל סיכונים מורחב״", bar.shown && bar.before && bar.btns.join() === "soraGo" && bar.go === "בדיקת התכנות ונוהל סיכונים מורחב" && /נוהל סיכונים מורחב/.test(bar.title) && bar.h > 0 && bar.h <= 150, JSON.stringify({ h: bar.h, btns: bar.btns, go: bar.go }));
+      ck("עד הלחיצה אין בדף שום תוצאה: אין תוצאה / התקדמות / כשל, ואין בדף מילות SORA של תוצאה (SAIL, Containment, OSO, iGRC)", bar.resEmpty && bar.prog && bar.fail && !/SAIL|Containment|OSO|iGRC/.test(bar.body) && !/SAIL|Containment|OSO|iGRC/.test(bar.boxTxt), bar.boxTxt.slice(0, 160));
+      const a0 = C.air.filter(x => /airspace\.json\?_=/.test(x.url)).length, ac0 = await spyA(), p0 = await peek(page), refs0 = await page.evaluate(() => window.ReqSoraUI.peek.refs());
+      ck("עד הלחיצה: אפס שאילתות סריקה (Overpass: מבנים / ישובים / מקומות התקהלות), אפס משיכות של airspace.json בחתימת הסריקה, אפס בקשות jarus, ואף פונקציה של ReqSora לא נקראה", C.sora === undefined || C.sora.length === 0 ? (a0 === 0 && C.jarus.length === 0 && (await spyS()).length === 0) : false, JSON.stringify({ sora: (C.sora || []).length, air: a0, jarus: C.jarus.length, spy: (await spyS()).slice(0, 4) }));
+      ck("עד הלחיצה לא נשמר מצב: אין תוצאה, אין שורות, אפס הפניות, ואין זכר ל-SORA באחסון המקומי / ההפעלה", !p0.ready && !p0.scanning && !p0.failed && !p0.modal && p0.rows === 0 && refs0 === 0 && (await page.evaluate(() => [localStorage, sessionStorage].every(s => { for (let i = 0; i < s.length; i++) { const k = s.key(i); if (/sora/i.test(k) || /SAIL|OSO#|iGRC/.test(s.getItem(k) || "")) return false; } return true; }))), JSON.stringify(p0));
+      // הלחיצה
+      await runSora(page);
+      const kinds = (C.sora || []).map(x => x.kind).sort().join(","), airs = C.air.filter(x => /\/members-k38p\/data\/airspace\.json\?_=\d+$/.test(x.url)), spy1 = (await spyS()).map(x => x.replace("ReqSora.", ""));
+      ck("הלחיצה מחשבת בדיוק פעם אחת: שלוש שאילתות סריקה (מבנים, ישובים, מקומות התקהלות), משיכה אחת של data/airspace.json (מאותו מקור), בדיקת מרחב אווירי אחת, ואף בקשת jarus", kinds === "buildings,places,venues" && airs.length === 1 && (await spyA()) === ac0 + 1 && C.jarus.length === 0, kinds + " | air=" + airs.length + " | check " + ac0 + "→" + (await spyA()));
+      ck("הלחיצה מפעילה את המודל: buildScanQueries → parseScan → autoDetect → defaultSel → buildModel", ["buildScanQueries", "parseScan", "autoDetect", "defaultSel", "buildModel"].every(f => spy1.includes(f)), spy1.filter((x, i) => spy1.indexOf(x) === i).join(","));
+      const R = await page.evaluate(() => { const g = id => { const e = document.getElementById(id); return e ? e.textContent.replace(/\s+/g, " ").trim() : null; }, top = id => { const e = document.getElementById(id); return e ? Math.round(e.getBoundingClientRect().top + scrollY) : -1; };
+        return { verdict: g("soraVerdict"), vcls: document.getElementById("soraVerdict").className, chips: [...document.querySelectorAll("#soraChips .schip")].map(c => [c.querySelector(".sk").textContent, c.querySelector("b").textContent]), uas: [...document.querySelectorAll("#soraUas li")].map(l => ({ bdi: [...l.querySelectorAll("bdi")].map(b => b.textContent), t: l.textContent })), ac: window.__REQ.S.res.inp.aircraft,
+          order: ["soraVerdict", "soraChips", "soraDl"].map(top), valsTop: top("soraVals"), advTop: top("soraAdv"), valsOpen: document.getElementById("soraVals").open, advOpen: document.getElementById("soraAdv").open, infoOpen: document.querySelector("#soraBox .sinfo").open, valsSum: g("soraValsSum"),
+          keys: [...document.querySelectorAll("#soraVals [data-k]")].map(r => r.getAttribute("data-k")), airNoteHidden: document.getElementById("soraAirNote").hidden, ok: !!document.getElementById("soraOk") && !document.getElementById("soraOk").checked && !document.getElementById("soraOk").closest("label").hidden, dlOn: !document.getElementById("soraDl").disabled, dlTxt: g("soraDl"), dlMsg: g("soraDlMsg"), active: document.activeElement.id, go: g("soraGo"), noteHidden: document.getElementById("soraNote").hidden }; });
+      ck("התוצאה: פסק דין ״ניתן להכין נוהל סיכונים מורחב״ (באנר ירוק), והמיקוד עבר אל פסק הדין", R.verdict === "ניתן להכין נוהל סיכונים מורחב" && /\bok\b/.test(R.vcls) && R.active === "soraVerdict", R.verdict + " | " + R.vcls + " | focus=" + R.active);
+      ck("שבבי התוצאה לפי הסדר: GRC, ARC, SAIL, Containment, OSO — עם ערכים (GRC ו-OSO מספריים, ARC אות, SAIL ספרה רומית)", R.chips.map(c => c[0]).join() === "GRC,ARC,SAIL,Containment,OSO" && /^\d+$/.test(R.chips[0][1]) && /^[A-D]$/.test(R.chips[1][1]) && /^(I|II|III|IV|V|VI)$/.test(R.chips[2][1]) && R.chips[3][1].length > 1 && /^\d+$/.test(R.chips[4][1]) && +R.chips[4][1] > 0, JSON.stringify(R.chips));
+      ck("שורה לכל כלי טיס: השם ב-<bdi>, ״iGRC n → GRC n״ ו-״SAIL: X״ בבידוד LTR", R.uas.length === R.ac.length && R.uas.every((u, i) => u.bdi[0] === R.ac[i] && /iGRC \d+ → GRC \d+/.test(u.t) && /SAIL: [IVX]+/.test(u.t)), JSON.stringify(R.uas));
+      ck("סדר התוצאה: פסק דין ← שבבים ← כפתור ״הכן נוהל סיכונים מורחב (Word)״ ← ערכים (קפול) ← הגדרות מתקדמות; הכפתור פעיל (ממתין לאישור) והודעת המצב מתחתיו ריקה", R.order[0] < R.order[1] && R.order[1] < R.order[2] && R.order[2] < R.valsTop && R.valsTop < R.advTop && R.dlOn && R.dlTxt === "הכן נוהל סיכונים מורחב (Word)" && R.dlMsg === "", JSON.stringify(R.order) + " " + R.valsTop + " " + R.advTop);
+      ck("״ערכים שנקבעו אוטומטית (9) — הצג / שנה״ סגור כברירת מחדל, וכך גם ההגדרות המתקדמות ו״מה נבדק ומה לא״; תשעה ערכי מערכת בדיוק", !R.valsOpen && !R.advOpen && !R.infoOpen && R.valsSum === "ערכים שנקבעו אוטומטית (9) — הצג / שנה" && R.keys.join() === "density,adjPop,assembly,air.airportEnv,air.controlled,air.classBCD,air.modeS,air.urban,air.atypical", R.valsSum + " | " + R.keys.join());
+      ck("תיבת האישור גלויה ולא מסומנת, אין הודעת ״בוטל / שונה״, מרחב אווירי נטען (אין באנר הנחה שמרנית)", R.ok && R.noteHidden && R.airNoteHidden && R.go === "בדיקה מחדש", JSON.stringify({ ok: R.ok, note: R.noteHidden, air: R.airNoteHidden, go: R.go }));
+      await openVals(page);
+      const V = await page.evaluate(() => ({ edits: [...document.querySelectorAll("#soraVals .sedit")].map(b => b.textContent), basis: document.querySelector('#soraVals [data-k="density"] .sbasis').textContent.replace(/\s+/g, " "), badges: [...document.querySelectorAll("#soraVals .sbadge")].filter(b => !b.hidden).length, vals: [...document.querySelectorAll("#soraVals .sval")].map(x => x.textContent.trim()) }));
+      ck("אחרי פתיחת הקיפול: לכל ערך מערכת כפתור ״שינוי״, ושום ערך אינו מסומן ״שונה על ידי המטיס״; בסיס הצפיפות מציג את ספירת המבנים של המערכת (״נקבע אוטומטית: … 340 מבנים״)", V.edits.length === 9 && V.edits.every(x => x === "שינוי") && V.badges === 0 && /נקבע אוטומטית/.test(V.basis) && /340/.test(V.basis) && V.vals.every(x => x.length > 0), V.basis.slice(0, 120));
+      ck("אין שגיאת JS ואין חלון קופץ (פתיחה, לחיצה ותוצאה)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- A (הודעות דלוקות). ההודעות והתזכורות (ui.js) מושכות את airspace.json בעצמן אחרי הניתוח, באותה כתובת. הכרטיס מוסיף משיכה אחת בדיוק רק אחרי הלחיצה, ושום דבר בהרכבה ---- */
+    await sec("A advisories-on", async () => {
+      const { ctx, page } = await openS({ keepAdv: true }, SPY_INIT), C = page._calls;
+      const airN = () => C.air.filter(x => /\/members-k38p\/data\/airspace\.json\?_=\d+$/.test(x.url)).length, spyA = () => page.evaluate(() => (window.__spy || []).filter(x => x === "ReqAirspace.check").length);
+      ck("הודעות דלוקות: מיד אחרי ההתחברות לכל היותר משיכה אחת של airspace.json (של ההודעות עצמן; הן מושכות בעליית הדף) ואין שאילתות סריקה", C.air.length <= 1 && (C.sora || []).length === 0, "air=" + C.air.length);
+      await readyRequest(page, {}); await page.waitForTimeout(2500);
+      const a0 = airN(), ac0 = await spyA();
+      ck("הודעות דלוקות, לפני הלחיצה: לכל היותר משיכה אחת (של ההודעות עצמן), אפס שאילתות סריקה, בדיקת המרחב האווירי של הכרטיס לא נקראה", a0 <= 1 && (C.sora || []).length === 0 && C.jarus.length === 0, "air=" + a0 + " sora=" + (C.sora || []).length);
+      await runSora(page);
+      ck("הודעות דלוקות: הלחיצה מוסיפה בדיוק משיכה אחת של airspace.json, שלוש שאילתות סריקה ובדיקת מרחב אחת", airN() === a0 + 1 && (C.sora || []).map(x => x.kind).sort().join() === "buildings,places,venues" && (await spyA()) === ac0 + 1, "air " + a0 + "→" + airN() + " check " + ac0 + "→" + (await spyA()));
+      ck("אין שגיאת JS ואין חלון קופץ (הודעות דלוקות)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- B. התקדמות וביטול: מצב סריקה (טקסט, רמז, ביטול, מיקוד), ביטול ללא תוצאה מאוחרת וללא משיכת airspace.json, ושינוי בבקשה באמצע סריקה ← ביטול; לחיצה חדשה מחשבת על הבקשה החדשה ---- */
+    await sec("B scan", async () => {
+      const { ctx, page } = await openS({}), C = page._calls;
+      await readyRequest(page, {});
+      let release; const gate = new Promise(r => { release = r; }); page._soraHold = () => gate;
+      await page.click("#soraGo"); await page.waitForSelector("#soraProg", { state: "visible", timeout: 10000 }); await page.waitForTimeout(1300);
+      const s = await page.evaluate(() => ({ prog: document.getElementById("soraProgTxt").textContent, status: document.getElementById("soraStatus").textContent, role: document.getElementById("soraStatus").getAttribute("role"), live: document.getElementById("soraStatus").getAttribute("aria-live"), progTxt: document.getElementById("soraProg").innerText, cancel: !document.getElementById("soraCancel").hidden && document.getElementById("soraCancel").getClientRects().length > 0, goDis: document.getElementById("soraGo").disabled, active: document.activeElement.id, res: document.getElementById("soraRes").hidden, p: window.ReqSoraUI.peek(), bar: !!document.querySelector("#soraProg .sbar") }));
+      ck("אחרי הלחיצה: מצב ״בודק…״ עם פס התקדמות, הרמז ״עד דקה״, כפתור ״ביטול״ גלוי, כפתור הבדיקה מושבת והמיקוד עבר לביטול; אין תוצאה", /^בודק…/.test(s.prog) && /OpenStreetMap/.test(s.prog) && /עד דקה/.test(s.progTxt) && s.bar && s.cancel && s.goDis && s.active === "soraCancel" && s.res && s.p.scanning, JSON.stringify({ prog: s.prog, active: s.active, scanning: s.p.scanning }));
+      ck("הכרזת קורא מסך: אזור status מנומס (יחיד) מכריז על שלב הבדיקה", s.role === "status" && s.live === "polite" && /^בודק…/.test(s.status), s.status);
+      const nHeld = (C.sora || []).length, airHeld = C.air.filter(x => /\?_=/.test(x.url)).length;
+      ck("בזמן הסריקה (שאילתות חסומות): שאילתות הסריקה יוצאות בהפרשי זמן (לא כולן בבת אחת) ו-airspace.json עדיין לא נמשך (הוא אחרי השלמת הסריקה)", nHeld >= 2 && nHeld <= 3 && airHeld === 0, "sora=" + nHeld + " air=" + airHeld);
+      await force(page, "soraAskYes"); await page.waitForTimeout(2000);   // לחיצה בכוח על ״כן, בדוק מחדש״ (כפתור מוסתר) באמצע סריקה
+      ck("לחיצה בכוח על ״כן, בדוק מחדש״ באמצע סריקה אינה מתחילה סריקה נוספת: בדיוק שלוש שאילתות (של הסריקה הראשונה) והסריקה עדיין רצה", (C.sora || []).length === 3 && (await peek(page)).scanning === true, "sora=" + (C.sora || []).length + " " + JSON.stringify(await peek(page)));
+      await page.click("#soraCancel");
+      const c1 = await page.evaluate(() => ({ prog: document.getElementById("soraProg").hidden, note: document.getElementById("soraNote").textContent.trim(), noteVis: !document.getElementById("soraNote").hidden, goDis: document.getElementById("soraGo").disabled, go: document.getElementById("soraGo").textContent, active: document.activeElement.id, p: window.ReqSoraUI.peek() }));
+      ck("ביטול: ההתקדמות נעלמת, מוצגת ״הבדיקה בוטלה.״, הכפתור חוזר לפעול בנוסח המקורי והמיקוד חוזר אליו", c1.prog && c1.noteVis && c1.note === "הבדיקה בוטלה." && !c1.goDis && c1.go === "בדיקת התכנות ונוהל סיכונים מורחב" && c1.active === "soraGo" && !c1.p.scanning && !c1.p.ready, JSON.stringify(c1));
+      release(); await page.waitForTimeout(3000);
+      const late = await peek(page);
+      ck("תשובות שמגיעות אחרי הביטול נזרקות: אין תוצאה, אין כשל, אין סריקה חדשה, ו-airspace.json לא נמשך", !late.ready && !late.failed && !late.scanning && (await HID(page, "soraRes")) && C.sora.length <= 3 && C.air.filter(x => /\?_=/.test(x.url)).length === 0, JSON.stringify(late) + " sora=" + C.sora.length);
+      page._soraHold = null;
+      await scanOk(page);
+      ck("לחיצה חדשה אחרי ביטול: תוצאה מלאה, הודעת הביטול נמחקת, ושלוש שאילתות חדשות", (await HID(page, "soraNote")) && (await ACT(page)) === "soraVerdict" && C.sora.length >= nHeld + 3 && C.sora.length <= 6 + 3 && C.air.filter(x => /\?_=/.test(x.url)).length === 1, "sora=" + C.sora.length);
+      // שינוי בבקשה באמצע סריקה: הסריקה מבוטלת, תוצאה מאוחרת נזרקת, ולחיצה חדשה חלה על הבקשה החדשה
+      let rel2; const gate2 = new Promise(r => { rel2 = r; }); page._soraHold = () => gate2;
+      const sBefore = C.sora.length, aBefore = C.air.filter(x => /\?_=/.test(x.url)).length;
+      await page.click("#soraGo"); await page.waitForSelector("#soraProg", { state: "visible", timeout: 10000 });
+      await page.fill("#radius", "250"); await rerun(page);
+      await page.waitForFunction(() => !window.ReqSoraUI.peek().scanning, null, { timeout: 20000 }).catch(() => {});
+      const m = await page.evaluate(() => ({ note: document.getElementById("soraNote").textContent.trim(), prog: document.getElementById("soraProg").hidden, p: window.ReqSoraUI.peek(), res: document.getElementById("soraRes").hidden }));
+      ck("שינוי בבקשה (רדיוס 200 → 250 והרצה מחדש) באמצע סריקה: הסריקה מבוטלת, ״הבקשה שונתה — הבדיקה בוטלה״, אין תוצאה", /הבקשה שונתה/.test(m.note) && m.prog && !m.p.scanning && !m.p.ready && m.res, JSON.stringify(m));
+      rel2(); await page.waitForTimeout(3000);
+      const m2 = await peek(page);
+      ck("אחרי שחרור התשובות של הסריקה שבוטלה: עדיין אין תוצאה ואין משיכת airspace.json שלה (תוצאה מאוחרת על בקשה ישנה נזרקת)", !m2.ready && !m2.failed && !m2.scanning && C.air.filter(x => /\?_=/.test(x.url)).length === aBefore && C.sora.length - sBefore <= 3, JSON.stringify(m2) + " sora+" + (C.sora.length - sBefore));
+      page._soraHold = null;
+      await scanOk(page); await page.check("#soraOk");
+      const w = await dlS(page);
+      ck("הלחיצה החדשה חושבה על הבקשה החדשה: ה-Word מתאר עיגול ברדיוס 250 מ׳ (לא 200)", /עיגולברדיוס250מ/.test(w.flat) && !/עיגולברדיוס200מ/.test(w.flat), (w.plain.replace(/\s+/g, " ").match(/עיגול ברדיוס[^;]{0,30}/) || [""])[0]);
+      ck("אין שגיאת JS ואין חלון קופץ (ביטול, שינוי בקשה, לחיצה חוזרת)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- C. מחזור האישור וההורדה: ללא אישור אין הורדה; שינוי ערך (גם אם הוחזר) מבטל את האישור; שינוי בבקשה מסמן ישן וחוסם; הורדה = גיבוי לפני ההורדה, באותם בייטים, ובלי שום שמירה בתיקיית הבקשה ---- */
+    await sec("C confirm", async () => {
+      const o = {}, { ctx, page } = await openS(o), C = page._calls;
+      await readyRequest(page, {}); await scanOk(page);
+      await force(page, "soraDl"); await page.waitForTimeout(500);
+      ck("בלי תיבת האישור: לחיצה על ״הכן נוהל סיכונים מורחב (Word)״ אינה מורידה, אין גיבוי, ומוצגת ההנחיה ״יש לאשר את הנתונים״", page._dl === 0 && sbk(page).length === 0 && /יש לאשר את הנתונים/.test(await errTxt(page)), await errTxt(page));
+      await page.check("#soraOk");
+      ck("אחרי סימון התיבה האישור בתוקף (ללא הורדה עד הלחיצה)", (await peek(page)).confirmed === true && page._dl === 0, JSON.stringify(await peek(page)));
+      await openVals(page);
+      await setV(page, "density", "2");
+      const ch = await page.evaluate(() => ({ okHidden: document.getElementById("soraOk").closest("label").hidden, note: !document.getElementById("soraChgNote").hidden, p: window.ReqSoraUI.peek() }));
+      ck("שינוי ערך מבטל מיד את האישור ומחליף את התיבה בהודעה על הצהרת אחריות", ch.okHidden && ch.note && !ch.p.confirmed, JSON.stringify(ch));
+      await page.locator('#soraBox [data-k="density"] .srev').click();
+      const rv = await page.evaluate(() => ({ okVis: !document.getElementById("soraOk").closest("label").hidden, checked: document.getElementById("soraOk").checked, p: window.ReqSoraUI.peek() }));
+      ck("החזרת הערך לערך המערכת אינה מחזירה את האישור הישן: התיבה גלויה אך לא מסומנת, והאישור לא בתוקף", rv.okVis && !rv.checked && !rv.p.confirmed, JSON.stringify(rv));
+      await force(page, "soraDl"); await page.waitForTimeout(500);
+      ck("אחרי שינוי והחזרה בלי אישור חדש — אין הורדה ואין גיבוי, והנחיית האישור מוצגת", page._dl === 0 && sbk(page).length === 0 && /יש לאשר את הנתונים/.test(await errTxt(page)), await errTxt(page));
+      // שינוי בבקשה: האישור מתבטל, ההכנה נחסמת ומוסבר שהטופס שונה
+      await page.check("#soraOk"); await page.fill("#height", "81"); await page.waitForFunction(() => window.__REQ.S.stale === true, null, { timeout: 10000 });
+      const st = await page.evaluate(() => ({ ok: document.getElementById("soraOk").checked, dis: document.getElementById("soraDl").disabled, msg: document.getElementById("soraDlMsg").textContent.trim(), vcls: document.getElementById("soraVerdict").className, vt: document.getElementById("soraVerdict").textContent, p: window.ReqSoraUI.peek() }));
+      ck("שינוי בטופס הבקשה אחרי הבדיקה (גובה 80 → 81) מבטל את האישור, מסמן את התוצאה כישנה (באנר אזהרה עם הסיבה), ומשבית את הכפתור עם הסבר מתחתיו", !st.ok && st.dis && /הטופס שונה מאז הרצת הבדיקות/.test(st.msg) && /\bwarn\b/.test(st.vcls) && /הטופס שונה/.test(st.vt) && !st.p.confirmed, JSON.stringify(st));
+      await force(page, "soraDl"); await page.waitForTimeout(400);
+      ck("כפתור מושבת (בקשה ישנה): גם לחיצה תוכנתית אינה מורידה ואינה מגבה", page._dl === 0 && sbk(page).length === 0);
+      // החזרת הגובה והרצה מחדש על אותם נתונים: התוצאה נשמרת אך האישור שלה אינו חוזר (הבקשה "עברה עריכה")
+      await page.fill("#height", "80"); await rerun(page);
+      const rr = await page.evaluate(() => ({ ok: document.getElementById("soraOk").checked, p: window.ReqSoraUI.peek(), dis: document.getElementById("soraDl").disabled, note: document.getElementById("soraNote").hidden, vcls: document.getElementById("soraVerdict") && document.getElementById("soraVerdict").className }));
+      ck("הרצה מחדש על אותם נתונים: התוצאה נשמרת (בלי סריקה חדשה) והכפתור פעיל שוב, אבל האישור הקודם בוטל ויש לאשר מחדש", rr.p.ready && !rr.ok && !rr.p.confirmed && !rr.dis && rr.note && /\bok\b/.test(rr.vcls) && C.sora.length === 3, JSON.stringify(rr) + " sora=" + C.sora.length);
+      await force(page, "soraDl"); await page.waitForTimeout(400);
+      ck("אחרי ההרצה מחדש בלי אישור חדש אין הורדה", page._dl === 0 && sbk(page).length === 0);
+      // הורדה: גיבוי לפני ההורדה, באותם בייטים בדיוק
+      await page.check("#soraOk"); o.backupDelay = 600;
+      const w = await dlS(page); o.backupDelay = 0;
+      await page.waitForFunction(() => window.ReqSoraUI.peek().busy === false, null, { timeout: 20000 }); await page.waitForTimeout(400);   // ההכנה הסתיימה (גיבוי מאוחר אחרי ההורדה היה נספר כאן)
+      const bks = sbk(page), b = bks[0] || { body: {}, res: {}, t0: 0, t1: 0 }, rid = await page.evaluate(() => window.__REQ.S.rid), tf = treeFile(page, w.name), folder = tree(page)[0] || { name: "", acct: "" };
+      ck("הורדת ה-Word: backupFile אחד של הנוהל הסתיים לפני תחילת ההורדה וההורדה המתינה לו; אותו שם קובץ ואותה הורדה אחת", bks.length === 1 && b.t1 > 0 && b.t1 <= w.t && w.t - w.click >= 500 && page._dl === 1 && b.body.name === w.name && SORA_NM.test(w.name), "t1=" + b.t1 + " dl=" + w.t + " wait=" + (w.t - w.click) + " n=" + bks.length + " dls=" + page._dl);
+      ck("הגיבוי הצליח בשרת (created), והבייטים שבעץ הגיבוי זהים בדיוק לקובץ שירד (sha256)", b.res && b.res.ok === true && b.res.status === "created" && !!tf && tf.sha === w.sha, JSON.stringify(b.res) + (tf ? "" : " אין קובץ בגיבוי"));
+      // הורדה חוזרת של אותו מצב בדיוק: יורדת שוב, אך בלי גרסה חדשה בדרייב (הכפילות לפי אסימון הגרסה של הכרטיס — ה-Word אינו דטרמיניסטי ולכן גיבוב בייטים לא היה תופס)
+      await page.waitForTimeout(1300);
+      const wRe = await dlS(page); await page.waitForFunction(() => window.ReqSoraUI.peek().busy === false, null, { timeout: 20000 }); await page.waitForTimeout(400);
+      ck("הורדה חוזרת של אותו מצב ללא שינוי: יורדת שוב (עם גיבוי בכל מקרה לפני ההורדה), אך אין backupFile נוסף — אין גרסה חדשה בדרייב על כל לחיצה", page._dl === 2 && sbk(page).length === 1 && wRe.bytes.length > 3000, "dls=" + page._dl + " backups=" + sbk(page).length);
+      ck("גיבוי הנוהל: מזהה הבקשה של הדף, שם המבקש והיום כמו בשאר ההורדות, ותיקיית הגיבוי ״<מבקש> — dd.mm.yyyy״ של החשבון המחובר", b.body.rid === rid && /^[a-f0-9]{24}$/.test(b.body.rid) && b.body.who === "בודק ראשון" && b.body.day === ilYmd(Date.now()) && folder.name === "בודק ראשון — " + dmy() && folder.acct === ADMIN && /wordprocessingml/.test(b.body.mime), JSON.stringify({ rid: b.body.rid, who: b.body.who, day: b.body.day, folder: folder.name }));
+      const seqS = page._calls.all.map(x => x.a);
+      ck("הנוהל לא נכנס לתיקיית הבקשה ולא למייל: בהורדה אין saveBegin / saveFile / saveEnd / sendRequest, ואין תיקיית בקשה בדרייב", !seqS.some(a => /^(saveBegin|saveFile|saveEnd|sendRequest)$/.test(a)) && reqFolders(page._env).length === 0 && page._env.mails.length === 0, seqS.filter(a => a !== "backupFile").join(","));
+      ck("אחרי ההורדה: ״הקובץ הורד.״ מתחת לכפתור, אין שגיאה, והכפתור פעיל בנוסח המקורי", (await T(page, "soraDlMsg")) === "הקובץ הורד." && (await errTxt(page)) === "" && (await T(page, "soraDl")) === "הכן נוהל סיכונים מורחב (Word)" && !(await page.evaluate(() => document.getElementById("soraDl").disabled)), await T(page, "soraDlMsg"));
+      ck("תוכן המסמך ללא שינויים: סעיפי המערכת, ״לא בוצעו שינויים בנתוני המערכת״, יעדי OSO ו-Flight Geography; בלי נוסח הצהרת אחריות", w.flat.includes(flatS(TX.systemSection)) && w.flat.includes(flatS(TX.noChanges)) && w.plain.includes("OSO#01") && w.plain.includes("Flight Geography") && !w.flat.includes(flatS(DECL.text || "∅")), w.plain.replace(/\s+/g, " ").slice(0, 100));
+      // שינוי בבחירת כלי הטיס (שדה "רך": res.inp.aircraft משתנה במקום אחרי 450 מ״ש) ובקשר העין: התוצאה נזרקת (החתימה השתנתה), האישור וההצהרה נמחקים, ולא מתחילה סריקה מעצמה
+      await page.check("#soraOk"); const sC = C.sora.length;
+      const acOther = await page.evaluate(() => { const bx = [...document.querySelectorAll('input[name="ac"]')].find(x => !x.checked); if (bx) { bx.click(); return bx.value; } return ""; });
+      await page.waitForFunction(() => !window.ReqSoraUI.peek().ready, null, { timeout: 10000 }).catch(() => {});
+      const sa = await page.evaluate(() => ({ p: window.ReqSoraUI.peek(), note: document.getElementById("soraNote").textContent.trim(), res: document.getElementById("soraRes").hidden && document.getElementById("soraRes").childNodes.length === 0, go: document.getElementById("soraGo").textContent, refs: window.ReqSoraUI.peek.refs() }));
+      ck("הוספת כלי טיס לבקשה (" + acOther + ") אחרי התוצאה: התוצאה והאישור נזרקים (״הבקשה שונתה — הבדיקה בוטלה״), הכרטיס חוזר לשורה הדקה, אין סריקה אוטומטית וההפניות נוקו", acOther !== "" && !sa.p.ready && !sa.p.confirmed && /הבקשה שונתה/.test(sa.note) && sa.res && sa.go === "בדיקת התכנות ונוהל סיכונים מורחב" && C.sora.length === sC && sa.refs === 0, JSON.stringify(sa));
+      await scanOk(page); await page.check("#soraOk");
+      await page.selectOption("#vlos", "no");
+      await page.waitForFunction(() => !window.ReqSoraUI.peek().ready, null, { timeout: 10000 }).catch(() => {});
+      const sv = await page.evaluate(() => ({ p: window.ReqSoraUI.peek(), note: document.getElementById("soraNote").textContent.trim() }));
+      ck("שינוי סוג ההפעלה בבקשה (VLOS ← BVLOS) אחרי התוצאה: התוצאה והאישור נזרקים ונדרשת לחיצה חדשה", !sv.p.ready && !sv.p.confirmed && /הבקשה שונתה/.test(sv.note), JSON.stringify(sv));
+      await scanOk(page);
+      ck("לחיצה חדשה אחרי שינוי סוג ההפעלה: התוצאה מתארת BVLOS", /BVLOS/.test(await T(page, "soraOp")), await T(page, "soraOp"));
+      ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- C (שינוי בבקשה). שינוי בבקשה שאינו משנה את חתימת החישוב (מהות הפעילות) מבטל את האישור; הגיבוי אחרי שינוי כזה מועלה מחדש (האסימון משתנה) ---- */
+    await sec("C info-change", async () => {
+      const { ctx, page } = await openS({}), C = page._calls;
+      await readyRequest(page, {}); await scanOk(page); await page.check("#soraOk");
+      const w1 = await dlS(page); await page.waitForFunction(() => window.ReqSoraUI.peek().busy === false, null, { timeout: 20000 }); await page.waitForTimeout(400);
+      ck("לפני השינוי: האישור בתוקף, ויש הורדה אחת וגיבוי אחד", (await peek(page)).confirmed === true && page._dl === 1 && sbk(page).length === 1, "dl=" + page._dl + " bk=" + sbk(page).length);
+      await page.selectOption("#purpose", { index: 2 }); await page.waitForTimeout(1500);
+      const p1 = await peek(page), box = await page.evaluate(() => document.getElementById("soraOk").checked);
+      ck("שינוי בבקשה שאינו משנה את חתימת החישוב (מהות הפעילות): התוצאה נשארת, אך האישור מתבטל והתיבה לא מסומנת", p1.ready && !p1.confirmed && box === false, JSON.stringify(p1) + " box=" + box);
+      await page.click("#soraDl"); await page.waitForTimeout(900);
+      ck("אחרי השינוי: בלי אישור חדש אין הורדה ואין גיבוי נוסף, ומוצגת ההנחיה ״יש לאשר את הנתונים״", page._dl === 1 && sbk(page).length === 1 && /יש לאשר את הנתונים/.test(await errTxt(page)), "dl=" + page._dl + " bk=" + sbk(page).length + " " + (await errTxt(page)));
+      await page.check("#soraOk"); const w2 = await dlS(page); await page.waitForFunction(() => window.ReqSoraUI.peek().busy === false, null, { timeout: 20000 }); await page.waitForTimeout(400);
+      const tf2 = treeFile(page, w2.name);
+      ck("אישור מחדש מאפשר הורדה, והנוהל המעודכן מועלה שוב לגיבוי (אסימון הגרסה השתנה) בבייטים זהים לקובץ שירד", page._dl === 2 && sbk(page).length === 2 && !!tf2 && tf2.sha === sha(w2.bytes), "dl=" + page._dl + " bk=" + sbk(page).length);
+      ck("אין שגיאת JS ואין חלון קופץ (שינוי מהות)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- D. שינוי ערך ← הצהרת אחריות: סימון, חלון (נוסח מהגדרות), Escape / מלכודת מיקוד / רקע, ביטול, אישור, Word עם שני הרישומים (ערך מערכת ואז שינוי מטיס) + הצהרה; בדיקה מחדש עם שאלה; איפוס הכל ---- */
+    await sec("D override", async () => {
+      const o = {}, { ctx, page } = await openS(o), C = page._calls;
+      await readyRequest(page, {}); await scanOk(page); await openVals(page);
+      const sysHe = await rowVal(page, "density");
+      await setV(page, "density", "2");
+      const pilotHe = await rowVal(page, "density");
+      const R = await page.evaluate(() => { const r = document.querySelector('#soraBox [data-k="density"]'), b = r.querySelector(".sbadge"); return { cls: r.className, badge: !b.hidden, pill: r.querySelector(".pill").textContent, sys: r.querySelector(".ssys").textContent.replace(/\s+/g, " ").trim(), rev: !!r.querySelector(".srev"), nchg: document.getElementById("soraNchg").textContent, go: document.getElementById("soraGo").textContent, valsOpen: document.getElementById("soraVals").open, sum: document.getElementById("soraValsSum").textContent, resetAll: !document.getElementById("soraResetAll").hidden, okHidden: document.getElementById("soraOk").closest("label").hidden, noteTxt: document.getElementById("soraChgNote").textContent, msg: document.getElementById("soraDlMsg").textContent.trim() }; });
+      ck("ערך שהמטיס שינה מסומן ״שונה על ידי המטיס״ עם ערך המערכת (״ערך מערכת: …״) וכפתור ״החזר לערך המערכת״; ״שינוי אחד של המטיס״; הכפתור הראשי הופך ל״איפוס ובדיקה מחדש״; הקיפול נפתח לבד", R.badge && R.pill === "שונה על ידי המטיס" && R.sys === "ערך מערכת: " + sysHe && R.rev && /\bchg\b/.test(R.cls) && R.nchg === "שינוי אחד של המטיס" && R.go === "איפוס ובדיקה מחדש" && R.valsOpen && /שונה ערך אחד/.test(R.sum) && R.resetAll, JSON.stringify(R));
+      ck("עם שינוי אין תיבת אישור רגילה אלא הודעה שיוצג נוסח אחריות", R.okHidden && /נוסח אחריות/.test(R.noteTxt), R.noteTxt);
+      // הצהרה: נוסח מההגדרות (קצר: משפט אחד)
+      const bk0 = sbk(page).length;
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg", { timeout: 10000 });
+      const D = await page.evaluate(() => { const d = document.getElementById("soraDlg"); return { role: d.getAttribute("role"), modal: d.getAttribute("aria-modal"), labelled: d.getAttribute("aria-labelledby"), title: document.getElementById("soraDlgT").textContent, text: document.getElementById("soraDlgD").textContent, list: [...d.querySelectorAll("ul li")].map(l => l.textContent.replace(/\s+/g, " ")), goDis: document.getElementById("soraDlgGo").disabled, ok: document.getElementById("soraDlgOk").checked, active: document.activeElement.id, n: document.querySelectorAll("#soraDlgBack").length, peek: window.ReqSoraUI.peek().modal, cfg: window.__REQ.S.cfg.sora.override_declaration }; });
+      ck("לחיצה על ״הכן נוהל סיכונים מורחב (Word)״ עם שינוי פותחת חלון הצהרה (dialog, aria-modal) — חלון אחד, המיקוד בו, כפתור האישור מושבת עד סימון", D.role === "dialog" && D.modal === "true" && D.labelled === "soraDlgT" && D.title === "הצהרת אחריות" && D.n === 1 && D.peek && D.goDis && !D.ok && D.active === "soraDlg", JSON.stringify({ role: D.role, active: D.active, goDis: D.goDis }));
+      ck("נוסח ההצהרה בחלון הוא בדיוק הנוסח שב-config sora.override_declaration (גרסה, משפט אחד קצר), ושינוי המטיס מפורט ברשימה (ערך מערכת ← ערך מטיס)", D.text === DECL.text && D.cfg && D.cfg.text === DECL.text && Number.isInteger(DECL.v) && DECL.text.length > 20 && DECL.text.length <= 220 && !/\n/.test(DECL.text) && D.list.length === 1 && D.list[0].includes(sysHe) && D.list[0].includes(pilotHe) && D.list[0].indexOf(sysHe) < D.list[0].indexOf(pilotHe), DECL.text + " | " + D.list.join("; "));
+      await page.keyboard.press("Escape");
+      const esc = await page.evaluate(() => ({ gone: !document.getElementById("soraDlg"), active: document.activeElement.id, modal: window.ReqSoraUI.peek().modal }));
+      ck("Escape סוגר את החלון ומחזיר את המיקוד לכפתור ״הכן נוהל סיכונים מורחב (Word)״; בלי הורדה ובלי גיבוי", esc.gone && esc.active === "soraDl" && !esc.modal && page._dl === 0 && sbk(page).length === bk0, JSON.stringify(esc));
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg");
+      const trap = []; for (let i = 0; i < 6; i++) { await page.keyboard.press("Tab"); trap.push(await page.evaluate(() => !!document.activeElement.closest("#soraDlg"))); }
+      for (let i = 0; i < 4; i++) { await page.keyboard.press("Shift+Tab"); trap.push(await page.evaluate(() => !!document.activeElement.closest("#soraDlg"))); }
+      ck("מלכודת מיקוד: 6 לחיצות Tab ו-4 Shift+Tab — המיקוד נשאר בתוך החלון", trap.every(Boolean), trap.join());
+      await page.mouse.click(4, 4);
+      const bd = await page.evaluate(() => ({ open: !!document.getElementById("soraDlg"), inside: !!document.activeElement.closest("#soraDlg") }));
+      ck("לחיצה על הרקע המעומעם אינה סוגרת את החלון ואינה מוציאה ממנו את המיקוד", bd.open && bd.inside, JSON.stringify(bd));
+      await page.keyboard.press("Escape");
+      const bd2 = await page.evaluate(() => ({ gone: !document.getElementById("soraDlg"), active: document.activeElement.id }));
+      ck("Escape אחרי לחיצה על הרקע (המיקוד נפל ל-BODY והוחזר) עדיין סוגר ומחזיר את המיקוד לכפתור", bd2.gone && bd2.active === "soraDl", JSON.stringify(bd2));
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg"); await page.click("#soraDlgCancel");
+      ck("״ביטול״ בחלון: נסגר, בלי הורדה ובלי גיבוי", !(await page.evaluate(() => !!document.getElementById("soraDlg"))) && page._dl === 0 && sbk(page).length === bk0 && (await ACT(page)) === "soraDl");
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg");
+      await page.evaluate(() => { const b = document.getElementById("soraDlgGo"); b.disabled = false; b.click(); }); await page.waitForTimeout(700);
+      ck("אי אפשר לעקוף את תיבת ההצהרה: גם כשהכפתור מופעל בכוח בלי סימון — החלון נשאר פתוח, אין הורדה ואין גיבוי", (await page.evaluate(() => !!document.getElementById("soraDlg"))) && page._dl === 0 && sbk(page).length === bk0);
+      await page.check("#soraDlgOk");
+      ck("סימון ״קראתי ואני מאשר/ת״ מפעיל את כפתור האישור", !(await page.evaluate(() => document.getElementById("soraDlgGo").disabled)));
+      o.backupDelay = 500; const t0 = Date.now();
+      const w = await (async () => { const f = await dlFile(page, "#soraDlgGo"); return Object.assign(f, await readDoc(f.path)); })(); o.backupDelay = 0;
+      await page.waitForFunction(() => window.ReqSoraUI.peek().busy === false, null, { timeout: 20000 }); await page.waitForTimeout(400);
+      const bks = sbk(page), b = bks[bks.length - 1] || { body: {}, res: {}, t1: 0 }, tf = treeFile(page, w.name);
+      ck("אחרי אישור ההצהרה: החלון נסגר, בוצע גיבוי אחד שהסתיים לפני ההורדה, הבייטים בעץ הגיבוי זהים לקובץ שירד, והורדה אחת", !(await page.evaluate(() => !!document.getElementById("soraDlg"))) && bks.length === bk0 + 1 && b.t1 > 0 && b.t1 <= w.t && !!tf && tf.sha === w.sha && page._dl === 1, "n=" + bks.length + " dl=" + page._dl);
+      const iChg = w.flat.indexOf(flatS(TX.changesSection)), tail = iChg >= 0 ? w.flat.slice(iChg) : "", iS = tail.indexOf(flatS(sysHe)), iP = tail.indexOf(flatS(pilotHe));
+      ck("ה-Word רושם פעמיים: טבלת ״ערכים שנקבעו על ידי המערכת״ (ערך המערכת) ואחריה ״שינויים של המטיס — ערך מערכת ← ערך מטיס״ (ערך המערכת ואז ערך המטיס)", w.flat.indexOf(flatS(TX.systemSection)) >= 0 && w.flat.indexOf(flatS(TX.systemSection)) < iChg && iS >= 0 && iP > iS && !w.flat.includes(flatS(TX.noChanges)), "sys=" + sysHe + " pilot=" + pilotHe + " idx=" + iChg + "/" + iS + "/" + iP);
+      ck("ה-Word כולל את ההצהרה שאושרה: הנוסח בדיוק כמו בהגדרות, גרסת ההצהרה, ומועד האישור (תאריך היום)", w.flat.includes(flatS(DECL.text)) && w.flat.includes(flatS("גרסת ההצהרה " + DECL.v)) && w.flat.includes(dmy()) && /אושרה על ידי המטיס/.test(w.plain), (w.plain.replace(/\s+/g, " ").match(/הצהרת אחריות שאושרה[^.]{0,120}/) || [""])[0]);
+      ck("אחרי ההורדה: ״הקובץ הורד.״ מתחת לכפתור, ובלי שגיאה", (await T(page, "soraDlMsg")) === "הקובץ הורד." && (await errTxt(page)) === "");
+      // עריכה נוספת מבטלת את ״הקובץ הורד.״ ואת ההצהרה
+      await setV(page, "assembly", "40k_400k");
+      ck("שינוי נוסף אחרי ההורדה מוחק את ״הקובץ הורד.״ (הקובץ כבר אינו תואם) ואת שגיאת העבר", (await T(page, "soraDlMsg")) === "" && (await errTxt(page)) === "" && (await page.evaluate(() => document.getElementById("soraNchg").textContent)) === "2 שינויים של המטיס");
+      // בדיקה מחדש כשיש שינויים: שאלה, ולא סריקה, עד אישור מפורש
+      const s0 = C.sora.length;
+      await page.click("#soraGo");
+      let a = await page.evaluate(() => ({ ask: !document.getElementById("soraAsk").hidden, active: document.activeElement.id, role: document.getElementById("soraAsk").getAttribute("role"), txt: document.getElementById("soraAskT").textContent }));
+      ck("״איפוס ובדיקה מחדש״ עם שינויים: נשאלת שאלה (group) והמיקוד על ״כן, איפוס ובדיקה מחדש״ — בלי סריקה", a.ask && a.active === "soraAskYes" && a.role === "group" && /תמחק את השינויים/.test(a.txt) && C.sora.length === s0, JSON.stringify(a));
+      await force(page, "soraGo"); await page.waitForTimeout(600);
+      ck("לחיצה חוזרת על הכפתור הראשי לא מאשרת: עדיין שאלה, עדיין בלי סריקה", !(await HID(page, "soraAsk")) && C.sora.length === s0 && !(await peek(page)).scanning);
+      await page.keyboard.press("Escape");
+      a = await page.evaluate(() => ({ ask: !document.getElementById("soraAsk").hidden, active: document.activeElement.id, nchg: document.getElementById("soraNchg").textContent }));
+      ck("Escape על השאלה = ״לא״: נסגרת, השינויים נשארים והמיקוד חוזר לכפתור הראשי", !a.ask && a.active === "soraGo" && a.nchg === "2 שינויים של המטיס" && C.sora.length === s0, JSON.stringify(a));
+      await page.locator("#soraResetAll").click();
+      const rs = await page.evaluate(() => ({ nchg: document.getElementById("soraNchg").textContent, badges: [...document.querySelectorAll("#soraBox .sbadge")].filter(b => !b.hidden).length, go: document.getElementById("soraGo").textContent, ok: !document.getElementById("soraOk").closest("label").hidden }));
+      ck("״איפוס הכל״ מחזיר את כל הערכים לערכי המערכת: אין שינויים, אין סימוני ״שונה״, חוזרת תיבת האישור הרגילה", rs.nchg === "" && rs.badges === 0 && rs.go === "בדיקה מחדש" && rs.ok && (await rowVal(page, "density")) === sysHe, JSON.stringify(rs));
+      await setV(page, "density", "2"); await page.click("#soraGo"); await page.click("#soraAskYes");
+      await waitDone(page);
+      const rb = await page.evaluate(() => ({ nchg: document.getElementById("soraNchg").textContent, ready: window.ReqSoraUI.peek().ready, active: document.activeElement.id }));
+      ck("״כן, איפוס ובדיקה מחדש״: סריקה חדשה (3 שאילתות) והתוצאה חוזרת לערכי המערכת בלי שינויים של המטיס", C.sora.length === s0 + 3 && rb.ready && rb.nchg === "" && (await rowVal(page, "density")) === sysHe && rb.active === "soraVerdict", JSON.stringify(rb) + " sora=" + C.sora.length);
+      ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- D (נוסח). הנוסח שהמטיס קורא הוא הנוסח שנרשם: אם הגדרות הנוסח משתנות בזמן שהחלון פתוח — האישור נכשל סגור ואין הורדה ואין גיבוי ---- */
+    await sec("D declaration-wording", async () => {
+      const { ctx, page } = await openS({}), C = page._calls;
+      await readyRequest(page, {}); await scanOk(page); await openVals(page); await setV(page, "density", "2");
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg"); await page.check("#soraDlgOk");
+      await page.evaluate(() => { const c = window.__REQ.S.cfg.sora, d = c.override_declaration; window.__declOld = d; c.override_declaration = { v: d.v, text: d.text + " (נוסח אחר)" }; });   // אובייקט חדש (לא עריכה במקום): הנוסח שהוצג נשמר בחלון
+      await page.click("#soraDlgGo"); await page.waitForTimeout(1500);
+      const gone = await page.evaluate(() => !document.getElementById("soraDlg"));
+      ck("נוסח ההצהרה שונה בזמן שהחלון פתוח: החלון נסגר, אין הורדה ואין גיבוי, והודעה בעברית ״נוסח הצהרת האחריות שונה…״", gone && page._dl === 0 && sbk(page).length === 0 && /נוסח הצהרת האחריות שונה/.test(await errTxt(page)), "gone=" + gone + " dl=" + page._dl + " " + (await errTxt(page)));
+      await page.evaluate(() => { window.__REQ.S.cfg.sora.override_declaration = window.__declOld; });
+      ck("אין שגיאת JS ואין חלון קופץ (נוסח ההצהרה)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+      { // שינוי בבקשה בזמן שהחלון פתוח: החלון נסגר מיד (בלי הורדה ובלי גיבוי) והודעה בעברית
+        const { ctx: c2, page: p2 } = await openS({});
+        await readyRequest(p2, {}); await scanOk(p2); await openVals(p2); await setV(p2, "density", "2");
+        await p2.click("#soraDl"); await p2.waitForSelector("#soraDlg"); await p2.check("#soraDlgOk");
+        await p2.fill("#height", "85"); await p2.waitForTimeout(900);
+        const gone2 = await p2.evaluate(() => !document.getElementById("soraDlg") && !document.getElementById("soraDlgBack"));
+        ck("שינוי בבקשה (גובה) בזמן שהחלון פתוח: החלון נסגר מיד, אין הורדה ואין גיבוי, ומוצגת הודעה בעברית", gone2 && p2._dl === 0 && sbk(p2).length === 0 && /שונו/.test(await errTxt(p2)), "gone=" + gone2 + " " + (await errTxt(p2)));
+        await c2.close();
+      }
+      { // מצב שהשתנה בלי שהכרטיס קיבל התראה (מרוץ): אישור ההצהרה בודק שוב ונכשל סגור — גם כשהחלון עדיין פתוח
+        const { ctx: c3, page: p3 } = await openS({});
+        await readyRequest(p3, {}); await scanOk(p3); await openVals(p3); await setV(p3, "density", "2");
+        await p3.click("#soraDl"); await p3.waitForSelector("#soraDlg"); await p3.check("#soraDlgOk");
+        await p3.evaluate(() => { window.__REQ.S.rev++; });
+        await p3.click("#soraDlgGo"); await p3.waitForTimeout(1500);
+        const gone3 = await p3.evaluate(() => !document.getElementById("soraDlg"));
+        ck("אישור ההצהרה אחרי שהבקשה השתנתה בלי שהכרטיס קיבל התראה: נכשל סגור — החלון נסגר, אין הורדה ואין גיבוי, והודעה בעברית", gone3 && p3._dl === 0 && sbk(p3).length === 0 && /שונו/.test(await errTxt(p3)), "gone=" + gone3 + " dl=" + p3._dl + " " + (await errTxt(p3)));
+        ck("אין שגיאת JS ואין חלון קופץ (שינוי כשהחלון פתוח)", p3._errs.length === 0, p3._errs.join(" | "));
+        await c3.close();
+      }
+    });
+
+    /* ---- E. לא ניתן לביצוע: Containment מחוץ לתחום (שינוי של המטיס) וחסימה (כלי טיס מחוץ ל-SORA) — אין תיבת אישור, אין הורדה, הכפתור מושבת והסיבה מתחתיו, ו-ZIP בלי נוהל ---- */
+    await sec("E blocked", async () => {
+      { // E1: Containment X שנגרם משינוי המטיס
+        const { ctx, page } = await openS({}), C = page._calls;
+        await readyRequest(page, {}); await scanOk(page); await openVals(page);
+        await setV(page, "density", "0"); await setV(page, "air.controlled", false); await setV(page, "air.urban", false); await setV(page, "air.airportEnv", false); await setV(page, "adjPop", "inf"); await setV(page, "assembly", "over400k");
+        const X = await page.evaluate(() => ({ vt: document.getElementById("soraVerdict").textContent, vcls: document.getElementById("soraVerdict").className, chip: [...document.querySelectorAll("#soraChips .schip")].map(c => c.textContent.replace(/\s+/g, "") + (c.classList.contains("bad") ? "!" : "")), dis: document.getElementById("soraDl").disabled, msg: document.getElementById("soraDlMsg").textContent.trim(), okHidden: document.getElementById("soraOk").closest("label").hidden, noteHidden: document.getElementById("soraChgNote").hidden, warn: document.getElementById("soraWarn").textContent }));
+        ck("Containment מחוץ לתחום (נגרם משינוי המטיס): באנר אדום ״לא ניתן לבצע במצב הזה — Containment מחוץ לתחום״, שבב Containment אדום, ואזהרה מפורטת", /\bno\b/.test(X.vcls) && /Containment מחוץ לתחום/.test(X.vt) && X.chip.some(c => /^Containment.*מחוץלתחום!$/.test(c)) && /X/.test(X.warn), JSON.stringify(X.chip) + " | " + X.vt);
+        ck("במצב כזה אין כפתור פעיל: הכפתור מושבת עם הסיבה מתחתיו, ואין תיבת אישור ואין הודעת הצהרה", X.dis && X.msg === "לא ניתן להכין נוהל סיכונים מורחב כל עוד Containment מחוץ לתחום." && X.okHidden && X.noteHidden, JSON.stringify({ dis: X.dis, msg: X.msg }));
+        await force(page, "soraDl"); await page.waitForTimeout(600);
+        ck("גם לחיצה בכוח: אין חלון הצהרה, אין הורדה ואין גיבוי", page._dl === 0 && !(await page.evaluate(() => !!document.getElementById("soraDlg"))) && sbk(page).length === 0);
+        await page.check("#soraZip");
+        ck("סימון ZIP במצב כזה: ההודעה ״הנוהל לא ייכלל ב-ZIP״ מוצגת", /הנוהל לא ייכלל ב-ZIP/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+        await page.locator("#soraResetAll").click();
+        const back = await page.evaluate(() => ({ vcls: document.getElementById("soraVerdict").className, dis: document.getElementById("soraDl").disabled }));
+        ck("איפוס הכל מחזיר למצב שניתן להכנה (הכפתור פעיל, פסק הדין ירוק)", /\bok\b/.test(back.vcls) && !back.dis, JSON.stringify(back));
+        await ctx.close();
+      }
+      { // E2: כלי טיס חסום (מחוץ ל-SORA)
+        const { ctx, page } = await openS({}), C = page._calls;
+        await readyRequest(page, { aircraft: ["DJI Agras T100"] }); await scanOk(page);
+        const B = await page.evaluate(() => ({ vt: document.getElementById("soraVerdict").textContent, vcls: document.getElementById("soraVerdict").className, chips: [...document.querySelectorAll("#soraChips .schip")].map(c => c.textContent.replace(/\s+/g, "") + (c.classList.contains("bad") ? "!" : "")), uas: document.getElementById("soraUas").textContent.replace(/\s+/g, " "), warn: document.getElementById("soraWarn").textContent.replace(/\s+/g, " "), dis: document.getElementById("soraDl").disabled, msg: document.getElementById("soraDlMsg").textContent.trim(), okHidden: document.getElementById("soraOk").closest("label").hidden }));
+        ck("חסימה (DJI Agras T100 מחוץ ל-SORA): פסק דין ״לא ניתן לבצע בנוהל סיכונים מורחב.״ (נאמר פעם אחת), שבב SAIL אדום ״לא נקבע״, ובשורת כלי הטיס ״מחוץ ל-SORA״ בלי SAIL", B.vt === "לא ניתן לבצע בנוהל סיכונים מורחב." && /\bno\b/.test(B.vcls) && B.chips.some(c => /^SAILלאנקבע!$/.test(c)) && /מחוץ ל-SORA/.test(B.uas) && /מחוץ ל-SORA/.test(B.warn), JSON.stringify(B.chips) + " " + B.uas);
+        ck("חסימה: הכפתור מושבת, הסיבה מתחתיו (״הפעילות אינה ניתנת לביצוע בנוהל הזה״), ואין תיבת אישור", B.dis && /אינה ניתנת לביצוע בנוהל הזה/.test(B.msg) && B.okHidden, B.msg);
+        await force(page, "soraDl"); await page.waitForTimeout(600);
+        ck("חסימה: גם לחיצה בכוח אינה מורידה ואינה מגבה", page._dl === 0 && sbk(page).length === 0 && !(await page.evaluate(() => !!document.getElementById("soraDlg"))));
+        await page.check("#soraZip"); await openMore(page);
+        const z = await dlFile(page, "#btnZip", { timeout: 90000 }), zz = await JZs.loadAsync(z.bytes), names = Object.keys(zz.files).filter(x => !zz.files[x].dir);
+        ck("חסימה + סימון ZIP: ה-ZIP האישי יורד כרגיל אך בלי קובץ נוהל, וההסבר מוצג", names.length >= 6 && !names.some(n => SORA_ENTRY.test(n)) && /הנוהל לא ייכלל ב-ZIP/.test(await T(page, "soraZipNote")), names.join(" ; "));
+        ck("הדוח הרגיל לא נפגע בחסימה: בקשת הגיבוי של ה-ZIP לא כללה נוהל", sbk(page).length === 0);
+        ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+    });
+
+    /* ---- F. כלי טיס שאינו ברשימה: שדות חובה (מימד ומהירות) גלויים מיד, ערכים לא תקינים נדחים (אין מדעי / אפס / טקסט), המספרים אינם "שינוי של המטיס", ואחרי מילוי — אישור והורדה בלי חלון ---- */
+    await sec("F unlisted", async () => {
+      const { ctx, page } = await openS({}), C = page._calls, NAME = "מל״ט ניסיוני";
+      await page.fill("#acNew", NAME); await page.click("#acAdd");
+      await readyRequest(page, { aircraft: [NAME] }); await scanOk(page);
+      const k = f => '[data-k="aircraft:' + NAME + ':' + f + '"]';
+      const U = await page.evaluate(([kd, ks, km]) => { const q = s => document.querySelector("#soraUnlBox " + s), fe = s => q(s).querySelector(".sfe"); return { box: !document.getElementById("soraUnlBox").hidden, adv: document.getElementById("soraAdv").open, dim: [!fe(kd).hidden, fe(kd).textContent, q(kd + " input").getAttribute("aria-invalid")], speed: [!fe(ks).hidden, fe(ks).textContent], mtom: !fe(km).hidden, ed: [kd, ks, km].map(s => !q(s + " .sed").hidden), vt: document.getElementById("soraVerdict").textContent, vcls: document.getElementById("soraVerdict").className, dis: document.getElementById("soraDl").disabled, msg: document.getElementById("soraDlMsg").textContent.trim(), nchg: document.getElementById("soraNchg").textContent, bdi: [...document.querySelectorAll("#soraUnlBox .sacn bdi")].map(b => b.textContent) }; }, [k("dim"), k("speed"), k("mtom")]);
+      ck("כלי טיס שאינו ברשימה: קופסת השדות גלויה מיד (לא בקטע מקופל), העורכים פתוחים, ושדות המימד והמהירות מסומנים ״שדה חובה.״ (מסת ההמראה אופציונלית)", U.box && !U.adv && U.dim[0] && U.dim[1] === "שדה חובה." && U.dim[2] === "true" && U.speed[0] && U.speed[1] === "שדה חובה." && !U.mtom && U.ed.every(Boolean) && U.bdi[0] === NAME, JSON.stringify(U));
+      ck("עד שהוזנו: באנר אזהרה ״יש ערכים לא תקינים״, הכפתור מושבת עם הסיבה, ואין ״שינויים של המטיס״", /\bwarn\b/.test(U.vcls) && /יש ערכים לא תקינים/.test(U.vt) && U.dis && /יש לתקן את הערכים/.test(U.msg) && U.nchg === "", U.vt + " | " + U.msg);
+      const bad = async (v) => { await setV(page, "aircraft:" + NAME + ":dim", v); return page.evaluate(sel => document.querySelector(sel + " .sfe").textContent, "#soraUnlBox " + k("dim")); };
+      const tAbc = await bad("abc"), tSci = await bad("1e3"), tZero = await bad("0"), tBig = await bad("99999999");
+      ck("ערכים לא תקינים נדחים בהודעה פשוטה: טקסט, כתיב מדעי (1e3), אפס, וערך גדול מדי", /עשרוני פשוט/.test(tAbc) && /עשרוני פשוט/.test(tSci) && /גדול מ-0/.test(tZero) && /גדול מדי/.test(tBig), [tAbc, tSci, tZero, tBig].join(" | "));
+      await setV(page, "aircraft:" + NAME + ":dim", "1.2"); await setV(page, "aircraft:" + NAME + ":speed", "20");
+      const F = await page.evaluate(() => ({ vt: document.getElementById("soraVerdict").textContent, vcls: document.getElementById("soraVerdict").className, dis: document.getElementById("soraDl").disabled, nchg: document.getElementById("soraNchg").textContent, badges: [...document.querySelectorAll("#soraBox .sbadge")].filter(b => !b.hidden).length, okVis: !document.getElementById("soraOk").closest("label").hidden, chips: document.getElementById("soraChips").textContent.replace(/\s+/g, " ") }));
+      ck("אחרי הזנת מימד ומהירות תקינים: תוצאה מלאה (שבבים), הכפתור פעיל, והמספרים שהוזנו אינם נחשבים ״שינוי של המטיס״ (אין סימונים, אין הצהרה)", /GRC/.test(F.chips) && !F.dis && F.nchg === "" && F.badges === 0 && F.okVis && /\b(ok|no)\b/.test(F.vcls), JSON.stringify(F));
+      await setV(page, "aircraft:" + NAME + ":dim", "");
+      ck("מחיקת המימד שוב מסמנת ״שדה חובה.״ ומשביתה את הכפתור", /שדה חובה/.test(await page.evaluate(sel => document.querySelector(sel + " .sfe").textContent, "#soraUnlBox " + k("dim"))) && (await page.evaluate(() => document.getElementById("soraDl").disabled)));
+      await setV(page, "aircraft:" + NAME + ":dim", "1.2");
+      if (/\bok\b/.test(F.vcls)) {
+        await page.check("#soraOk"); const w = await dlS(page);
+        ck("הורדה אחרי הזנת המספרים (בלי חלון הצהרה): ה-Word כולל את שם כלי הטיס ואת המספרים שהוזנו (״אין ערך מערכת; הוזן על ידי המטיס: 1.2 מ׳ / 20 מ/ש׳״, ״אינם נחשבים שינוי״) ו״לא בוצעו שינויים״, ואין בו הצהרה; הורדה אחת וגיבוי אחד", w.flat.includes(flatS(NAME)) && w.flat.includes(flatS("אין ערך מערכת; הוזן על ידי המטיס: 1.2 מ׳ / 20 מ/ש׳")) && w.flat.includes(flatS("אינם נחשבים שינוי")) && w.flat.includes(flatS(TX.noChanges)) && !w.flat.includes(flatS(DECL.text)) && page._dl === 1 && sbk(page).length === 1, w.plain.replace(/\s+/g, " ").match(/כלי טיס — .{0,90}/) ? w.plain.replace(/\s+/g, " ").match(/כלי טיס — .{0,90}/)[0] : "");
+      } else ck("הזנת מספרים לכלי שאינו ברשימה הניבה תוצאה שניתנת להכנה", false, F.vt);
+      ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- G. שמות עוינים: כלי טיס (XSS, __proto__, bidi RLO, שם ארוך ללא רווחים) ושם ישוב מ-OpenStreetMap (XSS + RLO) — מוצגים כטקסט בלבד, ב-<bdi>, בלי הרצת קוד, בלי זיהום אב-טיפוס, בלי גלישה, וב-Word כטקסט נקי ---- */
+    await sec("G hostile", async () => {
+      const PL = { type: "node", id: 777001, lat: 32.099128 + 0.03, lon: 34.816617, tags: { place: "city", name: "<img src=x onerror=window.__pwn2=1>\u202Eevil", population: "300000" } };
+      const o = { sora: { places: [PL] } }, { ctx, page } = await openS(o);
+      const HOSTILE = ["<img src=x onerror=window.__pwn=1>", "__proto__", "constructor", "\u202Eevil\u202C", "א".repeat(58), "X".repeat(58)];
+      for (const n of HOSTILE) { await page.fill("#acNew", n); await page.click("#acAdd"); }
+      await readyRequest(page, { aircraft: false });
+      const names = await page.evaluate(() => window.__REQ.S.res.inp.aircraft);
+      ck("כלי טיס בשמות עוינים נבחרו בבקשה", HOSTILE.every(h => names.includes(h)) && names.length === HOSTILE.length, JSON.stringify(names));
+      await scanOk(page);
+      const n = await page.locator('#soraUnlBox [data-k$=":dim"]').count();
+      for (let i = 0; i < n; i++) for (const [f, v] of [["dim", "1.2"], ["speed", "20"], ["mtom", "5"]]) { const el = page.locator('#soraUnlBox [data-k$=":' + f + '"] input').nth(i); await el.fill(v); await el.dispatchEvent("change"); }
+      const Gs = await page.evaluate(() => ({ img: !!document.querySelector("#soraBox img, #soraBox script, #soraBox iframe, #soraBox [onerror]"), pwn: window.__pwn === undefined && window.__pwn2 === undefined, proto: ({}).dim === undefined && Object.prototype.hasOwnProperty.call(Object.prototype, "dim") === false && ({}).speed === undefined, txt: document.getElementById("soraBox").textContent, bdis: [...document.querySelectorAll("#soraBox bdi")].map(b => b.textContent), chips: document.getElementById("soraChips").textContent.replace(/\s+/g, " "), dis: document.getElementById("soraDl").disabled, rows: document.querySelectorAll("#soraUnlBox .sacb").length }));
+      ck("שמות עוינים: מוצגים כטקסט — אין תגית img / script / iframe / מאפיין onerror בכרטיס, אין הרצת קוד, אין זיהום אב-טיפוס, והשם הגולמי נראה כטקסט", !Gs.img && Gs.pwn && Gs.proto && Gs.txt.includes(HOSTILE[0]) && Gs.txt.includes("__proto__"), "img=" + Gs.img + " pwn=" + Gs.pwn);
+      ck("שם כל כלי טיס עטוף ב-<bdi> (שם עם RLO לא מסדר מחדש את שאר השורה)", HOSTILE.every(h => Gs.bdis.includes(h.trim())), JSON.stringify(Gs.bdis.slice(0, 8)));
+      ck("שם הישוב העוין מ-OpenStreetMap (אם הוא מופיע בנימוקי המערכת) מוצג כטקסט בלבד — ובכל מקרה אין img ולא רצה שום שגיאה", Gs.img === false && (!Gs.txt.includes("onerror=window.__pwn2") || Gs.pwn), Gs.txt.includes("onerror=window.__pwn2") ? "השם מוצג כטקסט" : "השם אינו מוצג בנימוקים");
+      ck("אחרי מילוי המספרים לכל כלי הטיס: תוצאה מלאה (שבבים) והכפתור פעיל", /GRC/.test(Gs.chips) && !Gs.dis, Gs.chips);
+      const o360 = await ovf(page);
+      ck("שמות ארוכים (58 תווים ללא רווחים) אינם גורמים לגלישה אופקית בדף (1280)", o360.sw <= o360.W && o360.n === 0, JSON.stringify(o360));
+      await page.check("#soraOk"); const w = await dlS(page);
+      ck("ב-Word השמות העוינים כטקסט נקי: אין תגית גולמית, כל שם מופיע, ואין תווי בקרה אסורים ב-XML", !/<img/.test(w.xml) && w.flat.includes(flatS(HOSTILE[0])) && w.flat.includes("__proto__") && w.flat.includes("constructor") && w.flat.includes("evil") && w.flat.includes(HOSTILE[5]) && !/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/.test(w.xml), "");
+      ck("אין שגיאת JS ואין חלון קופץ (שמות עוינים)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- H. כשל גיבוי = אין הורדה: הודעה בעברית ישירות מתחת לכפתור (באנר, role=alert), הכפתור חוזר לפעול; שרת שטרם עודכן; שרת שלא עונה; אחרי התיקון ההורדה מתבצעת; features.backup=false = בלי גיבוי ---- */
+    await sec("H backup-fail", async () => {
+      const o = { cfgExtra: { backup_timeout_ms: 2500 } }, { ctx, page } = await openS(o), C = page._calls;
+      await readyRequest(page, {}); await scanOk(page); await page.check("#soraOk");
+      o.backupFail = () => ({ ok: false, error: "internal", message: "RAW-SERVER-TEXT-12345" });
+      await page.click("#soraDl"); await waitErr(page); await page.waitForTimeout(400);
+      const f1 = await page.evaluate(() => { const d = document.getElementById("soraDl"), m = document.getElementById("soraDlMsg"), e = document.getElementById("soraErr"), rd = d.getBoundingClientRect(), re = e.getBoundingClientRect(); return { t: e.textContent.trim(), role: e.getAttribute("role"), cls: e.className, sib: [d.nextElementSibling && d.nextElementSibling.id, m.nextElementSibling && m.nextElementSibling.id], gap: Math.round(re.top - rd.bottom), left: Math.round(Math.abs(re.left - rd.left)), dis: d.disabled, lbl: d.textContent, vis: re.height > 0, busy: window.ReqSoraUI.peek().busy, done: m.textContent.trim() }; });
+      ck("כשל גיבוי: אין הורדה, ומוצגת הודעה בעברית (לא טקסט גולמי מהשרת) בבאנר השגיאה (role=alert) ישירות מתחת לכפתור — צמוד אליו בעץ ובמרחק קטן", page._dl === 0 && hasHe(f1.t) && !/RAW-SERVER-TEXT/.test(f1.t) && f1.role === "alert" && /\bno\b/.test(f1.cls) && f1.sib.join() === "soraDlMsg,soraErr" && f1.vis && f1.gap >= 0 && f1.gap <= 90, JSON.stringify(f1));
+      ck("כשל גיבוי: ניסיון גיבוי אחד בדיוק (של כרטיס הנוהל) — ההורדה הכללית אינה מנסה לגבות שוב אחרי הכשל", C.backups.length === 1, "backups=" + C.backups.length);
+      ck("אחרי כשל גיבוי הכפתור חוזר לפעול (לא נעול), ולא מוצג ״הקובץ הורד.״", !f1.dis && f1.lbl === "הכן נוהל סיכונים מורחב (Word)" && !f1.busy && f1.done !== "הקובץ הורד." && sbk(page).length >= 1);
+      o.backupFail = null; o.backupOldServer = true;
+      await page.click("#soraDl"); await page.waitForFunction(() => /./.test(document.getElementById("soraErr").textContent) && !window.ReqSoraUI.peek().busy, null, { timeout: 60000 }); await page.waitForTimeout(300);
+      const f2 = await errTxt(page);
+      ck("שרת שטרם עודכן (פעולה לא מוכרת): נכשל סגור — אין הורדה, הודעה בעברית מתחת לכפתור", page._dl === 0 && hasHe(f2), f2);
+      o.backupOldServer = false; o.backupHang = true;
+      await page.click("#soraDl"); await page.waitForFunction(() => { const p = window.ReqSoraUI.peek(); return !p.busy && /./.test(document.getElementById("soraErr").textContent); }, null, { timeout: 90000 }); await page.waitForTimeout(300);
+      const f3 = await errTxt(page);
+      ck("שרת שלא עונה כלל (פסק זמן): אין הורדה, הודעה בעברית, והכפתור משתחרר", page._dl === 0 && hasHe(f3) && !(await peek(page)).busy && !(await page.evaluate(() => document.getElementById("soraDl").disabled)), f3);
+      o.backupHang = false;
+      const w = await dlS(page);
+      ck("אחרי תיקון הגיבוי: לחיצה חוזרת מורידה, ההודעה הישנה נמחקת, ובעץ הגיבוי קובץ הנוהל עם אותם בייטים", w.bytes.length > 3000 && page._dl === 1 && (await errTxt(page)) === "" && !!treeFile(page, w.name) && sbk(page).some(b => b.res && b.res.ok === true) && (await T(page, "soraDlMsg")) === "הקובץ הורד.", "dls=" + page._dl);
+      ck("אין שגיאת JS ואין חלון קופץ (כשלי גיבוי)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+      { // features.backup=false: מנוף החזרה — בלי קריאות גיבוי, ההורדה מתבצעת
+        const { ctx: c2, page: p2 } = await openS({ features: { backup: false } });
+        await readyRequest(p2, {}); await scanOk(p2); await p2.check("#soraOk"); const w2 = await dlS(p2);
+        ck("features.backup=false: ההורדה מתבצעת בלי שום קריאת backupFile", w2.bytes.length > 3000 && p2._dl === 1 && p2._calls.backups.length === 0, "backups=" + p2._calls.backups.length);
+        await c2.close();
+      }
+    });
+
+    /* ---- H (hook תקוע). hook שלא חוזר (גיבוי שנתקע בתוך ui.js עצמו, לא בשרת): אחרי פסק הזמן של הכרטיס נכשלים סגור — אין הורדה, הודעה בעברית, והכפתור משתחרר ---- */
+    await sec("H hook-hang", async () => {
+      const HOOK_INIT = () => { let v; Object.defineProperty(window, "ReqSoraUI", { configurable: true, get: () => v, set: x => { if (x && typeof x.hook === "function") { const h = x.hook; x.hook = function (hk) { window.__hk = hk; return h.apply(this, arguments); }; } v = x; } }); };
+      const { ctx, page } = await openS({}, HOOK_INIT);
+      await readyRequest(page, {}); await scanOk(page); await page.check("#soraOk");
+      const hk = await page.evaluate(() => { if (!window.__hk) return false; window.ReqSoraUI.tune.watchdogMs = 1500; const o = window.__hk; window.ReqSoraUI.hook(Object.assign({}, o, { backup: () => new Promise(() => {}) })); return true; });
+      await page.click("#soraDl");
+      await page.waitForFunction(() => { const p = window.ReqSoraUI.peek(); return !p.busy && /./.test(document.getElementById("soraErr").textContent); }, null, { timeout: 20000 }).catch(() => {});
+      const e = await errTxt(page), dis = await page.evaluate(() => document.getElementById("soraDl").disabled);
+      ck("hook גיבוי שלא חוזר: אחרי פסק הזמן אין הורדה, מוצגת הודעה בעברית, והכפתור משתחרר (לא נשאר ״מגבה…״)", hk === true && page._dl === 0 && hasHe(e) && !(await peek(page)).busy && !dis, "hk=" + hk + " dl=" + page._dl + " busy=" + (await peek(page)).busy + " " + e);
+      ck("אין שגיאת JS ואין חלון קופץ (hook תקוע)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- I. שינוי בזמן ההכנה: בזמן גיבוי איטי שינוי ערך / שינוי בבקשה = אין הורדה והודעה ״שונו בזמן ההכנה״; הכפתור מציג ״מגבה…״ והשורה מתחתיו ״מגבה בדרייב…״ ---- */
+    await sec("I mid-build", async () => {
+      const o = {}, { ctx, page } = await openS(o), C = page._calls;
+      await readyRequest(page, {}); await scanOk(page); await page.check("#soraOk"); await openVals(page);
+      o.backupDelay = 3000;
+      await page.click("#soraDl"); await page.waitForFunction(() => /מגבה/.test(document.getElementById("soraDl").textContent), null, { timeout: 15000 });
+      const pr = await page.evaluate(() => ({ lbl: document.getElementById("soraDl").textContent, dis: document.getElementById("soraDl").disabled, msg: document.getElementById("soraDlMsg").textContent.trim(), busy: window.ReqSoraUI.peek().busy, go: document.getElementById("soraGo").disabled, st: document.getElementById("soraStatus").textContent }));
+      ck("בזמן הגיבוי: הכפתור ״מגבה…״ ומושבת, השורה מתחתיו ״מגבה בדרייב…״, כפתור הבדיקה מושבת (אין שתי הכנות)", pr.lbl === "מגבה…" && pr.dis && pr.msg === "מגבה בדרייב…" && pr.busy && pr.go, JSON.stringify(pr));
+      await setV(page, "density", "2");
+      await page.waitForFunction(() => /./.test(document.getElementById("soraErr").textContent), null, { timeout: 30000 });
+      await page.waitForFunction(() => !window.ReqSoraUI.peek().busy, null, { timeout: 15000 }); await page.waitForTimeout(500);
+      ck("שינוי ערך (צפיפות) בזמן הגיבוי: אין הורדה, מוצגת ״הבקשה או הערכים שונו בזמן ההכנה — לחצו שוב״, והמצב נקי לניסיון חוזר", page._dl === 0 && /שונו בזמן ההכנה/.test(await errTxt(page)) && !(await peek(page)).busy, await errTxt(page));
+      o.backupDelay = 0;
+      ck("אין שגיאת JS ואין חלון קופץ (שינוי ערך בזמן הגיבוי)", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+      { // I2: שינוי בבקשה בזמן הגיבוי (עמוד חדש: אסימון הגיבוי של התוצאה הקודמת כבר הועלה, ולכן הוא היה מדלג על הגיבוי האיטי)
+        const o2 = {}, { ctx: c2, page: p2 } = await openS(o2);
+        await readyRequest(p2, {}); await scanOk(p2); await p2.check("#soraOk"); o2.backupDelay = 3000;
+        await p2.click("#soraDl"); await p2.waitForFunction(() => /מגבה/.test(document.getElementById("soraDl").textContent), null, { timeout: 15000 });
+        await p2.fill("#height", "83");
+        await p2.waitForFunction(() => /./.test(document.getElementById("soraErr").textContent) && !window.ReqSoraUI.peek().busy, null, { timeout: 30000 }); await p2.waitForTimeout(500);
+        ck("שינוי בבקשה (גובה) בזמן הגיבוי: אין הורדה, ההודעה ״שונו בזמן ההכנה״, והכפתור מושבת כי הטופס שונה", p2._dl === 0 && /שונו בזמן ההכנה/.test(await errTxt(p2)) && (await p2.evaluate(() => document.getElementById("soraDl").disabled)) && /הטופס שונה/.test(await T(p2, "soraDlMsg")), await errTxt(p2));
+        o2.backupDelay = 0;
+        ck("אין שגיאת JS ואין חלון קופץ (שינוי בקשה בזמן הגיבוי)", p2._errs.length === 0, p2._errs.join(" | "));
+        await c2.close();
+      }
+      { // I3: שינוי ערך בזמן ה*בנייה* (לא הגיבוי) כשהגיבוי כבוי: אין שום בדיקה אחרי הגיבוי, ולכן הבדיקה שאחרי הבנייה היא היחידה שעוצרת הורדה של קובץ ישן
+        const { ctx: c3, page: p3 } = await openS({ features: { backup: false } });
+        await readyRequest(p3, {}); await scanOk(p3); await p3.check("#soraOk"); await openVals(p3);
+        await p3.evaluate(() => { const D = window.ReqDocx, f = D.buildSora; D.buildSora = async function () { await new Promise(r => setTimeout(r, 2500)); return f.apply(this, arguments); }; });
+        await p3.click("#soraDl"); await p3.waitForFunction(() => window.ReqSoraUI.peek().busy === true, null, { timeout: 10000 });
+        await setV(p3, "density", "2");
+        await p3.waitForFunction(() => /./.test(document.getElementById("soraErr").textContent) && !window.ReqSoraUI.peek().busy, null, { timeout: 30000 }); await p3.waitForTimeout(500);
+        ck("שינוי ערך בזמן הבנייה (גיבוי כבוי): אין הורדה של הקובץ הישן, ההודעה ״שונו בזמן ההכנה״, והמצב נקי לניסיון חוזר", p3._dl === 0 && /שונו בזמן ההכנה/.test(await errTxt(p3)) && p3._calls.backups.length === 0, "dls=" + p3._dl + " " + (await errTxt(p3)));
+        ck("אין שגיאת JS ואין חלון קופץ (שינוי בזמן בנייה)", p3._errs.length === 0, p3._errs.join(" | "));
+        await c3.close();
+      }
+      { // I4: הבקשה (VLOS) שונתה בזמן גיבוי איטי ← התוצאה נזרקת, והכנה שבאוויר נזרקת איתה: כשהגיבוי הישן חוזר הוא לא נועל את הכרטיס החדש ולא כותב עליו הודעות
+        const o4 = {}, { ctx: c4, page: p4 } = await openS(o4), C4 = p4._calls;
+        await readyRequest(p4, {}); await scanOk(p4); await p4.check("#soraOk");
+        o4.backupDelay = 14000;
+        await p4.click("#soraDl"); await p4.waitForFunction(() => /מגבה/.test(document.getElementById("soraDl").textContent), null, { timeout: 15000 });
+        await p4.selectOption("#vlos", "no");
+        await p4.waitForFunction(() => !window.ReqSoraUI.peek().ready && !window.ReqSoraUI.peek().busy, null, { timeout: 20000 });
+        await runSora(p4);
+        const mid = await p4.evaluate(() => ({ busy: window.ReqSoraUI.peek().busy, lbl: document.getElementById("soraDl").textContent, dis: document.getElementById("soraDl").disabled, err: document.getElementById("soraErr").textContent.trim() })), stillFlying = !(C4.backups[0] && C4.backups[0].t1);
+        ck("אחרי שהבקשה שונתה וחושבה תוצאה חדשה בזמן שהגיבוי הישן עוד באוויר: הכרטיס החדש לא נעול (לא ״מגבה…״), הכפתור פעיל ואין הודעת שגיאה", stillFlying && !mid.busy && !mid.dis && mid.lbl === "הכן נוהל סיכונים מורחב (Word)" && mid.err === "", JSON.stringify(mid) + " flying=" + stillFlying);
+        for (let i = 0; i < 80 && !(C4.backups[0] && C4.backups[0].t1); i++) await p4.waitForTimeout(250);
+        await p4.waitForTimeout(1000);
+        const end = await p4.evaluate(() => ({ busy: window.ReqSoraUI.peek().busy, ready: window.ReqSoraUI.peek().ready, err: document.getElementById("soraErr").textContent.trim(), msg: document.getElementById("soraDlMsg").textContent.trim() }));
+        ck("אחרי שהגיבוי הישן חזר: אין הורדה, והוא לא כתב הודעה ולא שינה את הכרטיס החדש (תוצאה תקפה, לא נעול, בלי שגיאה)", p4._dl === 0 && !!(C4.backups[0] && C4.backups[0].t1) && !end.busy && end.ready && end.err === "" && !/הורד/.test(end.msg), JSON.stringify(end) + " dl=" + p4._dl);
+        ck("אין שגיאת JS ואין חלון קופץ (גיבוי ישן אחרי שינוי בקשה)", p4._errs.length === 0, p4._errs.join(" | "));
+        await c4.close();
+      }
+    });
+
+    /* ---- J. הנוהל לא בדרייב ולא במייל; ZIP: רק עם סימון ואישור (או הצהרה בתוקף), ובתוך ה-ZIP הנוהל מגובה בבייטים זהים; העטיפה עצמה לא מגובה ---- */
+    await sec("J zip-drive-mail", async () => {
+      const o = {}, { ctx, page } = await openS(o), C = page._calls;
+      await readyRequest(page, {}); await scanOk(page); await openMore(page);
+      const zipNames = async (f) => { const z = await JZs.loadAsync(f.bytes); return { z, names: Object.keys(z.files).filter(x => !z.files[x].dir) }; };
+      await page.check("#soraZip");
+      ck("סימון ZIP בלי אישור: מוצגת ההודעה ״הנוהל לא ייכלל ב-ZIP: יש לאשר את הנתונים״", /הנוהל לא ייכלל ב-ZIP: יש לאשר את הנתונים/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      const z0 = await dlFile(page, "#btnZip", { timeout: 90000 }), n0 = (await zipNames(z0)).names;
+      ck("ZIP שמסומן אך לא מאושר: יורד כרגיל בלי קובץ נוהל", n0.length >= 6 && !n0.some(n => SORA_ENTRY.test(n)) && sbk(page).length === 0, n0.join(" ; "));
+      await page.check("#soraOk");
+      ck("אחרי האישור הודעת ה-ZIP נעלמת", (await T(page, "soraZipNote")) === "");
+      // שמירה בדרייב ושליחה: הנוהל לא נכנס לתיקיית הבקשה ולא למייל, ולא מגובה (הוא לא נבנה)
+      await page.click("#btnDrive");
+      await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
+      { const f = reqFolders(page._env)[0], names = f ? f.files.filter(x => !x.trashed).map(x => x.name) : [];
+        ck("שמירה בדרייב (הנוהל מסומן ומאושר): בתיקיית הבקשה אין קובץ נוהל", names.length >= 5 && !names.some(n => /SORA|נוהל סיכונים/.test(n)), names.join(" ; ")); }
+      await page.click("#btnSend"); await page.waitForSelector(".sendBox"); await page.check("#sendOk"); await page.click("#sendGo");
+      await page.waitForFunction(() => /נשלח במצב בדיקה|נשלח|נכשלה/.test(document.querySelector("#sendProg").textContent), null, { timeout: 120000 });
+      { const mails = page._env.mails, att = mails.length ? mails[0].attachments.map(a => a.name) : [], f = reqFolders(page._env)[0], names = f ? f.files.filter(x => !x.trashed).map(x => x.name) : [];
+        ck("מייל השליחה אינו כולל את קובץ הנוהל, וגם אחרי השליחה בתיקיית הבקשה אין קובץ נוהל; הגיבוי לא קיבל נוהל (לא הורד ולא נארז)", mails.length === 1 && att.length >= 5 && !att.some(n => /SORA|נוהל סיכונים/.test(n)) && !names.some(n => /SORA|נוהל סיכונים/.test(n)) && sbk(page).length === 0, mails.length + " מיילים; " + att.join(" ; ")); }
+      await page.click("#mdClose"); await page.waitForSelector("#authModal", { state: "detached" });
+      // ZIP עם הנוהל: הנוהל נארז פעם אחת, מגובה בעץ הגיבוי בבייטים זהים לאלה שב-ZIP, והעטיפה עצמה לא מגובה
+      const z1 = await dlFile(page, "#btnZip", { timeout: 90000 }), zi = await zipNames(z1), ent = zi.names.filter(n => SORA_ENTRY.test(n)), eb = ent.length ? await zi.z.file(ent[0]).async("nodebuffer") : Buffer.alloc(0), bks = sbk(page), tf = ent.length ? treeFile(page, ent[0]) : null;
+      ck("ZIP עם סימון ואישור: הנוהל נארז פעם אחת (בנוסף לקבצי הבקשה)", ent.length === 1 && zi.names.length === n0.length + 1 && eb.length > 3000, ent.join(" ; ") + " | " + zi.names.length + " מול " + n0.length);
+      ck("נוהל הסיכונים שב-ZIP מגובה: backupFile אחד עם שם הנוהל, וקובץ בעץ הגיבוי בבייטים זהים בדיוק לאלה שבתוך ה-ZIP; עטיפת ה-ZIP עצמה לא מגובה", bks.length === 1 && !!tf && tf.sha === sha(eb) && !treeFile(page, z1.name) && !page._calls.backups.some(b => /\.zip$/.test(b.body.name)) && bks[0].t1 <= z1.t, "n=" + bks.length + (tf ? "" : " אין בעץ"));
+      // עם שינוי: ללא הצהרה אין נוהל ב-ZIP והסיבה מוצגת; אחרי הצהרה (הורדה בחלון) — כן; שינוי נוסף מבטל שוב
+      await openVals(page); await setV(page, "density", "2");
+      ck("שינוי של המטיס אחרי סימון ה-ZIP: ההודעה ״הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות״", /הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg"); await page.check("#soraDlgOk");
+      const w = await (async () => { const f = await dlFile(page, "#soraDlgGo"); return Object.assign(f, await readDoc(f.path)); })();
+      ck("אחרי אישור ההצהרה: הודעת ה-ZIP נעלמת (הנוהל המשונה ייכלל)", (await T(page, "soraZipNote")) === "" && w.flat.includes(flatS(DECL.text)), await T(page, "soraZipNote"));
+      const z2 = await dlFile(page, "#btnZip", { timeout: 90000 }), zi2 = await zipNames(z2), ent2 = zi2.names.filter(n => SORA_ENTRY.test(n));
+      let dtxt = ""; if (ent2.length) { const x = await JZs.loadAsync(await zi2.z.file(ent2[0]).async("nodebuffer")); dtxt = flatS((await x.file("word/document.xml").async("string")).replace(/<[^>]+>/g, " ")); }
+      ck("ZIP אחרי הצהרה: הנוהל נכלל וכולל את ההצהרה ואת שינוי המטיס", ent2.length === 1 && dtxt.includes(flatS(DECL.text)) && dtxt.includes(flatS(TX.changesSection)), ent2.join(" ; "));
+      // עריכה חוזרת של אותו ערך בדיוק (ללא שינוי בפועל; מפתח האישור זהה) מבטלת את ההצהרה בכל זאת: כל עריכה מבטלת, גם ״החזרה״
+      await setV(page, "density", "2");
+      ck("עריכה חוזרת של אותו ערך (ללא שינוי בפועל) מבטלת את ההצהרה: הודעת ה-ZIP חוזרת", /הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg"); await page.check("#soraDlgOk");
+      await dlFile(page, "#soraDlgGo");
+      ck("אחרי אישור ההצהרה מחדש: הודעת ה-ZIP נעלמת", (await T(page, "soraZipNote")) === "", await T(page, "soraZipNote"));
+      await setV(page, "assembly", "40k_400k");
+      ck("שינוי נוסף אחרי ההצהרה מבטל אותה: הודעת ה-ZIP חוזרת", /הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      const z3 = await dlFile(page, "#btnZip", { timeout: 90000 }), n3 = (await zipNames(z3)).names;
+      ck("ZIP אחרי שהצהרה בוטלה: בלי קובץ נוהל", !n3.some(n => SORA_ENTRY.test(n)) && n3.length === n0.length, n3.join(" ; "));
+      ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
+      await ctx.close();
+    });
+
+    /* ---- K. כשל במודולים אינו שובר את הדוח הרגיל: ReqAirspace שזורק / חסר, ReqSora חסר / זורק, ReqSoraUI שזורק בכל קריאה. בכל מקרה הבקשה מגיעה ל״מוכנה לשליחה״ והורדת ה-Word הרגילה ו-ZIP פועלות ---- */
+    await sec("K modules", async () => {
+      const regular = async (page, label) => {
+        const ready = await page.evaluate(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent));
+        await openMore(page); const d = await dlFile(page, "#btnDocx", { timeout: 60000 }), z = await dlFile(page, "#btnZip", { timeout: 90000 }), zn = Object.keys((await JZs.loadAsync(z.bytes)).files).filter(x => !/\/$/.test(x));
+        ck(label + ": הדוח הרגיל תקין — הבקשה ״מוכנה לשליחה״, הורדת ה-Word הרגילה וה-ZIP האישי פועלים", ready && d.bytes.length > 3000 && /\.docx$/.test(d.name) && zn.length >= 6 && !zn.some(n => SORA_ENTRY.test(n)), "ready=" + ready + " zip=" + zn.length);
+      };
+      { // K1: ReqAirspace.check זורק
+        const { ctx, page } = await openS({}, () => { let v; Object.defineProperty(window, "ReqAirspace", { configurable: true, get: () => v, set: x => { if (x && typeof x === "object") x.check = function () { throw new Error("boom-airspace"); }; v = x; } }); });
+        await readyRequest(page, {}); await regular(page, "ReqAirspace.check זורק");
+        await scanOk(page);
+        const a = await page.evaluate(() => ({ note: document.getElementById("soraAirNote").textContent.trim(), vis: !document.getElementById("soraAirNote").hidden, ctl: null }));
+        ck("ReqAirspace.check זורק: כרטיס SORA מציג תוצאה מלאה עם באנר ״בדיקת המרחב האווירי נכשלה — הוחלה הנחה שמרנית״, והמרחב נקבע מבוקר", a.vis && /בדיקת המרחב האווירי נכשלה/.test(a.note) && (await rowVal(page, "air.controlled")) === "כן", a.note);
+        ck("ReqAirspace.check זורק: אין שגיאת JS לא נתפסת בדף", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+      { // K2: airspace.js חסר (404)
+        const { ctx, page } = await openS({}, null, p => p.route(/\/js\/airspace\.js/, r => r.fulfill({ status: 404, body: "nf" })));
+        const none = await page.evaluate(() => typeof window.ReqAirspace);
+        await readyRequest(page, {}); await regular(page, "airspace.js חסר");
+        await scanOk(page);
+        const a = await page.evaluate(() => ({ note: document.getElementById("soraAirNote").textContent.trim(), vis: !document.getElementById("soraAirNote").hidden }));
+        ck("airspace.js חסר: ReqAirspace לא מוגדר, ובכרטיס SORA באנר ״מודול בדיקת המרחב האווירי לא נטען — הוחלה הנחה שמרנית״ והתוצאה מלאה", none === "undefined" && a.vis && /מודול בדיקת המרחב האווירי לא נטען/.test(a.note) && (await rowVal(page, "air.controlled")) === "כן", none + " | " + a.note);
+        ck("airspace.js חסר: אין שגיאת JS לא נתפסת בדף", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+      { // K3: sora.js חסר (404): אין כרטיס, הדוח הרגיל תקין
+        const { ctx, page } = await openS({}, null, p => p.route(/\/js\/sora\.js/, r => r.fulfill({ status: 404, body: "nf" })));
+        await readyRequest(page, {}); await regular(page, "sora.js חסר");
+        ck("sora.js חסר: אין כרטיס נוהל סיכונים בדף, ואין שאילתות סריקה", await page.evaluate(() => !document.getElementById("soraBox")) && (page._calls.sora || []).length === 0);
+        ck("sora.js חסר: אין שגיאת JS לא נתפסת בדף", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+      { // K4: ReqSora זורק בכל קריאה — הלחיצה נכשלת סגור ב״נסו שוב״, הדוח הרגיל תקין
+        const { ctx, page } = await openS({}, () => { let v; Object.defineProperty(window, "ReqSora", { configurable: true, get: () => v, set: x => { v = x && typeof x === "object" ? new Proxy(x, { get(t, k) { const f = t[k]; return typeof f === "function" ? function () { throw new Error("boom-sora"); } : f; } }) : x; } }); });
+        await readyRequest(page, {}); await regular(page, "ReqSora זורק");
+        await runSora(page);
+        const f = await page.evaluate(() => ({ fail: !document.getElementById("soraFail").hidden, txt: document.getElementById("soraFailBox").textContent.trim(), retry: !document.getElementById("soraRetry").hidden, res: document.getElementById("soraRes").hidden, dl: !!document.getElementById("soraDl"), p: window.ReqSoraUI.peek() }));
+        ck("ReqSora זורק: הכרטיס נכשל סגור — תיבת כשל עם ״נסו שוב״, אין תוצאה ואין כפתור הכנה", f.fail && f.retry && f.res && !f.dl && /הבדיקה לא הושלמה/.test(f.txt) && f.p.failed, JSON.stringify(f));
+        ck("ReqSora זורק: אין שגיאת JS לא נתפסת בדף", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+      { // K5: ReqSoraUI זורק בכל קריאה (mount / update / refresh / reset / zipFile)
+        const { ctx, page } = await openS({}, () => { let v; Object.defineProperty(window, "ReqSoraUI", { configurable: true, get: () => v, set: x => { if (x && typeof x === "object") for (const k of ["mount", "update", "refresh", "reset", "zipFile"]) x[k] = function () { throw new Error("boom-soraui-" + k); }; v = x; } }); });
+        await readyRequest(page, {}); await regular(page, "ReqSoraUI זורק");
+        ck("ReqSoraUI זורק בכל קריאה: הדוח לא נשבר (ראו למעלה) ואין שגיאת JS לא נתפסת", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+    });
+
+    /* ---- L. כשל סריקה = נכשל סגור: תשובה חלקית / שרת Overpass לא זמין ← ״נסו שוב״ בלי תוצאה ובלי כפתור הכנה; ניסיון חוזר מריץ את שלוש השאילתות מחדש; airspace.json שנכשל אינו כשל — הנחה שמרנית וביטוי גלוי ---- */
+    await sec("L scan-fail", async () => {
+      { // L1: תשובת ישובים חלקית (פריטים פגומים) ← כשל מיידי; תיקון ← נסו שוב
+        const o = { sora: { fail: k => (k === "places" ? "partial" : "") } }, { ctx, page } = await openS(o), C = page._calls;
+        await readyRequest(page, {}); await runSora(page);
+        const f = await page.evaluate(() => ({ fail: !document.getElementById("soraFail").hidden, txt: document.getElementById("soraFailBox").textContent.replace(/\s+/g, " ").trim(), items: document.querySelectorAll("#soraFailBox li").length, retry: !document.getElementById("soraRetry").hidden, res: document.getElementById("soraRes").hidden, dl: !!document.getElementById("soraDl"), active: document.activeElement.id, p: window.ReqSoraUI.peek(), status: document.getElementById("soraStatus").textContent }));
+        ck("תשובה חלקית מ-OpenStreetMap: תיבת כשל ״הבדיקה לא הושלמה״ עם סיבה פשוטה אחת (״לא התקבלה תשובה מלאה מ-OpenStreetMap״), כפתור ״נסו שוב״, אין תוצאה ואין כפתור הכנה, והמיקוד בתיבת הכשל", f.fail && /הבדיקה לא הושלמה/.test(f.txt) && /לא התקבלה תשובה מלאה מ-OpenStreetMap/.test(f.txt) && f.items === 1 && f.retry && f.res && !f.dl && f.active === "soraFailBox" && f.p.failed && !f.p.ready, JSON.stringify(f));
+        ck("כשל סריקה: airspace.json לא נמשך (הכשל לפניו) ואין חישוב מודל", C.air.filter(x => /\?_=/.test(x.url)).length === 0);
+        const s0 = C.sora.length; o.sora.fail = null;
+        await page.click("#soraRetry"); await waitDone(page);
+        ck("״נסו שוב״ אחרי שהחיבור תוקן: שלוש השאילתות רצות מחדש, תיבת הכשל נעלמת, ומוצגת תוצאה מלאה", C.sora.length === s0 + 3 && (await HID(page, "soraFail")) && (await peek(page)).ready && (await T(page, "soraVerdict")) === "ניתן להכין נוהל סיכונים מורחב", "sora=" + C.sora.length + " s0=" + s0);
+        ck("אין שגיאת JS ואין חלון קופץ (כשל וניסיון חוזר)", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+      { // L2: שרת Overpass נופל לגמרי (500 בכל המראות, שני סבבים) ← כשל, גם כאן אין תוצאה
+        const o = { sora: { fail: k => (k === "buildings" ? "500" : "") } }, { ctx, page } = await openS(o);
+        await readyRequest(page, {}); await runSora(page, 120000);
+        const f = await page.evaluate(() => ({ fail: !document.getElementById("soraFail").hidden, txt: document.getElementById("soraFailBox").textContent, res: document.getElementById("soraRes").hidden, dl: !!document.getElementById("soraDl"), p: window.ReqSoraUI.peek() }));
+        ck("שרת Overpass לא זמין (500): נכשל סגור — תיבת כשל ״לא התקבלה תשובה מלאה מ-OpenStreetMap״, אין תוצאה ואין כפתור הכנה", f.fail && /לא התקבלה תשובה מלאה/.test(f.txt) && f.res && !f.dl && f.p.failed, JSON.stringify(f));
+        ck("אחרי כשל: שינוי בבקשה (רדיוס) מנקה את תיבת הכשל ומחזיר את הכפתור המקורי", await (async () => { await page.fill("#radius", "260"); await rerun(page); await page.waitForTimeout(300); return (await HID(page, "soraFail")) && (await T(page, "soraGo")) === "בדיקת התכנות ונוהל סיכונים מורחב"; })());
+        ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close();
+      }
+      for (const [mode, label] of [["500", "airspace.json נכשל (500)"], ["bad", "airspace.json פגום (JSON שבור)"]]) { // L3: נתוני המרחב האווירי — לא כשל, הנחה שמרנית גלויה
+        const { ctx, page } = await openS({ airspace: mode }), C = page._calls;
+        await readyRequest(page, {}); await scanOk(page);
+        const a = await page.evaluate(() => ({ note: document.getElementById("soraAirNote").textContent.trim(), vis: !document.getElementById("soraAirNote").hidden, vt: document.getElementById("soraVerdict").textContent, fail: !document.getElementById("soraFail").hidden }));
+        ck(label + ": אינו כשל — תוצאה מלאה עם באנר גלוי ״קובץ נתוני המרחב האווירי לא נטען — הוחלה הנחה שמרנית (מרחב מבוקר)״, והמרחב נקבע מבוקר", !a.fail && a.vis && /קובץ נתוני המרחב האווירי לא נטען/.test(a.note) && /הנחה שמרנית/.test(a.note) && (await rowVal(page, "air.controlled")) === "כן" && a.vt.length > 0, JSON.stringify(a));
+        await page.check("#soraOk"); const w = await dlS(page);
+        ck(label + ": אפשר להכין את הנוהל, וה-Word אומר במפורש שהמרחב האווירי לא נבדק מול נתונים (הנחה שמרנית)", w.bytes.length > 3000 && /הנחה שמרנית/.test(w.plain), "");
+        await ctx.close();
+      }
+    });
+
+    /* ---- M. נייד 360px: אין גלישה אופקית בשום מצב (שורה, סריקה, תוצאה, ערכים, מתקדם, שינוי, חלון הצהרה, שמות ארוכים), מטרות מגע, וכפתור ה-Word במרחק של מסך או שניים מפסק הדין ---- */
+    await sec("M mobile", async () => {
+      const { ctx, page } = await openS({ viewport: { width: 360, height: 740 }, touch: true });
+      const LONG = ["א".repeat(58), "X".repeat(58)];
+      for (const n of LONG) { await page.fill("#acNew", n); await page.click("#acAdd"); }
+      await readyRequest(page, { aircraft: false });
+      const states = []; const snap = async (label) => { const o = await ovf(page); states.push(label + ":" + o.sw + "/" + o.W + (o.n ? "!" + o.bad.join("|") : "")); return o; };
+      let s = await snap("bar"); const bh = await page.evaluate(() => Math.round(document.getElementById("soraBox").getBoundingClientRect().height));
+      ck("360px: שורת האופט-אין (לפני הלחיצה) ללא גלישה אופקית, וכפתור הבדיקה בגובה מגע (44px+) ברוחב הכרטיס", s.sw <= s.W && s.n === 0 && (await page.evaluate(() => { const b = document.getElementById("soraGo").getBoundingClientRect(); return b.height >= 44 && b.width >= 200; })), JSON.stringify(s) + " h=" + bh);
+      let rel; const gate = new Promise(r => { rel = r; }); page._soraHold = () => gate;
+      await page.click("#soraGo"); await page.waitForSelector("#soraProg", { state: "visible" }); s = await snap("scan"); rel(); page._soraHold = null;
+      ck("360px: מצב הסריקה (התקדמות וביטול) ללא גלישה אופקית, וכפתור הביטול בגובה מגע", s.sw <= s.W && s.n === 0 && (await page.evaluate(() => document.getElementById("soraCancel").getBoundingClientRect().height >= 44)), JSON.stringify(s));
+      await waitDone(page);
+      const n = await page.locator('#soraUnlBox [data-k$=":dim"]').count();
+      for (let i = 0; i < n; i++) for (const [f, v] of [["dim", "1.2"], ["speed", "20"], ["mtom", "5"]]) { const el = page.locator('#soraUnlBox [data-k$=":' + f + '"] input').nth(i); await el.fill(v); await el.dispatchEvent("change"); }
+      s = await snap("result");
+      const g = await page.evaluate(() => { const top = id => document.getElementById(id).getBoundingClientRect().top + scrollY, H = innerHeight; return { dist: Math.round(top("soraDl") - top("soraVerdict")), H, dlH: Math.round(document.getElementById("soraDl").getBoundingClientRect().height), dlW: Math.round(document.getElementById("soraDl").getBoundingClientRect().width), vt: document.getElementById("soraVerdict").textContent }; });
+      ck("360px: תוצאה עם שני כלי טיס בשמות ארוכים (58 תווים בלי רווחים) — ללא גלישה אופקית", s.sw <= s.W && s.n === 0, JSON.stringify(s));
+      ck("360px: כפתור ״הכן נוהל סיכונים מורחב (Word)״ במרחק של לא יותר משני מסכים מפסק הדין (ולא אחרי הקיפולים), בגובה מגע וברוחב מלא", g.dist >= 0 && g.dist <= 2 * g.H && g.dlH >= 44 && g.dlW >= 280, JSON.stringify(g));
+      await page.locator("#soraVals > summary").click(); s = await snap("vals");
+      const t = await page.evaluate(() => { const bs = [...document.querySelectorAll("#soraVals .sedit")].map(b => Math.round(b.getBoundingClientRect().height)), sm = Math.round(document.querySelector("#soraVals > summary").getBoundingClientRect().height); return { minEdit: Math.min.apply(null, bs), sm }; });
+      ck("360px: ערכי המערכת פתוחים — ללא גלישה, כפתורי ״שינוי״ וכותרת הקיפול בגובה מגע (40px+)", s.sw <= s.W && s.n === 0 && t.minEdit >= 40 && t.sm >= 40, JSON.stringify(s) + JSON.stringify(t));
+      await page.locator("#soraAdv > summary").click(); s = await snap("adv");
+      ck("360px: ההגדרות המתקדמות פתוחות — ללא גלישה אופקית", s.sw <= s.W && s.n === 0, JSON.stringify(s));
+      await setV(page, "density", "2"); s = await snap("changed");
+      ck("360px: אחרי שינוי של המטיס (סימון, ערך מערכת, איפוס) — ללא גלישה אופקית", s.sw <= s.W && s.n === 0, JSON.stringify(s));
+      await page.click("#soraDl"); await page.waitForSelector("#soraDlg"); s = await snap("dialog");
+      const dg = await page.evaluate(() => { const r = document.getElementById("soraDlg").getBoundingClientRect(); return { l: Math.round(r.left), r: Math.round(r.right), t: Math.round(r.top), b: Math.round(r.bottom), W: innerWidth, H: innerHeight, goH: Math.round(document.getElementById("soraDlgGo").getBoundingClientRect().height) }; });
+      ck("360px: חלון ההצהרה בתוך המסך (ברוחב ובגובה), ללא גלישה אופקית, וכפתוריו בגובה מגע", s.sw <= s.W && s.n === 0 && dg.l >= 0 && dg.r <= dg.W && dg.t >= 0 && dg.b <= dg.H + 1 && dg.goH >= 44, JSON.stringify(dg) + JSON.stringify(s));
+      await page.keyboard.press("Escape");
+      ck("אין שגיאת JS ואין חלון קופץ (נייד)", page._errs.length === 0, page._errs.join(" | ") + " | " + states.join(" "));
+      await ctx.close();
+    });
+
+    /* ---- N. דגל כבוי והתנתקות: features.sora=false ← אין כרטיס; התנתקות אחרי תוצאה ושינוי ← הדף נטען מחדש ונקי (בלי תוצאה, בלי שורות, בלי זכר באחסון) ---- */
+    await sec("N flag-logout", async () => {
+      { const { ctx, page } = await openS({ features: { sora: false } }), C = page._calls;
+        await readyRequest(page, {});
+        ck("features.sora=false: אין כרטיס נוהל סיכונים בדף, ואין שום פעילות סריקה", await page.evaluate(() => !document.getElementById("soraBox") && !!window.ReqSoraUI && window.ReqSoraUI.peek().mounted === false) && (C.sora || []).length === 0 && C.air.filter(x => /\?_=/.test(x.url)).length === 0);
+        ck("features.sora=false: הדוח הרגיל תקין (מוכן לשליחה)", await page.evaluate(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent)));
+        await ctx.close(); }
+      { const { ctx, page } = await openS({}); await readyRequest(page, {}); await scanOk(page); await openVals(page); await setV(page, "density", "2"); await page.waitForTimeout(300);
+        ck("התוצאה והשינויים בזיכרון בלבד: אין זכר לערכי SORA בתוכן האחסון המקומי / ההפעלה", await page.evaluate(() => [localStorage, sessionStorage].every(s => { for (let i = 0; i < s.length; i++) { const k = s.key(i), v = s.getItem(k) || ""; if (/sora/i.test(k) || /SAIL|iGRC|OSO#|override_declaration/.test(v)) return false; } return true; })));
+        await page.click("#ubOut"); await page.waitForSelector("#authForm"); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+        const L = await page.evaluate(() => ({ hidden: document.getElementById("soraBox").hidden, resEmpty: document.getElementById("soraRes").childNodes.length === 0, p: window.ReqSoraUI.peek(), refs: window.ReqSoraUI.peek.refs(), txt: document.getElementById("soraBox").innerText.replace(/\s+/g, " ") }));
+        ck("אחרי התנתקות וכניסה מחדש: הכרטיס מוסתר וריק — אין תוצאה, אין שורות, אפס הפניות, ואין מילות SORA של תוצאה", L.hidden && L.resEmpty && !L.p.ready && L.p.rows === 0 && L.refs === 0 && !/SAIL|Containment|OSO|iGRC/.test(L.txt), JSON.stringify(L.p));
+        await ctx.close(); }
+      { // reset() (כניסת משתמש אחר בלי טעינה מחדש של הדף): כל התוצאה, החלון והשורות נמחקים והכרטיס מוסתר
+        const { ctx, page } = await openS({}); await readyRequest(page, {}); await scanOk(page); await openVals(page); await setV(page, "density", "2");
+        await page.click("#soraDl"); await page.waitForSelector("#soraDlg");
+        await page.evaluate(() => window.ReqSoraUI.reset()); await page.waitForTimeout(300);
+        const L = await page.evaluate(() => ({ hidden: document.getElementById("soraBox").hidden, resEmpty: document.getElementById("soraRes").childNodes.length === 0, dlg: !!document.getElementById("soraDlg") || !!document.getElementById("soraDlgBack"), p: window.ReqSoraUI.peek(), refs: window.ReqSoraUI.peek.refs(), txt: document.getElementById("soraBox").innerText.replace(/\s+/g, " ") }));
+        ck("reset() כשהחלון פתוח: החלון נסגר ונמחק מהדף, התוצאה והשורות נמחקות, אפס הפניות, והכרטיס מוסתר וריק", L.hidden && L.resEmpty && !L.dlg && !L.p.ready && !L.p.modal && !L.p.hasRes && L.p.rows === 0 && L.refs === 0 && !/SAIL|Containment|OSO|iGRC/.test(L.txt), JSON.stringify(L.p) + " dlg=" + L.dlg + " refs=" + L.refs);
+        ck("אין שגיאת JS ואין חלון קופץ (reset)", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close(); }
+    });
+
+    /* ---- Q. מטיס רגיל (מנהל + ReqAuth.togglePreview() = ״הצג כנרשם רגיל״): בזמן הכנת הקובץ ובכשל אין בכרטיס נוהל הסיכונים שום נוסח תחזוקה (״מגבה / דרייב / גיבוי״) — אותה שורה ניטרלית כמו ב-ui.js. נוסח המנהל המדויק נבדק בסעיפים H ו-I ---- */
+    await sec("Q pilot-view", async () => {
+      const TECH = /מגבה|דרייב|גיבוי|Drive/, N_RETRY = /^לא ניתן להוריד כרגע — נסו שוב בעוד כמה דקות; אם הבעיה נמשכת פנו לתמיכה/, RAWQ = "RAW-SERVER-TEXT-12345";
+      const toPilot = async page => { await page.evaluate(() => window.ReqAuth.togglePreview()); return page.evaluate(() => window.ReqAuth.isAdv() === false && window.ReqAuth.isPreview() === true); };
+      const snap = page => page.evaluate(() => { const g = i => { const e = document.getElementById(i); return e ? e.textContent.replace(/\s+/g, " ").trim() : ""; }; return { lbl: g("soraDl"), msg: g("soraDlMsg"), st: g("soraStatus"), err: g("soraErr") }; });
+      const failWait = (page, ms) => page.waitForFunction(() => { const p = window.ReqSoraUI.peek(); return !p.busy && /./.test(document.getElementById("soraErr").textContent); }, null, { timeout: ms || 60000 });
+      { // א. כשל בשרת וגם שרת שלא עונה: ההודעה הניטרלית בלבד, בלי הטקסט הגולמי, אין הורדה
+        const o = { cfgExtra: { backup_timeout_ms: 2500 } }, { ctx, page } = await openS(o);
+        await readyRequest(page, {});
+        ck("מטיס רגיל (הצג כנרשם רגיל): התצוגה עברה למטיס — isAdv=false", await toPilot(page));   // לפני הבדיקה: המעבר מצייר מחדש את הדוח ומבטל אישור שכבר סומן
+        await scanOk(page); await page.check("#soraOk");
+        o.backupFail = () => ({ ok: false, error: "internal", message: RAWQ });
+        await page.click("#soraDl"); await failWait(page); await page.waitForTimeout(300); const f1 = await snap(page);
+        ck("מטיס רגיל, כשל בשרת: אין הורדה, שורה ניטרלית אחת (״לא ניתן להוריד כרגע — נסו שוב…״) בלי ״גיבוי / דרייב / מגבה״ ובלי הטקסט הגולמי", page._dl === 0 && N_RETRY.test(f1.err) && !TECH.test(f1.err.replace(SUPPORT, "")) && !f1.err.includes(RAWQ), JSON.stringify(f1));
+        ck("מטיס רגיל, כשל בשרת: גם הכפתור, שורת המצב וההכרזה נקיים מנוסח תחזוקה", !TECH.test(f1.lbl + " " + f1.msg + " " + f1.st), JSON.stringify(f1));
+        o.backupFail = null; o.backupHang = true;
+        await page.click("#soraDl"); await failWait(page, 90000); await page.waitForTimeout(300); const f2 = await snap(page);
+        ck("מטיס רגיל, שרת שלא עונה (פסק זמן): אין הורדה, שורה ניטרלית אחת בלי ״גיבוי / דרייב / מגבה״, והכפתור משתחרר", page._dl === 0 && N_RETRY.test(f2.err) && !TECH.test(f2.err.replace(SUPPORT, "")) && !(await peek(page)).busy && !(await page.evaluate(() => document.getElementById("soraDl").disabled)), JSON.stringify(f2));
+        ck("אין שגיאת JS ואין חלון קופץ (מטיס רגיל, כשל)", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close(); }
+      { // ב. גיבוי איטי שמצליח: בכל הדגימות (כפתור, שורת מצב, הכרזה, שגיאה) ״מכין…״ / ״מכין את הקובץ…״ בלבד, ואחר כך ההורדה
+        const o = {}, { ctx, page } = await openS(o);
+        await readyRequest(page, {}); await toPilot(page); await scanOk(page); await page.check("#soraOk");
+        o.backupDelay = 1500; const seen = [], dl = page.waitForEvent("download", { timeout: 40000 }); await page.click("#soraDl");
+        for (const t0 = Date.now(); Date.now() - t0 < 2400;) { seen.push(await snap(page)); await page.waitForTimeout(50); }
+        await dl; await page.waitForTimeout(300); const done = await snap(page), all = seen.map(x => [x.lbl, x.msg, x.st, x.err].join("|"));
+        ck("מטיס רגיל, בזמן הכנת הקובץ: שורת המצב ״מכין את הקובץ…״, ובאף דגימה (כפתור / שורת מצב / הכרזה / שגיאה) אין ״מגבה / דרייב / גיבוי״", seen.length > 10 && seen.some(x => x.msg === "מכין את הקובץ…") && seen.every(x => !TECH.test([x.lbl, x.msg, x.st, x.err].join(" "))) && !seen.some(x => x.msg === "מגבה בדרייב…" || x.lbl === "מגבה…"), JSON.stringify([...new Set(all)]));
+        ck("מטיס רגיל: הכפתור לא עובר ל״מגבה…״ אלא נשאר ״מכין…״ עד ההורדה (ואז ״מוריד…״), ובסוף ״הקובץ הורד.״", seen.some(x => x.lbl === "מכין…") && done.msg === "הקובץ הורד." && page._dl === 1 && !(await peek(page)).busy, JSON.stringify([...new Set(seen.map(x => x.lbl))]) + " | " + JSON.stringify(done));
+        ck("אין שגיאת JS ואין חלון קופץ (מטיס רגיל, הכנה)", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close(); }
+      { // ג. hook גיבוי שלא חוזר (פסק הזמן של הכרטיס עצמו) ו-hook שמחזיר כשל בלי הודעה: הניסוחים של soraui.js עצמו — ניטרליים למטיס רגיל
+        const HOOK_INIT = () => { let v; Object.defineProperty(window, "ReqSoraUI", { configurable: true, get: () => v, set: x => { if (x && typeof x.hook === "function") { const h = x.hook; x.hook = function (hk) { window.__hk = hk; return h.apply(this, arguments); }; } v = x; } }); };
+        const { ctx, page } = await openS({}, HOOK_INIT);
+        await readyRequest(page, {}); await toPilot(page); await scanOk(page); await page.check("#soraOk");
+        const hk = await page.evaluate(() => { if (!window.__hk) return false; window.ReqSoraUI.tune.watchdogMs = 1500; window.ReqSoraUI.hook(Object.assign({}, window.__hk, { backup: () => new Promise(() => {}) })); return true; });
+        await page.click("#soraDl"); await failWait(page, 20000).catch(() => {}); const t1 = await snap(page);
+        ck("מטיס רגיל, hook גיבוי שלא חוזר: אחרי פסק הזמן של הכרטיס אין הורדה והשורה ניטרלית (בלי ״הגיבוי לא הסתיים בזמן״ / ״גיבוי / דרייב / מגבה״)", hk === true && page._dl === 0 && N_RETRY.test(t1.err) && !TECH.test(t1.err.replace(SUPPORT, "")) && !(await peek(page)).busy, "hk=" + hk + " " + JSON.stringify(t1));
+        await page.evaluate(() => { window.ReqSoraUI.hook(Object.assign({}, window.__hk, { backup: async () => ({ ok: false }) })); });
+        await page.click("#soraDl"); await failWait(page, 20000).catch(() => {}); const t2 = await snap(page);
+        ck("מטיס רגיל, hook גיבוי שמחזיר כשל בלי הודעה: אין הורדה והשורה ניטרלית (בלי ״הגיבוי נכשל — הקובץ לא הורד״)", page._dl === 0 && N_RETRY.test(t2.err) && !TECH.test(t2.err.replace(SUPPORT, "")) && !(await peek(page)).busy, JSON.stringify(t2));
+        await page.evaluate(() => window.ReqAuth.togglePreview());   // חזרה לתצוגת מנהל: הדוח מצויר מחדש ← בדיקה חדשה ואישור חדש
+        await page.evaluate(() => { window.ReqSoraUI.hook(Object.assign({}, window.__hk, { backup: async () => ({ ok: false }) })); });
+        await scanOk(page); await page.check("#soraOk");
+        await page.click("#soraDl"); await failWait(page, 20000).catch(() => {}); const t3 = await snap(page);
+        ck("אחרי חזרה לתצוגת מנהל: אותו כשל מציג את הנוסח המדויק (״הגיבוי נכשל — הקובץ לא הורד.״)", page._dl === 0 && t3.err === "הגיבוי נכשל — הקובץ לא הורד.", JSON.stringify(t3));
+        ck("אין שגיאת JS ואין חלון קופץ (מטיס רגיל, hook)", page._errs.length === 0, page._errs.join(" | "));
+        await ctx.close(); }
+    });
+    await sec("R vnote-wrap", async () => {
+      // ״בדיקה ראשונית של המערכת — לא החלטה של הרשות.״: בשום רוחב שורה לא נפתחת במקף הארוך; הטקסט כלשונו; המילה והמקף גוש אחד
+      for (const w of [320, 360, 390]) {
+        const { ctx, page } = await openS({ viewport: { width: w, height: 900 }, touch: true });
+        await readyRequest(page, {}); await scanOk(page);
+        const g = await page.evaluate(() => { const n = document.getElementById("soraVNote"), tw = document.createTreeWalker(n, NodeFilter.SHOW_TEXT), chars = []; let t; while ((t = tw.nextNode())) for (let i = 0; i < t.length; i++) { if (/\s/.test(t.data[i])) continue; const r = document.createRange(); r.setStart(t, i); r.setEnd(t, i + 1); const q = r.getClientRects()[0]; if (q) chars.push({ c: t.data[i], top: Math.round(q.top / 4), r: q.right }); }
+          const lines = {}; chars.forEach(x => { (lines[x.top] = lines[x.top] || []).push(x); }); const starts = Object.keys(lines).map(k => lines[k].reduce((a, b) => (b.r > a.r ? b : a)).c), snb = n.querySelector(".snb"), sr = snb ? snb.getClientRects().length : -1;
+          return { text: n.textContent, nLines: starts.length, starts, snb: snb ? snb.textContent : null, snbRects: sr, sw: document.documentElement.scrollWidth, vw: innerWidth }; });
+        ck("#soraVNote ב-" + w + "px: הטקסט כלשונו, אף שורה לא נפתחת במקף, ״המערכת —״ גוש אחד (לא נשבר), בלי גלישה אופקית", g.text === "בדיקה ראשונית של המערכת — לא החלטה של הרשות." && g.nLines >= 1 && !g.starts.includes("—") && g.snb === "המערכת —" && g.snbRects === 1 && g.sw <= g.vw, JSON.stringify(g));
+        await ctx.close();
+      }
+    });
   }
   /* SORA-END */
   check("שרת ההתחברות נקרא רק ב'בקשות פשוטות' (text/plain) — אפס OPTIONS ואפס Content-Type אחר (Apps Script אמיתי אינו תומך ב-preflight)", API_STATS.posts > 0 && API_STATS.preflight === 0 && API_STATS.nonSimple === 0, JSON.stringify(API_STATS));

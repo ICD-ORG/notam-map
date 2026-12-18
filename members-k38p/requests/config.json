@@ -95,7 +95,9 @@
   "myreq": true,
   "parties": true,
   "recheck": true,
-  "sora": true
+  "sora": true,
+  "backup": true,
+  "advisories": true
  },
  "sync_retry_ms": 30000,
  "sync_interval_ms": 900000,
@@ -123,6 +125,21 @@
    "windMs": 8,
    "termination": "ballistic"
   },
-  "aircraft_verify": "ערכי ברירת המחדל של כלי הטיס (מימד אופייני כולל להבים, מהירות מרבית, מסת המראה) הוזנו להערכה ראשונית — יש לאמת אותם מול נתוני היצרן ולתקן במידת הצורך."
+  "aircraft_verify": "ערכי ברירת המחדל של כלי הטיס (מימד אופייני כולל להבים, מהירות מרבית, מסת המראה) הוזנו להערכה ראשונית — יש לאמת אותם מול נתוני היצרן ולתקן במידת הצורך.",
+  "density_bands_per_km2": [12, 120, 1000],
+  "place_population_bands": [1000, 10000, 100000],
+  "assume_controlled": true,
+  "airport_env_m": 5000,
+  "scan": {
+   "timeout_s": 60,
+   "assembly_m": 1000,
+   "max_places": 5000,
+   "max_venues": 500,
+   "max_buildings": 5000000
+  },
+  "override_declaration": {
+   "v": 1,
+   "text": "אני מאשר/ת את התקנון ואת ביצוע הטיסה באחריותי המלאה. כל המידע בהתאם לתקנות הטיס; בכל טעות — תקנות הטיס גוברות על כל החלטה של המערכת."
+  }
  }
 }
