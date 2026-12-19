@@ -260,8 +260,8 @@ body.pendDraft #report .paper::before{content:"טיוטה — לא מוכן לש
   #reportHost .nonprint{display:none !important}
   .paper{box-shadow:none;border-radius:0;max-width:none;margin:0;padding:0;page-break-after:always;break-after:page}
   .paper:last-child{page-break-after:auto;break-after:auto}
-  .paper table.f td{padding:1.5px 8px !important;font-size:10.4px !important;line-height:1.18 !important}   /* מוקטן כדי שטופס עם 3 אנשי קשר, 3 משתתפים ו-2 מכשולים ידועים ייכנס לעמוד אחד (ולא יישפכו למשרד עמוד כמעט ריק) */
-  .paper td.k small{font-size:9.3px !important}
+  .paper table.f td{padding:1.5px 8px !important;font-size:10px !important;line-height:1.16 !important}   /* מוקטן כדי שטופס עם 3 אנשי קשר, 3 משתתפים ו-2 מכשולים ידועים ייכנס לעמוד אחד (ולא יישפכו למשרד עמוד כמעט ריק) */
+  .paper td.k small{font-size:9px !important}
   .paper .hdr{margin-bottom:5px}
   .paper table.t tr,.paper table.f tr{break-inside:avoid;page-break-inside:avoid}
   .paper table.f tr.f8route{break-inside:auto !important;page-break-inside:auto !important}   /* שדה 8 בנתיב ארוך מעמוד: השורה רשאית להישבר בין עמודים (output.js: cls "f8route" בשורה; ui.js renderReport מעתיק למחלקת ה-tr). מעגל: אין המחלקה — ללא שינוי */

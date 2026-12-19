@@ -393,7 +393,7 @@ test("ui.js [1/4/12]: הפס הכתום מושמט מהמפה כשהטבעת ה�
 test("הדפסה [11]: שדה 8 של נתיב רשאי להישבר בין עמודים — CSS ב-@media print אחרי כלל ה-avoid, ו-renderReport מעתיק את מחלקת השורה מהמודל (cls) בלי לשנות את שורות המעגל", () => {
   const pr = html.slice(html.indexOf("@media print")), iAvoid = pr.indexOf(".paper table.t tr,.paper table.f tr{break-inside:avoid;page-break-inside:avoid}"), iF8 = pr.indexOf(".paper table.f tr.f8route{break-inside:auto !important;page-break-inside:auto !important}");
   assert.ok(iAvoid > 0 && iF8 > iAvoid, "כלל f8route אחרי כלל ה-avoid (ובתוך @media print)");
-  assert.ok(pr.includes(".paper table.f td{padding:1.5px 8px !important;font-size:10.4px !important;line-height:1.18 !important}"), "כללי ההדפסה של המעגל (התאמה לעמוד אחד) כלשונם");
+  assert.ok(pr.includes(".paper table.f td{padding:1.5px 8px !important;font-size:10px !important;line-height:1.16 !important}"), "כללי ההדפסה של המעגל (התאמה לעמוד אחד) כלשונם");
   const expr = /const rowsHtml = (mdl\.rows\.map\(r => [^\n]*?\.join\(""\));/.exec(fnSrc("renderReport"))[1], f = new Function("mdl", "esc", "return " + expr);
   const esc2 = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   assert.equal(f({ rows: [{ n: 1, label: "א", sub: "", html: "x" }] }, esc2), "<tr><td class='k'>1. א</td><td>x</td></tr>", "שורת מעגל — אותו HTML כמו תמיד");

@@ -1590,7 +1590,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // אפשרויות משותפות למסך ול-Word: שם ספק הרקע בכל תמונה (לכותרות), טקסט אישור הסקירה, והאם לכלול דף בדיקות
   function modelOpts(images) {
     const pn = {}; IMGS.forEach(m => { const x = S.imgs[m.k]; pn[m.k] = x ? ((M.PROVIDERS[x.provider] || {}).name || "") : ""; });
-    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, markChecks: true, exceptionsOnly: true, soraRows: soraRows(), review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
+    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, markChecks: true, exceptionsOnly: !window.__REQ_FULL_CHECKS, soraRows: soraRows(), review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
     mo.base = baseName();   // כותרת המסמך ב-Word נושאת את אותו שם בסיס כמו הקובץ (מבקש - מקום - תאריך הבקשה)
     return Object.assign(mo, partiesOpts(), advOpts());   // partiesOpts: עמוד ״דיווח לגורמים נוספים״ (ריק כשהדגל כבוי); advOpts: שורות ההודעות והתזכורות בדף הבדיקות — המסך וה-Word (אותו נתוני reportData) — ריק כשאין הודעות
   }

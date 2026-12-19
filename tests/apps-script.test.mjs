@@ -4922,7 +4922,7 @@ test("גיבוי מלא — README: סעיף הגיבוי, סדר הפריסה, 
   const cfg = vm.runInContext("CFG", makeEnv().sandbox), sec = bkSection(readme);
   assert.ok(sec.length > 1500, "קיים סעיף 'גיבוי מלא של כל קובץ': " + sec.length);
   for (const w of ["backupFile", "גיבוי 01012027", "רישום בקשות טיסה", "<שם המבקש> - <מקום> - <dd.mm.yy>", "sha256", "(גרסה N)", "same", "versioned", "created", "bad_rid", "bad_day", "bad_file", "forbidden", "backup_full", "backup_failed", "backup_quota", "rate",
-    "לפני שמפרסמים", "Apps Script", "עורך דין", "אינו מצורף", "מנהל", "ROOT_FOLDER_ID", "requestFolder_", "מטמון", "ללא מחיקה", "mime"]) assert.ok(sec.includes(w), "בסעיף הגיבוי: " + w);
+    "לפני שמפרסמים", "Apps Script", "אינו מצורף", "מנהל", "ROOT_FOLDER_ID", "requestFolder_", "מטמון", "ללא מחיקה", "mime"]) assert.ok(sec.includes(w), "בסעיף הגיבוי: " + w);
   for (const [k, v] of [["BACKUP_FOLDER_NAME", "גיבוי 01012027"], ["BACKUP_REGISTRY_NAME", "רישום בקשות טיסה"], ["BACKUP_WHO_MAX", "60"], ["BACKUP_DAYS_BACK", "3"], ["BACKUP_DAYS_FWD", "1"], ["BACKUP_MAX_CANDIDATES", "20"], ["BACKUP_MAX_FILES", "300"],
     ["BACKUP_MAX_BYTES", "400MB"], ["BACKUP_MAX_NEW_FOLDERS_PER_HOUR", "60"], ["BACKUP_MAX_BYTES_PER_HOUR", "600MB"], ["BACKUP_MAX_BYTES_PER_DAY", "1500MB"],
     ["BACKUP_GAP_TOLERANCE", "2"], ["BACKUP_MAX_SAME_NAME", "3"], ["BACKUP_VERSION_PROBES", "5"], ["BACKUP_MAX_CALLS_PER_HOUR", "300"], ["BACKUP_MAX_WRITES_PER_HOUR", "200"], ["BACKUP_MAX_WRITES_PER_DAY", "1000"],

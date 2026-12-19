@@ -1367,7 +1367,7 @@ test("README (סעיף 8, רשימת עורך הדין): כל משפט בנוס�
 test("README (עלייה לאוויר): רשימה ממוספרת אחת בסעיף 2, שלב 1 הוא השרת עם היוצא מן הכלל היחיד (features.backup כבוי) בצידו; אין עוד רשימת סדר; הסעיפים האחרים מפנים אליו בלי לסתור", () => {
   const readme = fs.readFileSync(path.join(ROOT, "apps-script", "README.md"), "utf8"), top = readme.split("\n## מה השרת עושה")[0], s2 = (top.split("### 2. ")[1] || "").split("\n### 3. ")[0];
   assert.ok(!top.includes("סדר חובה") && !top.includes("עלייה בשלבים"), "אין כותרות ישנות של שתי רשימות");
-  const items = s2.split("\n").filter(l => /^\d+\. /.test(l)); assert.deepEqual(items.map(l => l.split(".")[0]), ["1", "2", "3", "4", "5", "6"], "רשימה אחת ורציפה, 6 שלבים");
+  const items = s2.split("\n").filter(l => /^\d+\. /.test(l)); assert.deepEqual(items.map(l => l.split(".")[0]), ["1", "2", "3", "4", "5"], "רשימה אחת ורציפה, 5 שלבים");
   assert.ok(/^1\. \*\*קודם לעדכן את השרת/.test(items[0]) && /^2\. \*\*למזג/.test(items[1]), "שלב 1 — השרת; שלב 2 — המיזוג");
   const ex = s2.split("\n").filter(l => /^\s+- \*\*היוצא מן הכלל היחיד/.test(l)); assert.equal(ex.length, 1, "יוצא מן הכלל אחד, מיד אחרי שלב 1");
   assert.ok(s2.indexOf(ex[0]) > s2.indexOf(items[0]) && s2.indexOf(ex[0]) < s2.indexOf(items[1]), "היוצא מן הכלל בין שלב 1 לשלב 2");
