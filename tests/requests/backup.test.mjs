@@ -572,7 +572,7 @@ test("ui.js: טקסט ההכנה (״מכין את הקובץ…״ / ״מגבה �
   assert.equal(u.bkLine("הקובץ לא הורד. ", n), n, "ההודעה הניטרלית כבר אומרת ״לא ניתן להוריד״ — בלי קידומת כפולה"); assert.equal(u.bkLine("הקובץ לא הורד. ", w), "הקובץ לא הורד. " + w); assert.equal(u.bkLine("ההדפסה לא התחילה. ", n, true), "ההדפסה לא התחילה. " + n);
   assert.equal(a.bkLine("הקובץ לא הורד. ", B.MSG.bad_action), "הקובץ לא הורד. " + B.MSG.bad_action, "מנהל: כמו היום");
   // אין עוד קריאות bkShow עם הטקסט הישן, ואין הודעת GENERIC / מודול גולמית שמוצגת בלי ניתוב
-  assert.ok(!/bkShow\("מגבה בדרייב…"/.test(UI) && (UI.match(/bkShow\(bkWork\(\), false\)/g) || []).length === 3, "שלוש הנקודות (הורדה / הדפסה / ZIP) עוברות ב-bkWork");
+  assert.ok(!/bkShow\("מגבה בדרייב…"/.test(UI) && (UI.match(/bkShow\(bkWork\(\), false\)/g) || []).length === 4, "ארבע הנקודות (הורדה / הדפסה / ZIP / טיוטת מייל) עוברות ב-bkWork");
   assert.ok(!/sup\(BKM\(\) \? BKM\(\)\.GENERIC/.test(UI) && !/message: sup\(NO_BK_MODULE\)/.test(UI) && !/bkShow\("הבקשה שונתה בזמן הגיבוי/.test(UI), "אין עוד נוסח גיבוי גולמי שמוצג ישירות");
 });
 test("ui.js: backup_notice — שורה קטנה אחת מתחת לשורת הכפתורים של כרטיס ״הפקות״; חסר / ריק / רווחים / לא מחרוזת = אין דבר; טקסט בלבד (בלי HTML); מתעדכן ומוסר", () => {

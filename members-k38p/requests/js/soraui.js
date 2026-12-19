@@ -47,7 +47,7 @@
     nChanged: n => (n === 1 ? "שינוי אחד של המטיס" : n + " שינויים של המטיס"), adv: "הגדרות מתקדמות (אופציונלי)", advAc: "כלי הטיס", advMit: "הפחתות סיכון קרקע", advTech: "פרמטרים טכניים", advUnlisted: "כלי טיס שאינו ברשימה: יש להזין מימד אופייני ומהירות מרבית (חובה) ומסת המראה (אופציונלי).",
     derived: "נגזר מ״מרחב אווירי מבוקר״ — לא רלוונטי כשהמרחב אינו מבוקר", yes: "כן", no: "לא", none: "—",
     ok: "אישרתי את הנתונים שנקבעו על ידי המערכת", changesNote: "בוצעו שינויים בערכי המערכת. בלחיצה על ״הכן נוהל סיכונים מורחב (Word)״ יוצג נוסח אחריות לאישור.",
-    dl: "הכן נוהל סיכונים מורחב (Word)", dlPrep: "מכין…", dlBackup: "מגבה…", dlDown: "מוריד…", zip: "כלול את נוהל הסיכונים המורחב גם בקובץ ה-ZIP (״שמור הכול במחשב״)",
+    dl: "הכן נוהל סיכונים מורחב (Word)", dlPrep: "מכין…", dlBackup: "מגבה…", dlDown: "מוריד…", zip: "כלול את נוהל הסיכונים המורחב גם בקובץ ה-ZIP (״שמור הכול במחשב״)", noteHint: "בסוף מסמך ה-Word מופיע קטע הערות של המערכת, מסומן בצבע, ובראש המסמך שורת תזכורת — יש לבדוק אותן ולמחוק אותן לפני שליחת המסמך.",
     needOk: "יש לאשר את הנתונים (תיבת האישור) לפני ההכנה.", stale: "הטופס שונה מאז הרצת הבדיקות — הריצו אותן מחדש.", changed: "הבקשה או הערכים שונו בזמן ההכנה — לחצו שוב.",
     fail: "לא ניתן היה להכין את הקובץ — נסו שוב.", backupFail: "הגיבוי נכשל — הקובץ לא הורד.", dlFail: "ההורדה לא הושלמה — נסו שוב.", noDecl: "נוסח הצהרת האחריות חסר בהגדרות המערכת — לא ניתן להכין נוהל עם שינויים.",
     declChanged: "נוסח הצהרת האחריות שונה בזמן שהחלון היה פתוח — לחצו שוב על ״הכן נוהל סיכונים מורחב (Word)״.", backupTimeout: "הגיבוי לא הסתיים בזמן — הקובץ לא הורד. נסו שוב.", dlTimeout: "ההורדה לא הסתיימה בזמן — נסו שוב.",
@@ -126,7 +126,7 @@
   let note = "", doneKey = "", runSeq = 0, flowSeq = 0, uid = 0;
   const mkView = () => ({ mkey: "", vm: null, sumKey: "", ann: "", annDone: false, rows: [], built: false, lastFail: "", names: [], mainKeys: null, nMain: 0, mainOpen: false, advOpen: false, work: false,
     verdict: null, vnote: null, opline: null, chips: null, uas: null, warn: null, airNote: null, unlBox: null, errs: null, nchg: null, resetAll: null, conf: null, okLabel: null, ok: null, chgNote: null,
-    dl: null, zip: null, dlMsg: null, zipNote: null, err: null, vals: null, valsSum: null, adv: null, info: null, valsTxt: null, valsChg: null });
+    dl: null, zip: null, dlMsg: null, zipNote: null, hint: null, err: null, vals: null, valsSum: null, adv: null, info: null, valsTxt: null, valsChg: null });
   let view = mkView();
   const isBusy = () => !!flow;
 
@@ -312,12 +312,13 @@
     view.dl = h("button", { type: "button", class: "primary", id: "soraDl", text: STR.dl, on: { click: onBuild } });
     view.zip = h("input", { type: "checkbox", id: "soraZip", autocomplete: "off", on: { change: onZipBox } });
     view.dlMsg = h("p", { id: "soraDlMsg", class: "small sdlmsg" });
-    view.zipNote = h("p", { class: "small err", id: "soraZipNote" });
+    view.hint = h("p", { class: "small", id: "soraNoteHint", text: STR.noteHint });
+    view.zipNote = h("p", { class: "small", id: "soraZipNote" });   // הודעה מסבירה, לא שגיאה: ה-ZIP מסומן כברירת מחדל, ולכן ההודעה מופיעה מיד אחרי הבדיקה כל עוד הנוהל לא אושר
     view.err = h("div", { id: "soraErr", class: "banner no", role: "alert" });
     view.info = h("details", { class: "sinfo" }, h("summary", { text: STR.info }), h("ul", { class: "small" }, [S.TEXT.scanCaveat, S.TEXT.verify].map(x => h("li", { text: x }))));
     rt.appendChild(h("div", {}, view.verdict, view.vnote, view.opline, view.chips, view.uas, view.warn, view.airNote, view.unlBox, view.errs,
       h("div", { class: "row snchg" }, view.nchg, view.resetAll), view.conf,
-      h("div", { class: "sdl" }, view.dl, view.dlMsg, view.err),   // הכפתור, מה שקורה איתו (התקדמות / סיבת השבתה) והשגיאה — צמודים זה לזה
+      h("div", { class: "sdl" }, view.dl, view.dlMsg, view.err), view.hint,   // הכפתור, מה שקורה איתו (התקדמות / סיבת השבתה) והשגיאה — צמודים זה לזה
       h("label", { class: "small chk szip" }, view.zip, h("span", { text: STR.zip })), view.zipNote,
       view.vals, view.adv, view.info));
     view.rows.forEach(fillBasis);
@@ -399,9 +400,10 @@
     view.work = changes.length > 0 || hasInvalid(); setText(byId("soraGo"), run ? STR.go : view.work ? STR.againReset : STR.again);   // יש שינויים של המטיס ← "איפוס ובדיקה מחדש"
     setHidden(view.okLabel, !(ready && nch === 0)); setHidden(view.chgNote, !(ready && nch > 0));
     const okNow = confirmedPlain(ck) && ready && nch === 0; if (view.ok.checked !== okNow) view.ok.checked = okNow;
-    setDis(view.dl, busyNow || !ready); setText(view.dl, busyNow ? (flow.phase === "backup" ? say("dlBackup") : flow.phase === "download" ? STR.dlDown : STR.dlPrep) : STR.dl); setDis(view.zip, false);
+    setDis(view.dl, busyNow || !ready); setText(view.dl, busyNow ? (flow.phase === "backup" ? say("dlBackup") : flow.phase === "download" ? STR.dlDown : STR.dlPrep) : STR.dl); setDis(view.zip, false); if (view.zip.checked !== !!st.incZip) view.zip.checked = !!st.incZip;   // ברירת מחדל: הנוהל נכלל ב-ZIP (הבקשה והנוהל יחד); המטיס רשאי להסיר את הסימון
     setText(view.dlMsg, dlMsgText(g, ck));
     setText(view.zipNote, zipNoteText(g, ck));
+    setHidden(view.hint, !!g);   // רמז ההערות רלוונטי רק כשאפשר להכין את המסמך (לא כשהוא חסום / לא ישים / נדרשת הצהרה)
     // הכרזה אחת לכל שינוי אמיתי בתוצאה (לא בכל refresh, ולא בכל הקשה: מספרים מאומתים ביציאה מהשדה). "הבדיקה הושלמה." רק בהכרזה הראשונה אחרי הבדיקה; "0 שינויים" לא נאמר
     const ann = vm.m ? (vm.m.blocked ? STR.blocked : (vm.m.feasible ? STR.feasible : STR.infeasible) + (vm.m.sail ? " · SAIL " + vm.m.sail : "") + (nch > 0 ? " · " + STR.nChanged(nch) : "")) : STR.needFix;
     if (ann !== view.ann) { view.ann = ann; setStatus(vm.m && !view.annDone ? STR.done0 + " " + ann : ann); if (vm.m) view.annDone = true; }
@@ -495,7 +497,7 @@
     const auto = S.autoDetect(res, scan, cfg, airCheck);
     if (!auto || auto.complete !== true) return { fail: uniq(((auto && auto.problems) || []).slice(0, 6).map(p => String(p)).concat([STR.failCalc])) };
     let system; try { system = S.defaultSel(res, auto, cfg); } catch (e) { return { fail: [STR.failCalc] }; }
-    return { st: { scan, airCheck, auto, system, pilot: cloneSel(system), sig: sigOf(res, scan, airCheck), raw: Object.create(null), invalid: Object.create(null), conf: "", decl: null, incZip: false, notes } };
+    return { st: { scan, airCheck, auto, system, pilot: cloneSel(system), sig: sigOf(res, scan, airCheck), raw: Object.create(null), invalid: Object.create(null), conf: "", decl: null, incZip: true, notes } };
   }
   function resetResultView() { view = mkView(); clear(byId("soraRes")); }   // כל ההפניות לצמתי התוצאה מתאפסות (לא נשארים צמתים מנותקים עם שמות ונימוקים בזיכרון)
   // כפתור הבדיקה / "נסו שוב": כשיש שינויים של המטיס — קודם שאלה ("איפוס ובדיקה מחדש"); אחרת מתחילים מיד. לחיצה חוזרת בזמן שהשאלה פתוחה לא מאשרת: רק מחזירה אליה את המיקוד

@@ -436,6 +436,9 @@
       model.checkPoint = "נתיב: " + a.pts.length + " נקודות · אורך " + routeKm(res) + " ק״מ · ירוק: " + res.R + " מ׳ מכל צד של הציר · כתום: עד " + 2 * res.R + " מ׳ מהציר · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)\nהתחלה: P1 " + dmsText(a.pts[0]) + "\nסוף: P" + a.pts.length + " " + dmsText(last);
       model.pointHeading = "הנתיב"; model.itemsDistHead = "מרחק מהציר";
     }
+    if (o.markChecks) model.markChecks = true;   // ui.js: דף הבדיקות שב-Word מסומן בצבע ל"למחיקה לפני שליחה" + תזכורת בראש המסמך (docx.js). בלי האפשרות — המודל והקובץ כמו קודם
+    // הכביש הקרוב ביותר (best-effort; נמדד כמו שאר הפריטים — מהנקודה / מציר הנתיב). נכנס למודל רק כשנמצא, כך שמודל בלי כביש זהה לקודם
+    if (res.road) model.roadLine = "הכביש הקרוב ביותר: " + res.road.kind + (res.road.name ? " ״" + res.road.name + "״" : res.road.ref ? " " + res.road.ref : "") + " — " + C.fmtDist(res.road.d) + " " + FROMTO(res) + " (לפי OpenStreetMap; מסומן באפור בהיר במבט הכללי).";
     // דיווח לגורמים נוספים (שלב ב׳, features.parties): o.parties = מערך השורות (גם ריק). דגל כבוי / מודול לא נטען / o.parties חסר ← אין מפתח parties בכלל, והמודל זהה לשלב א׳
     if (Array.isArray(o.parties)) { const pm = partiesPage(o.parties, cfg, { now, dropped: o.partiesDropped, failed: o.partiesFailed }); if (pm) model.parties = pm; }
     return model;
@@ -654,6 +657,50 @@
     const out = { to: cfg.mail.to, subject, body, mailto: "mailto:" + cfg.mail.to.join(",") + "?subject=" + encodeURIComponent(subject) + "&body=" + encodeURIComponent(body) };
     return opts.update ? mailUpdate(out, opts.update && opts.update.sentAt != null ? opts.update.sentAt : opts.update, cfg) : out;
   }
+  /* ---------- טיוטת מייל (.eml) ---------- */
+  // eml(m, files, o) => מחרוזת RFC 5322 (שורות CRLF): הודעה מוכנה לשליחה שנפתחת כטיוטה (X-Unsent: 1) בלקוח דואר שפותח קבצי eml — Outlook, Thunderbird — עם הנמענים, הנושא, הגוף והקבצים המצורפים.
+  // m = O.mail(...) ({to, subject, subjectFull?, body}); files = [{name, mime, b64}]; o = {bcc: [כתובות]}. בלי From ובלי Date: הלקוח ממלא לפי החשבון שבו הטיוטה נפתחת. בלי שרת ובלי שליחה — הקובץ הוא רק טקסט שהמטיס פותח ושולח בעצמו.
+  // כתובת שאינה נראית תקינה נשמטת (לא נכתבת לכותרת); שורות חדשות בנושא ובשמות הקבצים הופכות לרווח; הגוף ב-base64 (UTF-8), כך שאין תו שמפרק את המבנה
+  const b64Utf8 = t => (typeof Buffer !== "undefined" ? Buffer.from(String(t), "utf8").toString("base64") : btoa(Array.from(new TextEncoder().encode(String(t)), b => String.fromCharCode(b)).join("")));
+  const fold76 = t => String(t).replace(/(.{76})(?=.)/g, "$1\r\n");
+  const u8len = ch => { const c = ch.codePointAt(0); return c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4; };
+  // כותרת טקסט: ASCII כמות שהוא; אחרת מילים מקודדות (RFC 2047, עד 42 בתים למילה) מופרדות בשבירת שורה + רווח
+  function hdrText(t) {
+    t = String(t == null ? "" : t).replace(/[\r\n\t]+/g, " ").trim();
+    if (/^[\x20-\x7e]*$/.test(t)) return t;
+    const words = []; let cur = "", n = 0;
+    for (const ch of t) { const k = u8len(ch); if (n + k > 42) { words.push(cur); cur = ""; n = 0; } cur += ch; n += k; }
+    if (cur) words.push(cur);
+    return words.map(w => "=?UTF-8?B?" + b64Utf8(w) + "?=").join("\r\n ");
+  }
+  const ADDR_OK = /^[^\s<>,;"()\\\[\]]+@[^\s<>,;"()\\\[\]]+\.[^\s<>,;"()\\\[\]]+$/;
+  const addrs = list => (Array.isArray(list) ? list : []).map(a => String(a == null ? "" : a).trim()).filter(a => ADDR_OK.test(a));
+  // פרמטר שם קובץ: ASCII בלבד ← key="name"; אחרת key*=UTF-8''<אחוזים> (RFC 2231; בלי ״key=״ כפול — לקוחות שונים בוחרים ביניהם אחרת)
+  function fileParam(key, name) {
+    const nm = String(name == null ? "" : name).replace(/[\r\n\t]+/g, " ").trim() || "file";
+    if (/^[\x20-\x7e]*$/.test(nm)) return key + '="' + nm.replace(/["\\]/g, "_") + '"';
+    return key + "*=UTF-8''" + encodeURIComponent(nm).replace(/['()*]/g, c => "%" + c.charCodeAt(0).toString(16).toUpperCase());
+  }
+  function eml(m, files, o) {
+    o = o || {};
+    const to = addrs(m && m.to), bcc = addrs(o.bcc), subject = (m && (m.subjectFull || m.subject)) || "", body = String((m && m.body) || ""), B1 = "=_ICD_mixed_7f3a9c", B2 = "=_ICD_alt_7f3a9c", N = "\r\n";
+    const html = '<html><head><meta charset="utf-8"></head><body dir="rtl"><div dir="rtl" style="font-family:Arial,sans-serif;font-size:11pt;text-align:right">' + body.split(/\r?\n/).map(l => (l ? E(l) : "&nbsp;")).join("<br>") + "</div></body></html>";
+    const out = [];
+    if (to.length) out.push("To: " + to.join(", "));
+    if (bcc.length) out.push("Bcc: " + bcc.join(", "));
+    out.push("Subject: " + hdrText(subject), "X-Unsent: 1", "MIME-Version: 1.0", 'Content-Type: multipart/mixed; boundary="' + B1 + '"', "",
+      "--" + B1, 'Content-Type: multipart/alternative; boundary="' + B2 + '"', "",
+      "--" + B2, "Content-Type: text/plain; charset=UTF-8", "Content-Transfer-Encoding: base64", "", fold76(b64Utf8(body)),
+      "--" + B2, "Content-Type: text/html; charset=UTF-8", "Content-Transfer-Encoding: base64", "", fold76(b64Utf8(html)),
+      "--" + B2 + "--", "");
+    (Array.isArray(files) ? files : []).forEach(f => {
+      if (!f || typeof f.b64 !== "string" || !/^[A-Za-z0-9+\/]*={0,2}$/.test(f.b64)) return;
+      const mime = /^[A-Za-z0-9.+-]+\/[A-Za-z0-9.+-]+$/.test(f.mime || "") ? f.mime : "application/octet-stream";
+      out.push("--" + B1, "Content-Type: " + mime + "; " + fileParam("name", f.name), "Content-Transfer-Encoding: base64", "Content-Disposition: attachment; " + fileParam("filename", f.name), "", fold76(f.b64));
+    });
+    out.push("--" + B1 + "--", "");
+    return out.join(N);
+  }
   // עדכון בקשה אחרי בדיקה חוזרת (features.recheck): הגוף מקבל "מצורפת בקשה מעודכנת… בקשה זו מחליפה את הבקשה שנשלחה ב-dd.mm.yyyy." (ReqRecheck.updateMail).
   // subject נשאר הנושא הרגיל, כי השרת מוסיף בעצמו את הקידומת "[עדכון לבקשה מ-…] " בשליחה (updateOf); subjectFull = הנושא עם הקידומת — ל-mailto ולהעתקה ידנית (mailto כבר בנוי ממנו). דגל כבוי / מודול חסר ← המייל כמות שהוא
   function mailUpdate(m, sentAt, cfg) {
@@ -662,6 +709,6 @@
     return u === m ? m : Object.assign({}, u, { subject: m.subject, subjectFull: u.subject });
   }
 
-  return { isRoute, routeCorners, routeF8Head, fileBase, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
+  return { isRoute, routeCorners, routeF8Head, fileBase, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, eml, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
     partiesPage, partiesHtml, partiesMailLine, advisoryRows, recheckDocxModel, mailUpdate };
 });

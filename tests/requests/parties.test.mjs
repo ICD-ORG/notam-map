@@ -716,3 +716,60 @@ test("merge: שינוי כותרת בלבד (ספירת נוטמים / פריט�
   const changed = P.merge(first, P.build(mkRes({ zones: { inside: [zrec({ id: "LLX1", pmt: "בטלפון 03-5487299." }), zrec({ id: "LLX2", label: "LLX2" })], near: [zrec({ id: "LLX3", label: "LLX3", edge: 200 })], excluded: [] } }), cfg, {}));
   assert.equal(changed[0].updated, true);
 });
+
+/* ================= טופס תיאומים ואישורים למטיס (coordDoc) ================= */
+const COORD_CTX = { site: "רמת השרון — בדיקה", when: "יום שישי 01.01.2027 · 09:00–16:00 (שעון מקומי)", date: "01.01.2027", place: "32°07′46″N 34°48′13″E", radius: "רדיוס 300 מ׳", height: "גובה עד 120 מ׳ מעל פני הקרקע", purpose: "צילום אווירי", name: "ישראל ישראלי", org: "חברת הבדיקה", phone: "050-0000000", contactBy: "29.12.2026 עד 30.12.2026" };
+const coordTxt = d => JSON.stringify(d.blocks);
+test("coordDoc: גורם עם טלפון — הציטוט כלשונו מהפמ״ת + ״יש ליצור קשר״ + שדות לרישום השיחה; גורם בלי פרט קשר — ״לא נמצא פרט קשר״ ושדה לבירור", () => {
+  const rows = P.build(mkRes({ zones: { inside: [zrec({ id: "LLU71", label: "סרדין", pmt: "לתיאום טיסה במרחב זה יש ליצור קשר בטלפון 052-9265944." })], near: [zrec({ id: "LLX9", label: "LLX9", edge: 200 })], excluded: [] } }), cfg, {});
+  const d = P.coordDoc(rows, COORD_CTX), t = coordTxt(d);
+  assert.equal(d.count, 2);
+  assert.ok(t.includes("לתיאום טיסה במרחב זה יש ליצור קשר בטלפון 052-9265944."), "הציטוט כלשונו");
+  assert.ok(t.includes(P.COORD.callHead) && t.includes("בוצעה שיחה") && t.includes("שם איש הקשר") && t.includes("תאריך ושעה"), "שדות רישום השיחה");
+  assert.ok(t.includes(P.COORD.findHead) && t.includes("יש לברר מול הגורם"), "גורם בלי פרט קשר");
+  assert.ok(t.includes("מומלץ ליצור קשר יום–יומיים לפני הטיסה (29.12.2026 עד 30.12.2026)"), "חלון ההתקשרות");
+  assert.ok(!t.includes("icd.org.il") && !t.includes("iaa.gov.il"), "אין כתובת הארגון ואין נמעני נוטאם");
+  assert.equal(d.blocks.filter(b => b.t === "h").length, 2, "כותרת לכל גורם");
+});
+test("coordDoc: גורם ידני עם דוא״ל וטלפון — נוסח מייל מוכן (נושא + גוף ניטרלי, בלי טענת אישור) ושדות מעקב לשני הערוצים", () => {
+  const rows = P.addManual([], { name: "מנהל הקניון", contact: "03-5551234 · manager@example.com", type: "update" }).rows;
+  const d = P.coordDoc(rows, COORD_CTX), kv = d.blocks.find(b => b.t === "kv" && b.rows.some(r => r[0] === P.COORD.mailHead)), mailRow = kv.rows.find(r => r[0] === P.COORD.mailHead)[1];
+  assert.ok(mailRow.startsWith("אל: manager@example.com\nנושא: הודעה על טיסת כטב״ם — רמת השרון — בדיקה — 01.01.2027\n"), mailRow.slice(0, 120));
+  assert.ok(mailRow.includes("הריני להודיע על טיסת כטב״ם") && mailRow.includes("מועד הטיסה: יום שישי 01.01.2027") && mailRow.includes("מטרת הטיסה: צילום אווירי") && mailRow.includes("ישראל ישראלי · חברת הבדיקה · 050-0000000"));
+  assert.ok(!/אושר|אישרו/.test(P.coordMail({ type: "update" }, COORD_CTX).lines.join(" ")), "הנוסח אינו טוען שיש אישור");
+  assert.ok(kv.rows.some(r => r[0] === P.COORD.callHead) && kv.rows.some(r => r[0] === P.COORD.mailSent), "שני ערוצי המעקב");
+  assert.ok(P.coordMail({ type: "approval" }, COORD_CTX).lines.join(" ").includes("לתאם את הטיסה"), "approval: בקשת תיאום");
+  assert.ok(P.coordMail({ type: "update" }, COORD_CTX).lines.join(" ").includes("לידיעתכם"), "update: הודעה לידיעה");
+});
+test("coordDoc: ״אין צורך״ לא מופיע בטופס (עם הערה), כולם ״אין צורך״ ← count 0, רשימה ריקה ← הודעה; מבנה תקין ל-buildSora (docx נוצר)", async () => {
+  let rows = base3(); rows = P.setField(rows, "z:LLX2", "status", "notneeded").rows;
+  const d = P.coordDoc(rows, COORD_CTX);
+  assert.equal(d.count, 2); assert.ok(!coordTxt(d).includes("LLX2"), "הגורם שסומן ״אין צורך״ לא מופיע"); assert.ok(coordTxt(d).includes("גורם אחד סומן ״אין צורך״"));
+  for (const r of rows) rows = P.setField(rows, r.key, "status", "notneeded").rows;
+  assert.equal(P.coordDoc(rows, COORD_CTX).count, 0);
+  assert.equal(P.coordDoc([], COORD_CTX).count, 0); assert.ok(coordTxt(P.coordDoc([], COORD_CTX)).includes("לא נמצאו גורמים לתיאום"));
+  globalThis.JSZip = require(path.join(ROOT, "members-k38p/requests/vendor/jszip.min.js"));
+  const D = require(path.join(ROOT, "members-k38p/requests/js/docx.js"));
+  const bytes = await D.buildSora(P.coordDoc(base3(), COORD_CTX), { creator: "בדיקה" });
+  const z = await globalThis.JSZip.loadAsync(bytes), xml = await z.file("word/document.xml").async("string");
+  assert.ok(xml.includes("טופס תיאומים ואישורים למטיס") && xml.includes("☐") && xml.includes("LLX1"), "המסמך כולל כותרת, תיבות סימון וגורמים");
+});
+test("coordDoc: קלט עוין — שם גורם/הערה/פרטי קשר עם תווי כיווניות ובקרה לא נכנסים כמות שהם, וכל הערך נשאר טקסט (esc ב-Word)", async () => {
+  const evil = "<img src=x onerror=alert(1)>\u202e\u0000";
+  const rows = P.addManual([], { name: evil, contact: "03-5551234", note: evil, type: "report" }).rows;
+  const t = coordTxt(P.coordDoc(rows, Object.assign({}, COORD_CTX, { site: evil })));
+  assert.ok(!t.includes("\\u202e") && !t.includes("\\u0000"), "בלי תווי כיווניות ובקרה");
+  globalThis.JSZip = require(path.join(ROOT, "members-k38p/requests/vendor/jszip.min.js"));
+  const D = require(path.join(ROOT, "members-k38p/requests/js/docx.js"));
+  const z = await globalThis.JSZip.loadAsync(await D.buildSora(P.coordDoc(rows, COORD_CTX), {})), xml = await z.file("word/document.xml").async("string");
+  assert.ok(!xml.includes("<img"), "התגית לא נכתבה כאלמנט");
+});
+
+test("coordDoc: פרטי קשר ארוכים אינם נקטעים — רשימה מעל ~2400 תווים מתפצלת לשורות ״(המשך)״ וכל הציטוטים נשמרים כלשונם", () => {
+  const long = Array.from({ length: 12 }, (_, i) => "לתיאום טיסה " + i + " ביום זה יש ליצור קשר בטלפון 03-55512" + String(10 + i) + " " + "א".repeat(230) + ".").join("\n");
+  const row = Object.assign({}, P.build(mkRes({ zones: { inside: [zrec({ id: "LLX7", label: "LLX7", pmt: long })], near: [], excluded: [] } }), cfg, {})[0]);
+  const d = P.coordDoc([row], COORD_CTX), kv = d.blocks.find(b => b.t === "kv" && b.rows.some(r => /^פרטי קשר/.test(r[0])));
+  const contact = kv.rows.filter(r => /^פרטי קשר/.test(r[0]));
+  assert.ok(contact.length >= 2 && contact[1][0] === "פרטי קשר (המשך)", "מתפצל");
+  assert.ok(contact.every(r => r[1].length <= 3000), "כל תא מתחת לתקרת בונה ה-Word");
+});

@@ -683,7 +683,7 @@ try {
     const bubble = () => page.evaluate(() => { const b = document.getElementById("hbubble"); if (!b || b.hidden) return null; const r = b.getBoundingClientRect(); return { text: b.textContent, left: r.left, right: r.right, top: r.top, bottom: r.bottom, z: +getComputedStyle(b).zIndex, vw: innerWidth, vh: innerHeight }; });
     const hs = await page.$$eval(".hbtn", els => els.map(e => ({ t: e.dataset.help || "", a: e.getAttribute("aria-label"), x: e.getAttribute("aria-expanded"), txt: e.textContent, w: Math.round(e.getBoundingClientRect().width) })));
     check("לחצני ״!״ ליד כפתורי הדף (חיפוש, רקעי המפה, הרצה, הוספה ידנית, הפקות, כלי טיס, אנשי קשר, משתתפים, מחיקה, בדיקה עצמית, שדות מלל) — כל אחד עם הסבר, aria-label ייחודי ״הסבר על: <שם>״ וקוטר 20–22px", hs.length >= 26 && hs.every(h => h.t.length > 25 && /^הסבר על: \S.*/.test(h.a) && h.x === "false" && h.txt === "!" && (h.w === 0 || (h.w >= 20 && h.w <= 22))) && new Set(hs.map(h => h.a)).size === hs.length && hs.filter(h => h.w > 0).length >= 8, hs.length + " לחצנים, גלויים: " + hs.filter(h => h.w > 0).length + ", רוחבים: " + [...new Set(hs.map(h => h.w))].join(",") + " | " + hs.map(h => h.a).join(" ; "));   // ללחצנים בסעיפי התוצאות (מוסתרים לפני הרצה) אין רוחב
-    for (const id of ["runBtn", "mPick", "mAdd", "btnZip", "btnPrint", "btnDocx", "incChecks", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnCopy", "btnDrive", "btnSend", "btnMore", "btnMail", "acAdd", "addContact", "addPart", "wipePerson", "qBtn", "baseSat", "baseOsm", "stRun"]) {
+    for (const id of ["runBtn", "mPick", "mAdd", "btnZip", "btnPrint", "btnDocx", "incChecks", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend", "btnMore", "btnMail", "acAdd", "addContact", "addPart", "wipePerson", "qBtn", "baseSat", "baseOsm", "stRun"]) {
       if (!(await hb("#" + id).count())) check("יש לחצן ״!״ ליד #" + id, false, "");
     }
     check("aria-label סטטי ומתאר: ״שלח למשרד נוטאם״ ו״צילום אוויר/מפת רחובות״ (רקעי מפת העבודה) מסבירים שהם משפיעים על התצוגה בלבד", (await hb("#btnSend").getAttribute("aria-label")) === "הסבר על: שליחה למשרד נוטאם" && (await hb("#qBtn").getAttribute("aria-label")) === "הסבר על: חיפוש מקום" && /לא על ארבע התמונות/.test(await hb("#baseSat").getAttribute("data-help")) && /לא על ארבע התמונות/.test(await hb("#baseOsm").getAttribute("data-help")) && /Nominatim/.test(await hb("#qBtn").getAttribute("data-help")) && /בדיקה העצמית/.test(await hb("#stRun").getAttribute("data-help")), "");
@@ -2282,7 +2282,7 @@ try {
     // כל מה שנשאר בדף מהבקשה של גיל (מצב, שדות, DOM, כפתורים, נעילה) — נקרא בדף שנטען מחדש
     const leftovers = (page) => page.evaluate((secrets) => {
       const S = window.__REQ.S, vals = [...document.querySelectorAll("input,textarea,select")].map(e => e.type === "checkbox" ? "" : e.value).join(" "), html = document.documentElement.outerHTML, txt = document.body.innerText;
-      const btns = ["btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnCopy", "btnDrive", "btnSend"].map(id => document.getElementById(id).disabled);
+      const btns = ["btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend"].map(id => document.getElementById(id).disabled);
       return { res: !!S.res, ready: !!S.ready, report: !!S.report, imgs: Object.keys(S.imgs).length, sent: !!S.sent, folder: !!S.sendFolder, rid: S.rid, uk: S.uk, lastUser: S.lastUser, manual: S.manual.length, reviewOk: document.getElementById("reviewOk").checked,
         results: getComputedStyle(document.getElementById("resultsSec")).display, reportLen: document.getElementById("report").innerHTML.length, gateLen: document.getElementById("gate").innerHTML.length, mailHref: document.getElementById("btnMail").getAttribute("href"),
         secretsHit: secrets.filter(x => vals.includes(x) || html.includes(x) || txt.includes(x)), btnsDisabled: btns.every(Boolean), mainInert: document.querySelector("main").hasAttribute("inert") && document.querySelector("main").getAttribute("aria-hidden") === "true",
@@ -2311,7 +2311,7 @@ try {
       check("n=9: שום מידע של גיל לא נשאר בדף (HTML, טקסט וערכי שדות)", lo.secretsHit.length === 0, lo.secretsHit.join(","));
       check("n=9: הדף נעול באמת — main ו-header עם inert ו-aria-hidden, גוף הדף authLocked, וכל כפתורי ההפקה מושבתים", lo.mainInert && lo.headerInert && lo.locked && lo.btnsDisabled, JSON.stringify({ m: lo.mainInert, h: lo.headerInert, l: lo.locked, b: lo.btnsDisabled }));
       check("n=9: Tab ו-Shift+Tab (70 לחיצות כל כיוון) לא מגיעים אף פעם לכותרת או לטופס מאחורי הכיסוי", (await tabReaches(page, 70)) === 0, "");
-      await page.evaluate(() => { for (const id of ["btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnCopy", "btnDrive", "btnSend", "wipePerson"]) { const b = document.getElementById(id); b.disabled = false; b.click(); } document.getElementById("btnMail").click(); });
+      await page.evaluate(() => { for (const id of ["btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend", "wipePerson"]) { const b = document.getElementById(id); b.disabled = false; b.click(); } document.getElementById("btnMail").click(); });
       await page.waitForTimeout(500);
       check("n=9: גם הפעלה תוכנתית של כפתורי ההפקה (כשהם מופעלים בכוח) לא מורידה קובץ, לא שולחת, לא מוחקת את האחסון של גיל ולא פותחת חלון", downloads.length === 0 && (page._calls.sends || []).length === sends0 && env.mails.length === mails0 && JSON.stringify(await store()) === JSON.stringify(st0) && !(await page.$(".sendBox")), downloads.join(","));
       check("n=9: ההתנתקות אינה מוחקת את הנתונים השמורים של גיל (נטענים בכניסה הבאה שלו), והאחסון נשאר תחת המפתח שלו בלבד", st0[0] !== null && JSON.parse(st0[0]).reqOrg === SEC[0], "");
@@ -2348,7 +2348,7 @@ try {
         window.__printed = 0; window.print = () => { window.__printed++; };
         window.ReqAuth.exp = 0;   // האסימון פג בצד הלקוח, בלי אירוע התנתקות
         let mailPrevented = null; document.addEventListener("click", e => { if (e.target.closest && e.target.closest("#btnMail")) mailPrevented = e.defaultPrevented; });
-        for (const id of ["btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnCopy", "wipePerson"]) document.getElementById(id).click();
+        for (const id of ["btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "wipePerson"]) document.getElementById(id).click();
         document.getElementById("btnMail").click();
         await new Promise(x => setTimeout(x, 400));
         return { printed: window.__printed, mailPrevented, cover: !!document.getElementById("authCover"), inert: document.querySelector("main").hasAttribute("inert") };
@@ -3008,7 +3008,7 @@ try {
     // הפקדים הגלויים בסעיף 5 (כפתורים, קישורים ותיבות סימון; בלי ״!״): מזהים בסדר המסמך. מה שבתוך ״אפשרויות נוספות״ הסגור, או ב-#manualMail המוסתר, אינו נספר (אין לו תיבת פריסה)
     const visibleControls = page => page.evaluate(() => [...document.querySelectorAll("#actions button:not(.hbtn), #actions a, #actions input")].filter(e => e.getClientRects().length > 0).map(e => e.id || e.tagName));
     const docxOf = async folder => { const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js")), f = folder.files.find(x => !x.trashed && /\.docx$/.test(x.name)); return (await (await JZ.loadAsync(f.bytes)).file("word/document.xml").async("string")).replace(/<[^>]+>/g, ""); };
-    const THREE = ["btnDrive", "btnSend", "btnMore"], DOWNLOADS = ["btnZip", "btnPrint", "btnDocx", "incChecks", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion"], MAIL = ["btnCopy", "btnMail"];
+    const THREE = ["btnDrive", "btnSend", "btnMore"], DOWNLOADS = ["btnZip", "btnPrint", "btnDocx", "incChecks", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft"], MAIL = ["btnCopy", "btnMail"];
     // מצב הלוח ״אפשרויות נוספות״ והמייל הידני: aria של הכפתור, האם נפתח, והאם מוצג (תיבת פריסה) — ובנפרד מה שבלוח גלוי / פעיל (כפתור, ״כולל דף בדיקות״, ושני פקדי המייל)
     const moreState = page => page.evaluate(() => { const b = document.getElementById("btnMore"), p = document.getElementById("moreOptions"), m = document.getElementById("manualMail"), on = e => e.getClientRects().length > 0;
       return { exp: b.getAttribute("aria-expanded"), ctl: b.getAttribute("aria-controls"), txt: b.textContent.trim(), panelHidden: p.hidden, panelShown: on(p), mailHidden: m.hidden, mailShown: on(m), text: document.getElementById("actions").innerText }; });
@@ -3049,8 +3049,15 @@ try {
         check("עובד ארגון: הורדה מ״אפשרויות נוספות״ עובדת למי שאינו מנהל (KML)", /\.kml$/.test(nm), nm); }
       { const [d] = await Promise.all([page.waitForEvent("download"), page.click("#btnZip")]); const nm = d.suggestedFilename(), zp = path.join(OUT, "zip-" + nm.length + ".zip"); await d.saveAs(zp);
         const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js")), z = await JZ.loadAsync(fs.readFileSync(zp)), names = Object.keys(z.files).filter(x => !z.files[x].dir);
-        const docxXml = await z.file(names.find(x => /\.docx$/.test(x))).async("nodebuffer").then(buf => JZ.loadAsync(buf)).then(w => w.file("word/document.xml").async("string"));
-        check("עובד ארגון: ״שמור הכול במחשב״ מוריד קובץ ZIP אחד עם Word, KML וארבע תמונות — בלי קובץ נתוני הבקשה — וה-Word שבו תקין (טופס הבקשה)", /\.zip$/.test(nm) && names.filter(x => /\.docx$/.test(x)).length === 1 && names.filter(x => /\.kml$/.test(x)).length === 1 && names.filter(x => /\.(png|jpe?g)$/.test(x)).length === 4 && !names.some(x => /\.json$/.test(x)) && /<w:t[ >]/.test(docxXml), nm + " | " + names.join(" ; ")); }
+        const docxXml = await z.file(names.find(x => /בקשה לסגירה אווירית\.docx$/.test(x))).async("nodebuffer").then(buf => JZ.loadAsync(buf)).then(w => w.file("word/document.xml").async("string"));
+        check("עובד ארגון: ״שמור הכול במחשב״ מוריד קובץ ZIP אחד עם Word, KML וארבע תמונות ועם ״טופס תיאומים ואישורים״ (רק בארכיון האישי) — בלי קובץ נתוני הבקשה — וה-Word שבו תקין (טופס הבקשה)", /\.zip$/.test(nm) && names.filter(x => /בקשה לסגירה אווירית\.docx$/.test(x)).length === 1 && names.filter(x => /טופס תיאומים ואישורים\.docx$/.test(x)).length === 1 && names.filter(x => /\.kml$/.test(x)).length === 1 && names.filter(x => /\.(png|jpe?g)$/.test(x)).length === 4 && !names.some(x => /\.json$/.test(x)) && /<w:t[ >]/.test(docxXml), nm + " | " + names.join(" ; ")); }
+      { // ״הכן טיוטת מייל לשליחה״: קובץ eml (X-Unsent) עם נמעני מודיעין טיס, Bcc לכתובת התמיכה (לא כתובת הארגון), נושא הבקשה והקבצים — בלי טופס התיאומים
+        const [dd] = await Promise.all([page.waitForEvent("download", { timeout: 90000 }), page.click("#btnDraft")]), dnm = dd.suggestedFilename(), dpth = path.join(OUT, "draft-" + dnm.length + ".eml"); await dd.saveAs(dpth);
+        const eml = fs.readFileSync(dpth, "latin1"), head = eml.split("\r\n\r\n")[0].replace(/\r\n /g, " "), hv = k => ((head.match(new RegExp("^" + k + ": (.*)$", "mi")) || [])[1] || "").trim();
+        const subj = hv("Subject").replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=\s*/g, (m, b) => Buffer.from(b, "base64").toString("utf8")), dparts = [...eml.matchAll(/Content-Disposition: attachment; filename(\*?)=("[^"]*"|UTF-8''[^\r\n]+)/g)].map(x => (x[1] ? decodeURIComponent(x[2].slice(7)) : x[2].slice(1, -1)));
+        const dmsg = await page.textContent("#driveMsg");
+        check("עובד ארגון: ״הכן טיוטת מייל לשליחה״ — קובץ eml עם X-Unsent, נמעני מודיעין טיס, Bcc לכתובת התמיכה בלבד (לא כתובת הארגון), נושא הבקשה, ושישה קבצים מצורפים (Word, KML וארבע תמונות) — בלי טופס התיאומים; והודעה שהטיוטה הורדה", /טיוטת מייל\.eml$/.test(dnm) && /^1$/.test(hv("X-Unsent")) && /notamoffice@iaa\.gov\.il/.test(hv("To")) && /nofm@iaa\.gov\.il/.test(hv("To")) && hv("Bcc") === "info@icd.org.il" && !/office@icd\.org\.il/.test(eml) && /^בקשה לסגירה אווירית — /.test(subj) && dparts.length === 6 && dparts.filter(x => /\.docx$/.test(x)).length === 1 && !dparts.some(x => /טופס תיאומים/.test(x)) && /טיוטת המייל הורדה/.test(dmsg), dnm + " | " + subj + " | " + dparts.join(" ; ") + " | " + hv("Bcc"));
+      }
       await page.click("#btnMore");
       const ms2 = await moreState(page);
       check("עובד ארגון: לחיצה נוספת על ״אפשרויות נוספות״ סוגרת את הלוח (aria-expanded=false)", ms2.exp === "false" && ms2.panelHidden && !ms2.panelShown, JSON.stringify(ms2).slice(0, 200));
@@ -4597,6 +4604,14 @@ try {
       check("דיווח לגורמים: כרטיס לכל שורה (22 בחמשת האתרים של הירקון), סיכום חי (aria-live=polite) ״22 גורמים — …״, וליד ״כולל דף בדיקות״ הערה שהעמוד נכלל תמיד", L1.cards === 22 && L1.n === 22 && /^22 גורמים — /.test(L1.sum) && L1.live === "polite" && L1.chk, L1.sum);
       check("דיווח לגורמים: עמוד קריאה בדוח — אחרי ארבעה עמודי התמונה ולפני דף הבדיקות (7 עמודים)", L1.pi === L1.ri + 1 && L1.ci === L1.pi + 1 && L1.np === 7, JSON.stringify([L1.pi, L1.ri, L1.ci, L1.np]));
       check("דיווח לגורמים: לעולם לא חוסם — כל השורות ״טרם סומן״ / ״לא נמצא איש קשר״, הבקשה מוכנה לשליחה, והשליחה זמינה (בלי שום הודעה על הרשימה בשער)", L1.unmarked && L1.ready && L1.send && /הבקשה מוכנה לשליחה/.test(L1.gate) && !/גורמ/.test(L1.gate), L1.gate.slice(0, 120));
+      { // ״טופס תיאומים ואישורים״ (parties.js coordDoc): כפתור בעורך; הקובץ בארכיון האישי / בגיבוי / בהורדה בלבד — לא בתיקיית הבקשה בדרייב ולא במייל
+        const cb = await page.evaluate(() => { const b = document.getElementById("ptyCoord"); return b ? { dis: b.disabled, t: b.textContent, inBox: !!b.closest("#partiesBox") } : null; });
+        let cnm = "", cxml = "";
+        if (cb && !cb.dis) { const [cd] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#ptyCoord")]); cnm = cd.suggestedFilename(); const cp = path.join(OUT, "coord-" + cnm.length + ".docx"); await cd.saveAs(cp); cxml = await (await JZ.loadAsync(fs.readFileSync(cp))).file("word/document.xml").async("string"); }
+        const cplain = plainOf(cxml), cfold = reqFolders(page._env)[0], cfiles = cfold ? cfold.files.filter(x => !x.trashed).map(x => x.name) : [];
+        check("דיווח לגורמים: ״הורדת טופס תיאומים ואישורים״ — כפתור פעיל בתוך העורך; ההורדה היא Word בשם ״… — טופס תיאומים ואישורים.docx״ עם כותרת הטופס, תיבות סימון, שדות רישום שיחה, ״LLU20״ וציטוט הפמ״ת", !!cb && !cb.dis && cb.inBox && /טופס תיאומים ואישורים/.test(cb.t) && /טופס תיאומים ואישורים\.docx$/.test(cnm) && /טופס תיאומים ואישורים למטיס/.test(cplain) && /☐/.test(cplain) && /שם איש הקשר/.test(cplain) && /LLU20/.test(cplain) && /לא נשלח במייל|אינו נשלח במייל/.test(cplain), JSON.stringify(cb) + " | " + cnm + " | " + cplain.slice(0, 160));
+        check("דיווח לגורמים: טופס התיאומים אינו נשמר בתיקיית הבקשה בדרייב (שם נמצאים רק קבצי הבקשה שנשלחים למשרד)", cfiles.length > 0 && !cfiles.some(n => /טופס תיאומים/.test(n)), cfiles.join(" ; "));
+      }
       { const env = page._env, d = driveOf(env), xml = await wordXml(env), plain = plainOf(xml), rec = recOf(env);
         check("דיווח לגורמים: הבקשה השמורה בדרייב (אוטומטית) כוללת עמוד ב-Word (כותרת, ״LLU20״, חותמת ״מצב נכון ל-״) ובלוק parties בקובץ הנתונים (22 שורות, סיכום), לפני תמונת המצב", /דיווח לגורמים נוספים/.test(plain) && /LLU20/.test(plain) && /מצב נכון ל-/.test(plain) && !!rec && !!rec.parties && rec.parties.rows.length === 22 && rec.parties.summary.total === 22 && (!("snapshot" in rec) || Object.keys(rec).indexOf("parties") < Object.keys(rec).indexOf("snapshot")), rec ? Object.keys(rec).join() : "אין רשומה"); }
       // עריכה: סטטוס (select) והערה (טקסט) — אותו נתיב של שדה רך: ״נשמר״ נמחק מיד, הלחצנים ננעלים, ואחרי ההשהיה הדוח והדרייב מעודכנים
@@ -5373,7 +5388,7 @@ try {
       const n3 = nB(page), z = await dlb(page, "#btnZip", 90000);
       const zip = await JZb.loadAsync(z.bytes), zn = Object.keys(zip.files);
       const newB = page._calls.backups.slice(n3).map(x => x.body.name);
-      check("גיבוי, ZIP: עטיפת ה-ZIP עצמה לא מגובה, אבל כל קובץ תוכן שבתוכה מגובה (בשמו); ה-Word באסימון הלחיצה, ה-KML והתמונות בגיבוב הבייטים — הכול כבר גובה בהורדות הבודדות, ולכן אפס העלאות", !bkFile(page, z.name) && !newB.some(x => /\.zip$/.test(x)) && zn.length === 6 && zn.every(x => !!bkFile(page, x)) && newB.length === 0, "zip=" + zn.length + " חדשים=" + newB.length);
+      check("גיבוי, ZIP: עטיפת ה-ZIP עצמה לא מגובה, אבל כל קובץ תוכן שבתוכה מגובה (בשמו); ה-Word באסימון הלחיצה, ה-KML והתמונות בגיבוב הבייטים — הכול כבר גובה בהורדות הבודדות, ולכן ההעלאה היחידה היא ״טופס תיאומים ואישורים״ (קובץ שרק ב-ZIP)", !bkFile(page, z.name) && !newB.some(x => /\.zip$/.test(x)) && zn.length === 7 && zn.every(x => !!bkFile(page, x)) && newB.length === 1 && /טופס תיאומים ואישורים\.docx$/.test(newB[0]), "zip=" + zn.length + " חדשים=" + newB.length);
       check("גיבוי, ZIP: כל ההעלאות (אם היו) הסתיימו לפני תחילת ההורדה, ובייטים של KML והתמונות שבתוך ה-ZIP זהים לגיבוי", page._calls.backups.slice(n3).every(x => x.t1 > 0 && x.t1 <= z.t) && (await Promise.all(zn.filter(x => !/\.docx$/.test(x)).map(async x => sha(await zip.file(x).async("nodebuffer")) === (bkFile(page, x) || {}).sha))).every(Boolean), "");
       // לחיצה חוזרת על ה-ZIP ללא שינוי: אין העלאות חדשות
       const n4 = nB(page); await dlb(page, "#btnZip", 90000);
@@ -5701,7 +5716,7 @@ try {
       const NZ = "ZIP — נוהל סיכונים SORA 2.5.docx", setZ = (bytes, token) => page.evaluate(([n, b, t]) => { window.__SORA_ZIP = { name: n, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", b64: b, ...(t == null ? {} : { token: t }) }; }, [NZ, Buffer.from(bytes).toString("base64"), token]);
       const zipOnce = async () => { const n0 = nB(page), z = await dlb(page, "#btnZip", 90000); return { z, nw: page._calls.backups.slice(n0).map(x => x.body.name), shas: page._calls.backups.slice(n0).map(x => x.body.name) }; };
       const z1 = await zipOnce(), zip1 = await JZb.loadAsync(z1.z.bytes), zn1 = Object.keys(zip1.files);
-      check("ZIP (בלי ערך SORA) כשכלום לא הורד קודם: שישה קבצי תוכן עולים (Word, KML, 4 תמונות), כל אחד בבייטים של הארכיון, וה-ZIP עצמו לא", z1.nw.length === 6 && zn1.length === 6 && zn1.every(x => !!bkFile(page, x)) && !z1.nw.some(x => /\.zip$/.test(x)) && (await Promise.all(zn1.map(async x => sha(await zip1.file(x).async("nodebuffer")) === (bkFile(page, x) || {}).sha))).every(Boolean), z1.nw.length + " / " + zn1.length);
+      check("ZIP (בלי ערך SORA) כשכלום לא הורד קודם: שבעה קבצי תוכן עולים (Word, KML, 4 תמונות, טופס תיאומים ואישורים), כל אחד בבייטים של הארכיון, וה-ZIP עצמו לא", z1.nw.length === 7 && zn1.length === 7 && zn1.every(x => !!bkFile(page, x)) && !z1.nw.some(x => /\.zip$/.test(x)) && (await Promise.all(zn1.map(async x => sha(await zip1.file(x).async("nodebuffer")) === (bkFile(page, x) || {}).sha))).every(Boolean), z1.nw.length + " / " + zn1.length);
       await setZ(A8, null); const z2 = await zipOnce(), zip2 = await JZb.loadAsync(z2.z.bytes);
       check("ZIP עם ערך SORA (בלי אסימון): ערך ה-SORA עולה (והוא בארכיון), שאר הקבצים לא", z2.nw.length === 1 && z2.nw[0] === NZ && !!zip2.file(NZ) && (bkFile(page, NZ) || {}).sha === shaOf(A8), z2.nw.join(","));
       await setZ(B8, null); const z3 = await zipOnce(), zip3 = await JZb.loadAsync(z3.z.bytes);
@@ -5713,7 +5728,7 @@ try {
       // שינוי בבקשה: ה-Word בארכיון (אסימון הלחיצה) עולה שוב, KML ותמונות לא (גיבוב זהה)
       await page.click("#incChecks"); await page.waitForTimeout(300);
       const z8 = await zipOnce();
-      check("ZIP אחרי שינוי בבקשה (דף הבדיקות): רק ה-Word עולה מחדש (אסימון הלחיצה השתנה); KML והתמונות — אותם בייטים, לא עולים", z8.nw.filter(x => /\.docx$/.test(x) && !x.startsWith("ZIP")).length === 1 && !z8.nw.some(x => /\.(kml|png|jpg)$/.test(x)), z8.nw.join(" | "));
+      check("ZIP אחרי שינוי בבקשה (דף הבדיקות): רק ה-Word (ואיתו טופס התיאומים, שנגזר מאותה לחיצה) עולה מחדש (אסימון הלחיצה השתנה); KML והתמונות — אותם בייטים, לא עולים", z8.nw.filter(x => /\.docx$/.test(x) && !x.startsWith("ZIP") && !/טופס תיאומים ואישורים/.test(x)).length === 1 && z8.nw.filter(x => /טופס תיאומים ואישורים/.test(x)).length <= 1 && !z8.nw.some(x => /\.(kml|png|jpg)$/.test(x)), z8.nw.join(" | "));
       await ctx.close();
     });
 
@@ -6086,7 +6101,7 @@ try {
     const stOf = (rows, title) => { const t = flat(title), r = rows.find(x => x.replace(/^\d+/, "").startsWith(t)); return !r ? null : r.includes(flat(ACK)) ? "ack" : r.includes(flat(UNACK)) ? "unack" : r.includes(flat(INFO)) ? "info" : "none"; };
     const stMap = (rows, list) => Object.fromEntries(list.map(x => [x.id, stOf(rows, x.title)]));
     const adv = page => page.evaluate(() => { const S = window.__REQ.S, b = document.getElementById("advBox"), d = document.getElementById("declBox"); return { ids: S.adv.map(x => x.id), n: S.adv.length, ack: Object.keys(S.advAck).sort(), rev: S.rev, running: !!S.running, ready: S.ready, reviewAt: S.reviewAt ? +new Date(S.reviewAt) : 0, reviewChecked: document.getElementById("reviewOk").checked, hidden: b.hidden, empty: b.innerHTML === "", boxes: [...b.querySelectorAll("input[data-adv]")].map(e => e.getAttribute("data-adv")), checked: [...b.querySelectorAll("input[data-adv]:checked")].map(e => e.getAttribute("data-adv")), resp: (document.getElementById("advResp") || {}).textContent || "", gate: document.querySelector("#gate").textContent.replace(/\s+/g, " ").slice(0, 90), decl: d ? d.innerText.replace(/\s+/g, " ") : "", sent: !!S.sent, saved: !!S.saved }; });
-    const OUTS = ["btnDocx", "btnKml", "btnZip", "btnPrint", "btnDrive", "btnSend", "btnCopy", "btnAerial", "btnStreet", "btnOverview", "btnRegion"];
+    const OUTS = ["btnDocx", "btnKml", "btnZip", "btnPrint", "btnDrive", "btnSend", "btnCopy", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft"];
     const enabled = page => page.evaluate(ids => ids.filter(i => { const e = document.getElementById(i); return !e || e.disabled; }), OUTS);   // רשימת הכפתורים החסומים (ריקה = הכול פתוח)
     const bkfA = page => bkState(page._env).folders, nBA = page => page._calls.backups.length, lastBA = page => page._calls.backups[page._calls.backups.length - 1] || { body: {}, res: {} };
     const driveA = env => { const fo = reqFolders(env)[0]; return fo ? { docx: fo.files.find(f => !f.trashed && /\.docx$/.test(f.name)), json: fo.files.find(f => !f.trashed && / — נתוני הבקשה\.json$/.test(f.name)) } : {}; };

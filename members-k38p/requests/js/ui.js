@@ -172,6 +172,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     btnStreet: "מוריד את מפת הרחובות (OpenStreetMap) בתקריב (PNG), עם שמות הרחובות וכל הסימונים — כפי שהיא מצורפת לבקשה.",
     btnOverview: "מוריד את ההדמיה במבט כללי (PNG): כל האזורים, המכשולים והתשתיות שמופיעים בשדה 8, ממוספרים לפי הרשימה.",
     btnRegion: "מוריד את מפת האזור המרוחקת (PNG), בטווח של כ-10 ק״מ ומעלה, עם סמן וחץ שמצביעים על המיקום. הפריטים מסומנים בה בלי מספרים.",
+    btnDraft: "מכין ומוריד קובץ טיוטת מייל (eml). פותחים אותו בתוכנת המייל במחשב (Outlook או Thunderbird) וההודעה מוכנה לשליחה: נמעני מודיעין טיס, נושא ונוסח, וכל קבצי הבקשה מצורפים (Word, KML וארבע התמונות, ונוהל הסיכונים אם נוצר). כתובת התמיכה של הארגון מצורפת כעותק מוסתר, ואפשר למחוק אותה לפני השליחה. לא שולח ולא נרשם ביומן השליחות. ב-Gmail אי אפשר לפתוח קובץ כזה — שם משתמשים ב״שלח רק לעצמי״ ומעבירים את המייל הלאה.",
     btnMore: "פותח וסוגר את רשימת ההורדות: שמירת כל הקבצים במחשב בקובץ ZIP אחד, הדפסה או שמירה כ-PDF, קובץ Word לעריכה (עם ״כולל דף בדיקות״), קובץ KML וארבע תמונות המפה (PNG). אין בהן צורך כדי לשלוח: השליחה במייל מצרפת את הקבצים בעצמה, והבקשה נשמרת בדרייב אוטומטית.",
     btnCopy: "מעתיק ללוח את נוסח המייל המוכן (נמענים, נושא וגוף ההודעה) כדי להדביק בתוכנת המייל. לא שולח ולא שומר דבר.",
     btnDrive: "שומר את כל קבצי הבקשה — Word, KML, ארבע התמונות וקובץ נתוני הבקשה — בארכיון המרכזי של הארגון בדרייב (בקשות הארגון בתיקיית ״הארגון״, בקשות מטיסים עצמאיים בתיקיית ״מטיסים״ תחת שם המשתמש), בלי לשלוח. השמירה מתבצעת אוטומטית כשכל הבדיקות הושלמו, הכול סומן וההצהרה אושרה — אין צורך ללחוץ; הכפתור מיועד לשמירה ידנית חוזרת, למשל כשהשמירה האוטומטית נכשלה. התיקייה נמצאת בדרייב של בעל המערכת ולכן הקישור אליה מוצג לבעל המערכת בלבד. שמירה חוזרת של אותה בקשה מחליפה את הקבצים באותה תיקייה.",
@@ -195,7 +196,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // שם קצר וסטטי של מה שהלחצן מסביר — ל-aria-label של קורא מסך ("הסבר על: <שם>"). נקבע כאן ולא נקרא מתווית הכפתור, שעשויה להשתנות
   const HELP_NAME = {
     qBtn: "חיפוש מקום", baseSat: "רקע צילום אוויר", baseOsm: "רקע מפת רחובות", runBtn: "הרצת הבדיקות", mPick: "בחירת מיקום מהמפה", mAdd: "הוספה לבקשה", btnZip: "שמירת כל הקבצים במחשב", btnPrint: "הדפסה או PDF", btnDocx: "הורדת Word",
-    incChecks: "כולל דף בדיקות", btnKml: "הורדת KML", btnAerial: "הורדת תצ״א תקריב", btnStreet: "הורדת מפת רחובות תקריב", btnOverview: "הורדת הדמיה במבט כללי", btnRegion: "הורדת מפת אזור", btnCopy: "העתקת טקסט מייל",
+    incChecks: "כולל דף בדיקות", btnKml: "הורדת KML", btnAerial: "הורדת תצ״א תקריב", btnStreet: "הורדת מפת רחובות תקריב", btnOverview: "הורדת הדמיה במבט כללי", btnRegion: "הורדת מפת אזור", btnDraft: "הכנת טיוטת מייל", btnCopy: "העתקת טקסט מייל",
     btnMore: "אפשרויות נוספות", akTitle: "סוג אזור הפעילות", rtUndo: "מחיקת נקודה אחרונה בנתיב", rtClear: "ניקוי הנתיב", rtApply: "טעינת נקודות נתיב מטקסט", btnDrive: "שמירה בדרייב", btnSend: "שליחה למשרד נוטאם", btnMail: "פתיחת מייל", acAdd: "הוספת כלי טיס", puAdd: "הוספת מהות פעילות", addContact: "הוספת איש קשר", addPart: "הוספת משתתף", wipePerson: "מחיקת פרטים מהמכשיר", stRun: "בדיקה עצמית",
     knownObs: "מכשולים שידועים למבקש", visitNotes: "הערות המבקש"
   };
@@ -433,7 +434,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     document.querySelectorAll(".err[id^=e_]").forEach(e => { e.textContent = ""; });
     document.querySelectorAll("input.bad,select.bad,textarea.bad").forEach(e => e.classList.remove("bad"));
     $("resultsSec").style.display = "none"; $("btnMail").href = "#"; $("mPick").textContent = "בחר מיקום מהמפה";
-    ["btnZip", "btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnCopy", "btnDrive", "btnSend"].forEach(id => { $(id).disabled = true; });
+    ["btnZip", "btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend"].forEach(id => { $(id).disabled = true; });
     ["dateFrom", "dateTo", "timeFrom", "timeTo", "visitDate", "mName", "mCoord", "mHeight"].forEach(id => { $(id).value = ""; });
     setAreaKind(inp.area ? "route" : "circle", true);   // סוג האזור קודם לכול (הטופס יכול להיות במצב השני); quiet: בלי סימון ״ישן״ — הבקשה כבר אופסה כאן
     if (!inp.area) $("radius").value = inp.radius; $("height").value = inp.heightM; $("vlos").value = inp.vlos ? "yes" : "no";
@@ -571,7 +572,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
         $("btnMail").href = "#";
       });
       step(() => {
-        ["btnZip", "btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnCopy", "btnDrive", "btnSend"].forEach(id => { $(id).disabled = true; });
+        ["btnZip", "btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend"].forEach(id => { $(id).disabled = true; });
         const mailA = $("btnMail"); mailA.querySelector("button").disabled = true; mailA.style.pointerEvents = "none"; mailA.tabIndex = -1; mailA.setAttribute("aria-disabled", "true");
       });
     } finally {
@@ -1122,7 +1123,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       : '<div class="banner no">✖ הבקשה אינה מוכנה לשליחה — בדיקות שלא הושלמו:<ul>' + g.failing.map(f => "<li>" + esc(isAdv() ? f.label : f.label.replace(" (OpenStreetMap)", "")) + ": " + esc(statusMsg(S.statuses[f.key]) || f.msg) + "</li>").join("") + "</ul></div>";
     html += w.map(x => '<div class="banner warn">' + x + "</div>").join("");
     if (!skipHtml && box._html !== html) { box.innerHTML = html; box._html = html; }   // לא מחליפים DOM זהה
-    ["btnZip", "btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnCopy", "btnDrive", "btnSend"].forEach(id => { $(id).disabled = !S.ready || ((id === "btnDrive" || id === "btnSend") && S.sending); });
+    ["btnZip", "btnPrint", "btnDocx", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend"].forEach(id => { $(id).disabled = !S.ready || ((id === "btnDrive" || id === "btnSend") && S.sending); });
     // הקישור "פתח מייל" הוא <a href=mailto>: disabled על ה-button שבתוכו ו-pointer-events חוסמים עכבר בלבד — Enter על הקישור עצמו (מקלדת) היה פותח את תוכנת המייל גם כשהבקשה אינה מוכנה. לכן גם tabindex ו-aria-disabled, ומאזין click (ב-init) שמבטל את הפעולה כש-!S.ready
     const mailA = $("btnMail");
     mailA.querySelector("button").disabled = !S.ready;
@@ -1249,6 +1250,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     try {
       // שלוש השאילתות במקביל (מסונכרנות בהפרש קטן כדי לא להציף שרת אחד); כשל באחת מהן עוצר את ההכנה
       const qs = [["near", "near", "osm_near"], ["far", "far", "osm_far"], ["ext", "ext", "osm_ext"]];
+      const roadP = (async () => { await wait(4500); try { data.road = (await C.overpass(inp0.area ? C.buildRoadQuery(inp0.lat, inp0.lon, inp0.area.halfWidth, inp0.area) : C.buildRoadQuery(inp0.lat, inp0.lon, inp0.radius), Object.assign({}, fetchOpts, { rounds: 1, timeoutMs: 45000 }))).data; } catch (e) { data.road = null; } })();   // במקביל לשלוש הראשונות; לא מוסיף סטטוס ולא נספר בהן
       const results = await Promise.allSettled(qs.map(([k, key, sk], i) => (async () => {
         await wait(i * 1500);
         try {
@@ -1258,6 +1260,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       })()));
       const failed = results.find(r => r.status === "rejected");
       if (failed) throw failed.reason;
+      await roadP;   // הכביש הקרוב ביותר — best-effort: כשל בו אינו מכשיל את הבדיקה (res.road נשאר null והתמונה בלי קו הכביש)
       try {
         const ctl = new AbortController(); setTimeout(() => ctl.abort(), 20000);
         const rr = await fetch("https://nominatim.openstreetmap.org/reverse?" + new URLSearchParams({ format: "jsonv2", lat: inp0.lat, lon: inp0.lon, zoom: 18, "accept-language": "he", addressdetails: 1 }), { signal: ctl.signal });
@@ -1375,6 +1378,32 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const mailOpts = () => { try { const U = PUI(); return (U && S.res && U.mailOpts(S.res)) || undefined; } catch (e) { return undefined; } };
   const partiesRecord = () => { try { const U = PUI(); return (U && S.res && U.record(S.res)) || null; } catch (e) { return null; } };
   const partiesReset = () => { try { const U = PUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
+  // ״טופס תיאומים ואישורים למטיס״ (ReqParties.coordDoc → ReqDocx.buildSora): קובץ Word נפרד, כמו נוהל הסיכונים — בארכיון האישי (ZIP), בעץ הגיבוי ובהורדה מהעורך. לעולם לא ב-requestFiles: אינו נשמר בתיקיית הבקשה בדרייב ואינו נשלח במייל למשרד נוטאם
+  const COORD_NAME = " — טופס תיאומים ואישורים.docx";
+  function coordInfo() {
+    const inp = S.res.inp, res = S.res, route = !!(res.area && res.area.kind === "route"), si = soraInfo(), a = C.parseDate(inp.dateFrom);
+    const day = n => { const t = new Date(Date.UTC(a.y, a.m - 1, a.d) - n * 86400000); return C.ddmmyyyy({ y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }); };
+    return { site: si.site, when: si.when, date: a ? C.ddmmyyyy(a) : "", purpose: si.purpose, name: inp.requesterName || "", org: inp.requesterOrg || "", phone: inp.requesterPhone || "",
+      place: route ? "נתיב באורך " + C.fmtDist(res.area.lengthM) : C.dmsLat(inp.lat) + " " + C.dmsLon(inp.lon),
+      radius: route ? "רוחב " + 2 * res.R + " מ׳ (" + res.R + " מ׳ מכל צד של הציר)" : "רדיוס " + res.R + " מ׳", height: "גובה עד " + C.trimNum(inp.heightM, 2) + " מ׳ מעל פני הקרקע",
+      contactBy: a ? day(2) + " עד " + day(1) : "" };
+  }
+  async function coordFile() {
+    try {
+      const U = PUI(), P = window.ReqParties, D = window.ReqDocx;
+      const rows = U && S.res ? U.rows(S.res) : null;
+      if (!rows || !rows.length || !P || !P.coordDoc || !D || !D.buildSora) return null;
+      const doc = P.coordDoc(rows, coordInfo()); if (!doc.count) return null;   // כל הגורמים סומנו ״אין צורך״ — אין טופס
+      const bytes = await D.buildSora(doc, { creator: S.res.inp.requesterOrg || "" });
+      return { name: baseName() + COORD_NAME, mime: DOCX_MIME, b64: bytesToB64(bytes), bytes };
+    } catch (e) { return null; }
+  }
+  async function downloadCoord() {
+    if (!authed() || !S.res) return;
+    bkOfferClear();   // ניסיון הורדה חדש: הקישור הקודם נעלם
+    const ctx = bkCtx(), f = await coordFile(); if (!f) return;
+    await download(f.name, DOCX_MIME, new Blob([f.bytes], { type: DOCX_MIME }), ctx);
+  }
   /* ---------- נוהל סיכונים לפי SORA 2.5 (features.sora; הלוגיקה והכרטיס ב-js/sora.js, js/soraui.js) ---------- */
   // הוספה בלבד: דגל כבוי / מודול לא נטען ← אין כרטיס ואין קובץ. הקובץ נפרד מהבקשה: לא נכנס ל-requestFiles (דרייב ומייל נוטאם) — הורדה ידנית, או ב-ZIP האישי כשסומן. כשל בתוספת נבלע ולעולם לא עוצר הרצה, שמירה או שליחה
   const SUI = () => window.ReqSoraUI || null;
@@ -1524,7 +1553,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // אפשרויות משותפות למסך ול-Word: שם ספק הרקע בכל תמונה (לכותרות), טקסט אישור הסקירה, והאם לכלול דף בדיקות
   function modelOpts(images) {
     const pn = {}; IMGS.forEach(m => { const x = S.imgs[m.k]; pn[m.k] = x ? ((M.PROVIDERS[x.provider] || {}).name || "") : ""; });
-    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
+    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, markChecks: true, review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
     return Object.assign(mo, partiesOpts(), advOpts());   // partiesOpts: עמוד ״דיווח לגורמים נוספים״ (ריק כשהדגל כבוי); advOpts: שורות ההודעות והתזכורות בדף הבדיקות — המסך וה-Word (אותו נתוני reportData) — ריק כשאין הודעות
   }
   // מבנה הדוח על המסך זהה לזה שב-Word: הכול נבנה מאותו מודל (O.docxModel) — טופס, ארבעה עמודי תמונה, ודף בדיקות עם כותרות סעיף ממוספרות ברצף
@@ -1852,6 +1881,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       const c = bkCtx(), tok = c.token, zip = new window.JSZip();   // המזהה, השם והיום והאסימון נקבעים בלחיצה, לפני שהקבצים נבנים
       (await requestFiles(false)).forEach(f => zip.file(f.name, f.b64, { base64: true }));
       const sf = await soraZipFile(); if (sf) zip.file(sf.name, sf.b64, { base64: true });   // נוהל הסיכונים (אם סומן): בארכיון האישי ובעץ הגיבוי בלבד — לא בתיקיית הבקשה ולא במייל
+      const cf = await coordFile(); if (cf) zip.file(cf.name, cf.b64, { base64: true });     // טופס התיאומים והאישורים למטיס (כשיש גורמים ברשימה): גם הוא בארכיון האישי ובעץ הגיבוי בלבד
       if (S.rev !== rev0 || S.res !== res0) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
       // הגיבוי הוא של קבצי התוכן שנכנסו בפועל ל-ZIP, כל אחד לחוד (נקראים בחזרה מהארכיון, כך שהבייטים זהים) — לא של עטיפת ה-ZIP. כשל = אין הורדה (והלחצן חוזר לפעול ב-finally)
       const files = [];
@@ -1871,6 +1901,35 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       await download(name, "application/zip", blob);
     } catch (e) {
       if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את קובץ ה-ZIP — נסו שוב."; }
+    } finally { S.zipping = false; if (btn) btn.disabled = !S.ready; }
+  }
+  // ״הכן טיוטת מייל לשליחה״: קובץ eml (O.eml) — הודעה שנפתחת כטיוטה ב-Outlook / Thunderbird, עם נמעני מודיעין טיס, הנושא, הנוסח וכל קבצי הבקשה (וכן נוהל הסיכונים כשהוכן) כבר מצורפים; המטיס רק לוחץ ״שלח״ בעצמו. עותק סמוי (Bcc) לכתובת התמיכה שבהגדרות, שאפשר להסיר.
+  // לא נשלח כלום מהדף ולא מהשרת, ובלי כתובת הארגון. כמו ה-ZIP: קבצי התוכן מגובים כל אחד לחוד לפני ההורדה (נכשל סגור), והקובץ עצמו יורד בלי גיבוי נוסף. טופס התיאומים (coordFile) אינו נכלל — הוא שייך למטיס בלבד
+  const DRAFT_DONE = "✔ טיוטת המייל הורדה. פתחו את הקובץ ב-Outlook (או Thunderbird): תיפתח הודעה מוכנה — הנמענים, הנושא, הנוסח והקבצים כבר בפנים — ונשאר ללחוץ ״שלח״. לא נשלח כלום עד אז. עותק סמוי (Bcc) לארגון מוגדר מראש ואפשר להסיר. ב-Gmail אי אפשר לפתוח טיוטה מקובץ — שם השתמשו ב״שלח רק לעצמי״ והעבירו את ההודעה.";
+  async function downloadDraft() {
+    if (!authed() || !S.res || !S.ready || S.zipping) return;
+    bkOfferClear();   // ניסיון הורדה חדש: הקישור הקודם נעלם
+    const rev0 = S.rev, res0 = S.res, btn = $("btnDraft"), out = $("driveMsg");
+    const changedMsg = () => { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הטיוטה — לחצו שוב על ״הכן טיוטת מייל״."; } };
+    S.zipping = true; if (btn) btn.disabled = true;   // אותו דגל עבודה של ה-ZIP: בנייה אחת בכל רגע
+    try {
+      const c = bkCtx(), tok = c.token, list = await requestFiles(false), sf = await soraZipFile();
+      if (sf) list.push(sf);   // נוהל הסיכונים (אם סומן והוכן): נוסף לטיוטה של המטיס — הוא מחליט אם לשלוח אותו
+      if (S.rev !== rev0 || S.res !== res0) { changedMsg(); return; }
+      if (bkOn()) {
+        const files = list.map(f => { const isSora = !!sf && f === sf, tk = isSora && sf.token != null && String(sf.token) !== "" ? String(sf.token) : ""; return { name: f.name, mime: f.mime, b64: f.b64, bound: isSora ? tk !== "" : true, token: isSora && tk !== "" ? "sora:" + tk + "@" + tok : undefined }; });
+        if (out && !S.sending) bkShow(bkWork(), false);
+        const g = await backupGate(files, c, { bound: true, abort: true });
+        if (!g.ok) { if (out) bkShow(bkLine("טיוטת המייל לא הורדה. ", g.message), true); return; }
+      }
+      const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())), body = sf ? m.body.replace(/^(קבצים מצורפים:[^\n]*?)\.?$/m, "$1, וכן נוהל סיכונים (SORA 2.5).") : m.body;
+      const text = O.eml(Object.assign({}, m, { body }), list, { bcc: S.cfg.support_email ? [S.cfg.support_email] : [] }), blob = new Blob([text], { type: "message/rfc822" }), name = baseName() + " — טיוטת מייל.eml";
+      if (S.rev !== rev0 || S.res !== res0) { changedMsg(); return; }
+      bkClear();
+      if (bkOn()) bkLedger.set(bkKey(c.rid, name, blob.size), { rev: S.rev, sha: null });   // התוכן גובה קודם: הטיוטה עצמה יורדת בלי גיבוי נוסף
+      if (await download(name, "message/rfc822", blob) && out) { out.className = "small ok"; out.textContent = DRAFT_DONE; }
+    } catch (e) {
+      if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את טיוטת המייל — נסו שוב."; }
     } finally { S.zipping = false; if (btn) btn.disabled = !S.ready; }
   }
   // שומר את כל קבצי הבקשה בתיקייה בדרייב ומחזיר {folderId,url,name,count}; זורק שגיאה בכשל.
@@ -2278,7 +2337,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     try { if (window.ReqMyReq) window.ReqMyReq.hook({ loadBase: myreqLoadBase, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״הבקשות שלי״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     try { if (window.ReqRecheckUI) window.ReqRecheckUI.hook({ analyze: recheckAnalyze, loadUpdate: recheckLoadUpdate, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״בדיקה חוזרת״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     // ״דיווח לגורמים נוספים״ (js/partiesui.js): דגל features.parties כבוי / מודול לא נטען ← לא נוצר דבר בדף. changed = onSoftInputChange (אותו תזמון של כל שדה רך), store = אחסון לפי המשתמש
-    try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
+    try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); U.onCoord(downloadCoord); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     advPlace();   // אחרי ש-partiesui הוסיף את העורך שלו לפני ההצהרה
     try { const U = SUI(); if (U && okCfg) { U.hook({ info: soraInfo, base: baseName, download, authed, rev: () => S.rev, stale: () => !!S.stale, backup: soraBackup }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     window.ReqAuth.init(S.cfg);
@@ -2310,6 +2369,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     IMGS.forEach(m => { $(m.btn).onclick = () => downloadImg(m); });
     $("btnDocx").onclick = downloadDocx;
     $("btnZip").onclick = downloadZip;
+    $("btnDraft").onclick = downloadDraft;
     $("mAdd").onclick = addManual;
     $("mPick").onclick = () => { S.pick = true; $("mPick").textContent = "לחצו על המפה למעלה…"; $("map").scrollIntoView({ behavior: "smooth", block: "center" }); };
     $("reviewOk").addEventListener("change", onReviewChange);

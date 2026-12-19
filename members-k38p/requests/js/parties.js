@@ -38,6 +38,7 @@
    summaryText(sum)              => "6 גורמים — 2 דווחו/התקבל אישור · 3 נדרש · 1 אין צורך" (אפסים מושמטים; "לא נמצאו גורמים")
    mailLine(sum)                 => "דיווח לגורמים נוספים: 6 גורמים — 2 דווחו/התקבל אישור" (ללא "• "; Q6: רק סך הכול ו"דווחו"; M=0 => בלי החלק השני)
    describe(row, {max?})         => {none, cue, blocks:[{label, phones, emails, urls, lines, pairs, src}], more} — מבנה מוכן להצגת פרטי הקשר (מסך / Word / דרייב). none => להציג "לא נמצא פרט קשר" (+cue); max (ב-Word: 3) = תקרת קטעים מצוטטים, more = "ועוד N"
+   coordDoc(rows, ctx)           => {title, subtitle, blocks, count} — מודל מסמך כללי ל-ReqDocx.buildSora: "טופס תיאומים ואישורים למטיס" (קובץ נפרד; ב-ZIP האישי ובגיבוי בלבד — לא במייל למשרד). coordMail(row, ctx) => {subject, lines} — נוסח מייל קצר מוכן
    record(rows, {now?})          => {v, builtAt, summary, rows:[אוטומטיות], manual:[ידניות]} — בלוק "parties" בקובץ נתוני הבקשה (דרייב); restore(rec, cfg?) => rows (תקינות מחדש, תקרות, חסימות מההגדרות, אף פעם לא זורק)
    marks(rows)                   => {keys:[מפתחות הסריקה], marks:{key:{type?,status?,note?,title?}}, manual:[…]} — צורה קומפקטית לשמירה בדפדפן; merge מקבל אותה כ-prev
 
@@ -717,6 +718,101 @@
     return "דיווח לגורמים נוספים: " + countWord(s.total, "גורם אחד", "גורמים") + (s.done ? " — " + s.done + " " + (s.done === 1 ? "דווח/התקבל אישור" : "דווחו/התקבל אישור") : "");
   }
 
+  /* ================= טופס תיאומים ואישורים למטיס (קובץ Word נפרד — לא נשלח במייל למשרד) ================= */
+  // coordDoc(rows, ctx) => מודל מסמך כללי {title, subtitle, blocks, count} שמוזן ל-ReqDocx.buildSora (אותו בונה של נוהל הסיכונים): לכל גורם (חוץ ממי שסומן "אין צורך") כרטיס עם פרטי הקשר כלשונם מהמקור, ולפיהם:
+  // יש טלפון ← "יש ליצור קשר" + שדות לרישום השיחה (בוצעה? עם מי? מתי? מה סוכם); יש כתובת דוא״ל ← נוסח הודעה קצר מוכן; אין פרט קשר ← "יש לברר". לעולם לא כתובת הארגון / נמעני נוטאם (נחסמו כבר בחילוץ).
+  // ctx (מחרוזות מוכנות מ-ui.js): {site, when, date (התאריך בלבד, לנושא המייל), place, radius, height, purpose, name, org, phone, contactBy} — שדה חסר פשוט לא מופיע.
+  const BOX = "☐", BLANK = "____________", SPACE = "\u00a0";   // SPACE: שורה ריקה בתא (שורה ריקה לגמרי מושמטת בבונה ה-Word), מקום לכתיבה
+  const COORD = {
+    title: "טופס תיאומים ואישורים למטיס",
+    note: "טופס עבודה של המטיס: מצורף לבקשה בארכיון האישי ובגיבוי, ואינו נשלח במייל למודיעין טיס. פרטי הקשר הועתקו כלשונם מהמקור ואינם מאומתים — יש לוודא אותם לפני יצירת הקשר. הסימונים וההערות כאן הם של המטיס בלבד.",
+    when: by => "מומלץ ליצור קשר יום–יומיים לפני הטיסה" + (by ? " (" + by + ")" : "") + ".",
+    none: "לא נמצאו גורמים לתיאום ברשימה. אפשר להוסיף גורם ידנית בדף הבקשה (״דיווח לגורמים נוספים״).",
+    skipped: n => (n === 1 ? "גורם אחד סומן ״אין צורך״ ואינו מופיע בטופס." : n + " גורמים סומנו ״אין צורך״ ואינם מופיעים בטופס."),
+    done: "סומן בבקשה: דווח / התקבל אישור",
+    callHead: "טלפון — יש ליצור קשר", mailHead: "הודעה מוכנה למייל (להעתקה)", mailSent: "דוא״ל — מעקב", findHead: "לא נמצא פרט קשר",
+    callBoxes: BOX + " בוצעה שיחה     " + BOX + " לא נענה — לנסות שוב",
+    who: "שם איש הקשר: " + BLANK + "     תאריך ושעה: " + BLANK,
+    sent: BOX + " נשלח בתאריך: " + BLANK + "     " + BOX + " התקבלה תשובה",
+    find: BOX + " נמצא פרט קשר: " + BLANK + BLANK + "\nלא נמצא פרט קשר בסריקה — יש לברר מול הגורם או הרשות המקומית ולרשום כאן.",
+    agreed: "מה סוכם / תנאים / מספר אישור",
+    approvalOut: BOX + " אושר     " + BOX + " אושר בתנאים (ראו למעלה)     " + BOX + " נדחה     " + BOX + " לא נדרש אישור",
+    reportOut: BOX + " הודעתי / דווח     " + BOX + " לא נדרש",
+    foot: "הטופס נבנה אוטומטית מרשימת ״דיווח לגורמים נוספים״ שבבקשה (פמ״ת, נוטמים, OpenStreetMap, טבלת המנחתים החקלאיים). נוסחי המייל הם הצעה בלבד — אפשר לערוך אותם לפני השליחה."
+  };
+  const uniqBy = (arr, f) => { const seen = new Set(), out = []; arr.forEach(x => { const k = f(x); if (!seen.has(k)) { seen.add(k); out.push(x); } }); return out; };
+  const phoneTxt = p => txt(p && (p.text || p.display || p.raw) || "", 60) + (p && p.kind === "unverified" ? " (" + TEXT.unverified + ")" : "");
+  // [phones, emails] של שורה: מפרטי הקשר שבשורה (describe); בשורה ידנית — מהטקסט שהוקלד (extract)
+  function coordContacts(r, d) {
+    if (r.manual) { const x = extract(r.contact || ""); return { phones: x.phones, emails: x.emails.filter(e => !e.role).map(e => e.raw) }; }
+    const phones = [], emails = [];
+    d.blocks.forEach(b => { b.phones.forEach(p => phones.push(p)); (b.pairs || []).forEach(x => { if (x.phone) phones.push(x.phone); }); b.emails.forEach(e => emails.push(e)); });
+    return { phones: uniqBy(phones, p => String(p.text || p.display || p.raw || "")), emails: uniqBy(emails.filter(e => typeof e === "string"), e => lc(e)) };
+  }
+  // פרטי הקשר בכרטיס — כלשונם: משפטים מצוטטים, זוגות תווית–מספר, או רשימת מספרים/כתובות; אחרי כל קטע המקור
+  function coordContactLines(r, d) {
+    if (d.none) return [TEXT.noContact].concat(d.cue ? [txt(d.cue, 240)] : []);
+    const out = [];
+    d.blocks.forEach(b => {
+      const seg = [];
+      if (b.pairs && b.pairs.length) b.pairs.forEach(x => seg.push(txt(x.label, 60) + " " + phoneTxt(x.phone)));
+      else if (b.lines.length) b.lines.forEach(l => seg.push(txt(l, 300)));
+      else { const flat = [].concat(b.phones.map(phoneTxt), b.emails.map(e => txt(e, 120)), b.urls.map(u => txt(u, 200))); if (flat.length) seg.push(flat.join(" · ")); }
+      if (!seg.length) return;
+      if (b.label) out.push(txt(b.label, 120) + ":");
+      seg.forEach(s => out.push(s));
+      if (b.src) out.push(TEXT.srcPrefix + txt(b.src, 200));
+    });
+    return out.length ? out : [TEXT.noContact];
+  }
+  // הודעת מייל קצרה ומוכנה (נושא + גוף): ניטרלית, בלי טענה שיש אישור, בלי כתובת הארגון. approval ← בקשת תיאום; אחרת ← עדכון לידיעה
+  function coordMail(r, ctx) {
+    ctx = ctx || {};
+    const c = k => txt(ctx[k], 160), site = c("site"), place = c("place"), when = c("when"), purpose = c("purpose");
+    const date = c("date") || when, subject = "הודעה על טיסת כטב״ם" + (site || place ? " — " + (site || place) : "") + (date ? " — " + date : "");
+    const lines = ["שלום רב,", "הריני להודיע על טיסת כטב״ם (רחפן) מתוכננת" + (site ? " באתר ״" + site + "״" : "") + (place ? " (" + place + ")" : "") + "."];
+    if (when) lines.push("מועד הטיסה: " + when + ".");
+    const det = [c("radius"), c("height")].filter(Boolean).join(" · "); if (det) lines.push(det + ".");
+    if (purpose) lines.push("מטרת הטיסה: " + purpose + ".");
+    lines.push(r && r.type === "approval" ? "אבקש לתאם את הטיסה ולקבל אישור לביצועה, ככל שנדרש." : "ההודעה נמסרת לידיעתכם. אבקש להודיע אם יש הערות, מגבלות או הנחיות מיוחדות בזמן הטיסה.", "אשמח לאישור קבלת ההודעה.", "בברכה,");
+    const sign = [c("name"), c("org"), c("phone")].filter(Boolean).join(" · "); if (sign) lines.push(sign);
+    return { subject: txt(subject, 200), lines };
+  }
+  function coordDoc(rows, ctx) {
+    ctx = ctx || {};
+    const all = (Array.isArray(rows) ? rows : []).filter(r => r && typeof r === "object"), list = all.filter(r => r.status !== "notneeded").slice(0, 120), skipped = all.length - all.filter(r => r.status !== "notneeded").length;
+    const c = k => txt(ctx[k], 200), blocks = [], head = [];
+    blocks.push({ t: "p", text: COORD.note, size: 18, color: "555555" });
+    blocks.push({ t: "p", text: COORD.when(c("contactBy")), bold: true, size: 20 });
+    if (c("site") || c("when")) head.push(["הטיסה", [c("site"), c("when")].filter(Boolean).join(" · ")]);
+    if (c("name") || c("org") || c("phone")) head.push(["המטיס", [c("name"), c("org"), c("phone")].filter(Boolean).join(" · ")]);
+    if (c("purpose")) head.push(["מטרת הטיסה", c("purpose")]);
+    if (head.length) blocks.push({ t: "kv", rows: head });
+    if (!list.length) blocks.push({ t: "p", text: COORD.none });
+    else blocks.push({ t: "p", text: summaryText(summary(list)), bold: true, size: 20, keep: true });
+    list.forEach((r, i) => {
+      let d; try { d = describe(r); } catch (e) { d = { none: true, cue: "", blocks: [], more: 0 }; }
+      const ct = coordContacts(r, d), mail = ct.emails.length ? coordMail(r, ctx) : null;
+      const title = (i + 1) + ". " + txt(r.title, 120) + (r.status === "done" ? " — " + COORD.done : "");
+      const kv = [["סוג", [TYPE_LABEL[r.type] || "", txt(r.tag, 60), txt(r.party, 80)].filter(Boolean).join(" · ")]];
+      // פרטי הקשר כלשונם — בלי קטיעה: רשימה ארוכה מתפצלת לכמה שורות טבלה (בונה ה-Word חותך תא ארוך מ-3000 תווים)
+      let cur = [], cn = 0; const chunks = [];
+      coordContactLines(r, d).forEach(l => { if (cn + l.length > 2400 && cur.length) { chunks.push(cur); cur = []; cn = 0; } cur.push(l); cn += l.length + 1; });
+      if (cur.length) chunks.push(cur);
+      chunks.forEach((c, k) => kv.push([k ? "פרטי קשר (המשך)" : "פרטי קשר (כלשונם מהמקור)", c.join("\n")]));
+      if (r.note) kv.push(["הערה שלך בבקשה", txt(r.note, 300)]);
+      if (ct.phones.length) kv.push([COORD.callHead, COORD.callBoxes + "\n" + COORD.who]);
+      if (mail) { kv.push([COORD.mailHead, "אל: " + ct.emails.map(e => txt(e, 120)).join(", ") + "\nנושא: " + mail.subject + "\n\n" + mail.lines.join("\n")]); kv.push([COORD.mailSent, COORD.sent]); }
+      if (!ct.phones.length && !ct.emails.length) kv.push([COORD.findHead, COORD.find]);
+      kv.push([COORD.agreed, SPACE + "\n" + SPACE + "\n" + SPACE]);
+      kv.push(["תוצאה", r.type === "approval" ? COORD.approvalOut : COORD.reportOut]);
+      blocks.push({ t: "h", text: title }, { t: "kv", rows: kv });
+    });
+    if (skipped) blocks.push({ t: "p", text: COORD.skipped(skipped), size: 18, color: "555555" });
+    blocks.push({ t: "p", text: COORD.foot, size: 16, color: "555555" });
+    return { title: COORD.title, subtitle: [c("site"), c("when")].filter(Boolean).join(" · "), blocks, count: list.length };
+  }
+
   /* ================= מיזוג בין הרצות ================= */
   const sig = r => JSON.stringify([r.contacts]);   // ״פרטי הקשר עודכנו״ — לפי פרטי הקשר בלבד: כותרות עם ספירות (נוטמים בקרבה (7), מסילת ברזל (38)) משתנות בין הרצות בלי שפרטי הקשר השתנו
   function fromMarks(m) {
@@ -851,6 +947,7 @@
     enabled, fingerprint,
     extract, scanPhones, scanEmails, pairs, cueOf, cleanUrl, phonesFromTag, osmContact, quoteEntries, notamContacts, notamE, segments, validate, srcLabel, generalLabel,
     build, buildResult, merge, setField, addManual, removeManual, summary, summaryText, mailLine, record, restore, marks, SUGGESTIONS, localAuthority, describe, cueOf, notamContacts,
+    coordDoc, coordMail, COORD,
     txt, hasBadChar, hasVisible, scrub
   };
 });

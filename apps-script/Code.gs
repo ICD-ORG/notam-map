@@ -17,7 +17,7 @@
 
 var CFG = {
   APP: 'icd-flight-requests',
-  ROOT_FOLDER_ID: '1UvfFhmCau9P_mbfhSFP2AmOHMbvkVbtL',   // "בקשות סגירה אווירית — מערכת אוטומטית" בדרייב
+  ROOT_FOLDER_ID: '1930z-meY-gWRZAJm8Ksn03eMcf0tDSFe',   // "בקשות טיסה באפליקציה" בדרייב של הבעלים (מסונכרנת לכונן J: במחשב). עד 19.12.2026 הייתה כאן התיקייה הישנה 1UvfFhmCau9P_mbfhSFP2AmOHMbvkVbtL ("בקשות סגירה אווירית — מערכת אוטומטית") — החזרתה מחזירה את ההתנהגות הקודמת
   TOKEN_HOURS: 8,
   MIN_PASS: 10,
   MAX_FAILS: 5,            // ניסיונות כושלים לפני נעילה

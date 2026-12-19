@@ -406,6 +406,36 @@ test("Word: קובץ docx תקין עם הטופס, תמונות, ודף בדי�
   assert.ok(!(await noChecks.file("word/document.xml").async("string")).includes("הבדיקות שבוצעו"));
 });
 
+test("Word: דף הבדיקות שבבקשה מסומן בצבע ל״למחיקה לפני שליחה״ + תזכורת בראש המסמך — רק עם markChecks ו-includeChecks; בלעדיהם הקובץ זהה לקודם; הבדיקה החוזרת אינה מושפעת; הכביש הקרוב ביותר מופיע מתחת לטבלת הפריטים", async () => {
+  const res = C.analyze(baseInput, mkData(fixture("yarkon")), cfg, now), data = mkData(fixture("yarkon"));
+  const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64"), img = { bytes: jpeg, w: 1280, h: 960 };
+  const o = { images: { aerial: img, overview: img }, includeChecks: true, review: "אושר", providerName: "בדיקה" };
+  const xmlOf = async m => (await (await JSZipNode.loadAsync(await D.build(m))).file("word/document.xml").async("string"));
+  const txt = x => x.replace(/<[^>]+>/g, "").replace(new RegExp("[" + String.fromCharCode(0x202a, 0x202c, 0x200f) + "]", "g"), "");
+  const plainM = O.docxModel(res, data, cfg, o), markM = O.docxModel(res, data, cfg, Object.assign({ markChecks: true }, o));
+  assert.equal(plainM.markChecks, undefined, "בלי האפשרות — המודל בלי המפתח"); assert.equal(markM.markChecks, true);
+  const plain = await xmlOf(plainM), mark = await xmlOf(markM);
+  assert.ok(!plain.includes("FFF2CC") && !plain.includes("D97706") && !/תזכורת למבקש/.test(txt(plain)), "בלי markChecks — אין צבעים ואין תזכורת");
+  assert.ok(mark.includes("FFF2CC") && mark.includes("D97706") && mark.includes("B00020") && mark.includes("FDE7B0"), "רקע צהוב, מסגרת כתומה, כותרת אדומה וכותרות טבלה");
+  const t = txt(mark), iRem = t.indexOf("תזכורת למבקש — למחיקה לפני השליחה"), iForm = t.indexOf("פמ״ת פנים ארצי"), iChk = t.indexOf("דף בדיקות — לא חלק מהטופס הרשמי"), iMark = t.indexOf("למחיקה לפני השליחה — דף עזר לבדיקה בלבד");
+  assert.ok(iRem === 0 && iForm > iRem, "התזכורת בראש המסמך, לפני הטופס"); assert.ok(iChk > iForm && iMark > iChk, "כותרת דף הבדיקות ושורת ״למחיקה״ אחריה"); assert.ok(t.includes("הבדיקות שבוצעו") && t.includes("מצאי לפי קבוצות") && t.includes("אישור סקירה אנושית"), "תוכן דף הבדיקות נשמר");
+  assert.equal((mark.match(/<w:pBdr>/g) || []).length, 3, "קופסה: תזכורת + כותרת + שורת הסבר"); assert.ok((mark.match(/<w:pageBreakBefore\/>/g) || []).length > (plain.match(/<w:pageBreakBefore\/>/g) || []).length - 1);
+  assert.equal((mark.match(/<w:tbl>/g) || []).length, (mark.match(/<\/w:tbl>/g) || []).length); const lint = xmllint(mark); assert.ok(lint === null || lint === "", "XML תקין: " + lint);
+  // בלי includeChecks — אין תזכורת ואין דף (גם עם markChecks)
+  const off = await xmlOf(O.docxModel(res, data, cfg, Object.assign({ markChecks: true }, o, { includeChecks: false })));
+  assert.ok(!off.includes("FFF2CC") && !/תזכורת למבקש|דף בדיקות — לא חלק/.test(txt(off)), "includeChecks כבוי: בלי תזכורת ובלי דף");
+  // הכבוד לשאר הדף: כל טבלאות דף הבדיקות והמצאי כוללות רקע צהוב בתאים
+  assert.ok((mark.match(/w:fill="FFF2CC"/g) || []).length > (mark.match(/<w:tbl>/g) || []).length, "תאי הטבלאות צבועים");
+  // הבדיקה החוזרת (strict) אינה מושפעת מ-markChecks
+  const rcBase = O.recheckDocxModel(res, data, cfg, { banner: { text: "ב" }, dates: [], sections: [] }, { now }); if (rcBase) { assert.ok(!(await (await JSZipNode.loadAsync(await D.buildRecheck(Object.assign({}, rcBase, { markChecks: true })))).file("word/document.xml").async("string")).includes("תזכורת למבקש"), "recheck ללא תזכורת"); }
+  // הכביש הקרוב ביותר: שורה מתחת לטבלת הפריטים רק כשנמצא
+  assert.equal(plainM.roadLine, undefined);
+  const road = { type: "way", id: 7, tags: { highway: "residential", name: "הרצל" }, geometry: [{ lat: baseInput.lat + 0.003, lon: baseInput.lon - 0.01 }, { lat: baseInput.lat + 0.003, lon: baseInput.lon + 0.01 }] };
+  const res2 = C.analyze(baseInput, Object.assign({}, mkData(fixture("yarkon")), { road: { elements: [road] } }), cfg, now), m2 = O.docxModel(res2, data, cfg, o);
+  assert.ok(res2.road && /^הכביש הקרוב ביותר: רחוב ״הרצל״ — / .test(m2.roadLine) && /מהנקודה/.test(m2.roadLine), m2.roadLine);
+  const t2 = txt(await xmlOf(m2)); assert.ok(t2.includes(m2.roadLine), "השורה ב-Word"); assert.ok(t2.indexOf(m2.roadLine) > t2.indexOf("מכשולים, אתרים ותשתיות המסומנים במפה"), "מתחת לטבלת הפריטים");
+});
+
 test("שם קובץ/תיקייה: מיקום + תאריך, בלי תווים אסורים", () => {
   const res = C.analyze(Object.assign({}, baseInput, { siteName: 'פארק/הירקון: "גבעה" <1>' }), mkData(fixture("yarkon")), cfg, now);
   const f = O.fileBase(res);
@@ -3050,7 +3080,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const html = rdq("index.html"), ui = rdq("js/ui.js"), pui = rdq("js/partiesui.js");
     const at = f => html.indexOf('<script src="js/' + f + '?v=');
     assert.ok(at("output.js") > 0 && at("parties.js") > at("output.js") && at("partiesui.js") > at("parties.js") && at("ui.js") > at("partiesui.js"), "סדר הטעינה");
-    assert.ok(html.includes('<script src="js/parties.js?v=4"></script>') && html.includes('<script src="js/partiesui.js?v=3"></script>'));
+    assert.ok(html.includes('<script src="js/parties.js?v=5"></script>') && html.includes('<script src="js/partiesui.js?v=4"></script>'));
     assert.ok(!/id="partiesBox"|ptyList|partiesStyle/.test(html), "אין DOM של העורך ב-index.html (נוצר רק כשהדגל פעיל)");
     assert.ok(/function partiesRebuild\(data\) \{ try \{ const U = PUI\(\); if \(U && S\.res\) U\.rebuild\(S\.res, data, S\.cfg\); \} catch \(e\)/.test(ui), "partiesRebuild: try/catch, רק עם ניתוח");
     const run = /async function run\(\) \{[^]*?\n  \}\n/.exec(ui)[0], rea = /async function reanalyze\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
@@ -3058,7 +3088,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     assert.ok(/S\.res = C\.analyze\(inp, data, S\.cfg, new Date\(\)\);[^]*?partiesRebuild\(data\);[^]*?clearOutcome\(\);/.test(rea), "reanalyze: הבנייה אחרי הניתוח החדש");
     assert.ok(/const mo = \{ images: images \|\| \{\}, providerName:[^]*?adv: isAdv\(\) \};[^]*?return Object\.assign\(mo, partiesOpts\(\), advOpts\(\)\);/.test(ui), "modelOpts מוסיף partiesOpts (ואחריו advOpts: הודעות ותזכורות)");
     assert.ok(/\$\("report"\)\.innerHTML = p1 \+ pImgs \+ \(mdl\.parties \? O\.partiesHtml\(mdl\.parties\) : ""\) \+ p3;/.test(ui), "העמוד בדוח: אחרי התמונות ולפני דף הבדיקות");
-    assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\(\)/g) || []).length, 3, "שלושת הקוראים: renderAll, sendToNotamOpen, copyMail (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
+    assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\(\)/g) || []).length, 4, "ארבעת הקוראים: renderAll, sendToNotamOpen, copyMail, downloadDraft (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
     const rec = /function inputsForRecord\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
     assert.ok(/const pr = partiesRecord\(\); if \(pr\) rec\.parties = pr;[^]*?return myreqSnapRecord\(rec\);/.test(rec) && rec.indexOf("rec.parties") < rec.indexOf("myreqSnapRecord(rec)"), "הבלוק נכנס לרשומה לפני תמונת המצב (הגודל נבדק עם הבלוק)");
     const rp = ui.slice(ui.indexOf("function resetPage()"), ui.indexOf("function onPageShow"));
@@ -3167,4 +3197,48 @@ test("אבחון כרטיס באתר (מנהל): הזמנה חינם בקופו�
   assert.match(gs, /if \(!o \|\| !o\.orderNumber \|\| !\(o\.status === 'PAID' \|\| couponFree_\(o\)\)\) return;/);
   assert.ok(!/&status=PAID&/.test(gs), "הסינון לפי סטטוס בקוד, לא בשאילתה");
   assert.ok(gs.includes("coupon: !!o.coupon, used:"));
+});
+
+/* ---------- טיוטת מייל (.eml): O.eml ---------- */
+const parseEml = txt => {
+  const [head, ...rest] = txt.split("\r\n\r\n"), hdr = {}; head.replace(/\r\n /g, " ").split("\r\n").forEach(l => { const i = l.indexOf(":"); hdr[l.slice(0, i).toLowerCase()] = l.slice(i + 1).trim(); });
+  return { hdr, rest: rest.join("\r\n\r\n") };
+};
+const unword = s => s.replace(/=\?UTF-8\?B\?([A-Za-z0-9+/=]+)\?=\s*/g, (m, b) => Buffer.from(b, "base64").toString("utf8"));
+test("O.eml: טיוטה (X-Unsent) עם נמענים, Bcc, נושא עברי מקודד, גוף בטקסט וב-HTML ימין-לשמאל, וקבצים מצורפים בבייטים זהים בשמות עבריים (RFC 2231)", () => {
+  const body = "שלום רב,\n\nשורה עם <b>תו</b> & עוד", subject = "בקשה לסגירה אווירית — רמת השרון — יום שישי 01.01.2027";
+  const bytes = Buffer.from([0, 1, 2, 250, 251, 252, 253]), name = "רמת השרון — בקשה לסגירה אווירית.docx";
+  const e = O.eml({ to: ["notamoffice@iaa.gov.il", "nofm@iaa.gov.il", "לא כתובת", "x@y"], subject, body }, [{ name, mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", b64: bytes.toString("base64") }, { name: "a b.kml", mime: "application/vnd.google-earth.kml+xml", b64: Buffer.from("<kml/>").toString("base64") }], { bcc: ["info@example.org"] });
+  const { hdr, rest } = parseEml(e);
+  assert.equal(hdr.to, "notamoffice@iaa.gov.il, nofm@iaa.gov.il", "כתובת שאינה תקינה נשמטת");
+  assert.equal(hdr.bcc, "info@example.org"); assert.equal(hdr["x-unsent"], "1"); assert.equal(hdr["mime-version"], "1.0");
+  assert.equal(unword(hdr.subject), subject, "הנושא מקודד RFC 2047 ומפוענח זהה"); assert.ok(!/[^\x20-\x7e]/.test(e.split("\r\n\r\n")[0].replace(/\r\n/g, " ")), "הכותרות ASCII בלבד");
+  assert.ok(e.split("\r\n").every(l => l.length <= 998), "אורך שורה בגבול ה-RFC");
+  const parts = e.split("--=_ICD_mixed_7f3a9c").slice(1, -1);
+  assert.equal(parts.length, 3, "גוף + שני קבצים");
+  const dec = p => Buffer.from(p.split("\r\n\r\n").slice(1).join("").replace(/\r\n/g, "").replace(/--=_ICD_alt_7f3a9c.*/s, ""), "base64");
+  const plain = e.match(/text\/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]*?)\r\n--=_ICD_alt/)[1], html = e.match(/text\/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n([\s\S]*?)\r\n--=_ICD_alt/)[1];
+  assert.equal(Buffer.from(plain.replace(/\r\n/g, ""), "base64").toString("utf8"), body);
+  const h = Buffer.from(html.replace(/\r\n/g, ""), "base64").toString("utf8");
+  assert.ok(h.includes('dir="rtl"') && h.includes("שורה עם &lt;b&gt;תו&lt;/b&gt; &amp; עוד") && !h.includes("<b>"), "HTML מוברח וימין-לשמאל");
+  assert.ok(parts[1].includes("filename*=UTF-8''" + encodeURIComponent(name)) && parts[1].includes("name*=UTF-8''" + encodeURIComponent(name)), "שם קובץ עברי ב-RFC 2231");
+  assert.ok(parts[2].includes('filename="a b.kml"'), "שם ASCII כמות שהוא");
+  assert.ok(dec(parts[1]).equals(bytes), "בייטים זהים"); assert.equal(dec(parts[2]).toString(), "<kml/>");
+});
+test("O.eml: בלי Bcc/נמענים אין כותרות ריקות; קובץ עם b64 פגום או mime חשוד נמנע/מנורמל; שורה חדשה בנושא לא מזריקה כותרת", () => {
+  const e = O.eml({ to: [], subject: "נושא\r\nBcc: evil@x.com", body: "" }, [{ name: "f.png", mime: "image/png\r\nX: y", b64: "QQ==" }, { name: "bad.bin", mime: "x/y", b64: "<<<" }, null], {});
+  assert.ok(!/^To:|^Bcc:/m.test(e) , "בלי To/Bcc");
+  assert.ok(e.includes("Content-Type: application/octet-stream; name=\"f.png\""), "mime חשוד מנורמל");
+  assert.equal((e.match(/Content-Disposition: attachment/g) || []).length, 1, "קובץ עם b64 פגום נמשמט");
+  assert.ok(!/^Bcc: evil/m.test(e) && !e.split("\r\n\r\n")[0].split("\r\n").some(l => /^Bcc:/i.test(l)), "אין הזרקת כותרת מהנושא");
+});
+test("טיוטת מייל: ui.js — כפתור #btnDraft בסוף רשימת ההורדות, בנייה דרך O.eml עם נמעני מודיעין טיס, Bcc לכתובת התמיכה בלבד, גיבוי קבצי התוכן לפני ההורדה (כמו ה-ZIP), בלי טופס התיאומים ובלי כתובת הארגון", () => {
+  const ui = readReq("js/ui.js"), html = readReq("index.html");
+  assert.ok(/<button type="button" id="btnDraft" disabled>[^<]+<\/button>\s*<\/div>/.test(html) && html.indexOf('id="btnRegion"') < html.indexOf('id="btnDraft"'), "הכפתור אחרי btnRegion בלוח ההורדות");
+  assert.ok(ui.includes('$("btnDraft").onclick = downloadDraft;') && ui.includes('"btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend"'), "חיווט והשבתה");
+  const fn = ui.slice(ui.indexOf("async function downloadDraft()"), ui.indexOf("// שומר את כל קבצי הבקשה בתיקייה בדרייב"));
+  assert.ok(/O\.eml\(Object\.assign\(\{\}, m, \{ body \}\), list, \{ bcc: S\.cfg\.support_email \? \[S\.cfg\.support_email\] : \[\] \}\)/.test(fn), "Bcc = support_email בלבד");
+  assert.ok(/backupGate\(files, c, \{ bound: true, abort: true \}\)/.test(fn) && fn.indexOf("backupGate(") < fn.indexOf("O.eml("), "גיבוי לפני בניית הטיוטה");
+  assert.ok(/requestFiles\(false\)/.test(fn) && /soraZipFile\(\)/.test(fn) && !/coordFile/.test(fn), "קבצי הבקשה + נוהל הסיכונים; לא טופס התיאומים");
+  assert.ok(!fn.includes(ORG_ADDR), "כתובת הארגון לא נחשפת");
 });
