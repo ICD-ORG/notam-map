@@ -1377,6 +1377,32 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const mailOpts = () => { try { const U = PUI(); return (U && S.res && U.mailOpts(S.res)) || undefined; } catch (e) { return undefined; } };
   const partiesRecord = () => { try { const U = PUI(); return (U && S.res && U.record(S.res)) || null; } catch (e) { return null; } };
   const partiesReset = () => { try { const U = PUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
+  // ״טופס תיאומים ואישורים למטיס״ (ReqParties.coordDoc → ReqDocx.buildSora): קובץ Word נפרד, כמו נוהל הסיכונים — בארכיון האישי (ZIP), בעץ הגיבוי ובהורדה מהעורך. לעולם לא ב-requestFiles: אינו נשמר בתיקיית הבקשה בדרייב ואינו נשלח במייל למשרד נוטאם
+  const COORD_NAME = " — טופס תיאומים ואישורים.docx";
+  function coordInfo() {
+    const inp = S.res.inp, res = S.res, route = !!(res.area && res.area.kind === "route"), si = soraInfo(), a = C.parseDate(inp.dateFrom);
+    const day = n => { const t = new Date(Date.UTC(a.y, a.m - 1, a.d) - n * 86400000); return C.ddmmyyyy({ y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }); };
+    return { site: si.site, when: si.when, date: a ? C.ddmmyyyy(a) : "", purpose: si.purpose, name: inp.requesterName || "", org: inp.requesterOrg || "", phone: inp.requesterPhone || "",
+      place: route ? "נתיב באורך " + C.fmtDist(res.area.lengthM) : C.dmsLat(inp.lat) + " " + C.dmsLon(inp.lon),
+      radius: route ? "רוחב " + 2 * res.R + " מ׳ (" + res.R + " מ׳ מכל צד של הציר)" : "רדיוס " + res.R + " מ׳", height: "גובה עד " + C.trimNum(inp.heightM, 2) + " מ׳ מעל פני הקרקע",
+      contactBy: a ? day(2) + " עד " + day(1) : "" };
+  }
+  async function coordFile() {
+    try {
+      const U = PUI(), P = window.ReqParties, D = window.ReqDocx;
+      const rows = U && S.res ? U.rows(S.res) : null;
+      if (!rows || !rows.length || !P || !P.coordDoc || !D || !D.buildSora) return null;
+      const doc = P.coordDoc(rows, coordInfo()); if (!doc.count) return null;   // כל הגורמים סומנו ״אין צורך״ — אין טופס
+      const bytes = await D.buildSora(doc, { creator: S.res.inp.requesterOrg || "" });
+      return { name: baseName() + COORD_NAME, mime: DOCX_MIME, b64: bytesToB64(bytes), bytes };
+    } catch (e) { return null; }
+  }
+  async function downloadCoord() {
+    if (!authed() || !S.res) return;
+    bkOfferClear();   // ניסיון הורדה חדש: הקישור הקודם נעלם
+    const ctx = bkCtx(), f = await coordFile(); if (!f) return;
+    await download(f.name, DOCX_MIME, new Blob([f.bytes], { type: DOCX_MIME }), ctx);
+  }
   /* ---------- נוהל סיכונים לפי SORA 2.5 (features.sora; הלוגיקה והכרטיס ב-js/sora.js, js/soraui.js) ---------- */
   // הוספה בלבד: דגל כבוי / מודול לא נטען ← אין כרטיס ואין קובץ. הקובץ נפרד מהבקשה: לא נכנס ל-requestFiles (דרייב ומייל נוטאם) — הורדה ידנית, או ב-ZIP האישי כשסומן. כשל בתוספת נבלע ולעולם לא עוצר הרצה, שמירה או שליחה
   const SUI = () => window.ReqSoraUI || null;
@@ -1854,6 +1880,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       const c = bkCtx(), tok = c.token, zip = new window.JSZip();   // המזהה, השם והיום והאסימון נקבעים בלחיצה, לפני שהקבצים נבנים
       (await requestFiles(false)).forEach(f => zip.file(f.name, f.b64, { base64: true }));
       const sf = await soraZipFile(); if (sf) zip.file(sf.name, sf.b64, { base64: true });   // נוהל הסיכונים (אם סומן): בארכיון האישי ובעץ הגיבוי בלבד — לא בתיקיית הבקשה ולא במייל
+      const cf = await coordFile(); if (cf) zip.file(cf.name, cf.b64, { base64: true });     // טופס התיאומים והאישורים למטיס (כשיש גורמים ברשימה): גם הוא בארכיון האישי ובעץ הגיבוי בלבד
       if (S.rev !== rev0 || S.res !== res0) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
       // הגיבוי הוא של קבצי התוכן שנכנסו בפועל ל-ZIP, כל אחד לחוד (נקראים בחזרה מהארכיון, כך שהבייטים זהים) — לא של עטיפת ה-ZIP. כשל = אין הורדה (והלחצן חוזר לפעול ב-finally)
       const files = [];
@@ -2280,7 +2307,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     try { if (window.ReqMyReq) window.ReqMyReq.hook({ loadBase: myreqLoadBase, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״הבקשות שלי״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     try { if (window.ReqRecheckUI) window.ReqRecheckUI.hook({ analyze: recheckAnalyze, loadUpdate: recheckLoadUpdate, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״בדיקה חוזרת״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     // ״דיווח לגורמים נוספים״ (js/partiesui.js): דגל features.parties כבוי / מודול לא נטען ← לא נוצר דבר בדף. changed = onSoftInputChange (אותו תזמון של כל שדה רך), store = אחסון לפי המשתמש
-    try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
+    try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); U.onCoord(downloadCoord); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     advPlace();   // אחרי ש-partiesui הוסיף את העורך שלו לפני ההצהרה
     try { const U = SUI(); if (U && okCfg) { U.hook({ info: soraInfo, base: baseName, download, authed, rev: () => S.rev, stale: () => !!S.stale, backup: soraBackup }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     window.ReqAuth.init(S.cfg);

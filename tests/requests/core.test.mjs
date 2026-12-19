@@ -3080,7 +3080,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const html = rdq("index.html"), ui = rdq("js/ui.js"), pui = rdq("js/partiesui.js");
     const at = f => html.indexOf('<script src="js/' + f + '?v=');
     assert.ok(at("output.js") > 0 && at("parties.js") > at("output.js") && at("partiesui.js") > at("parties.js") && at("ui.js") > at("partiesui.js"), "סדר הטעינה");
-    assert.ok(html.includes('<script src="js/parties.js?v=4"></script>') && html.includes('<script src="js/partiesui.js?v=3"></script>'));
+    assert.ok(html.includes('<script src="js/parties.js?v=5"></script>') && html.includes('<script src="js/partiesui.js?v=4"></script>'));
     assert.ok(!/id="partiesBox"|ptyList|partiesStyle/.test(html), "אין DOM של העורך ב-index.html (נוצר רק כשהדגל פעיל)");
     assert.ok(/function partiesRebuild\(data\) \{ try \{ const U = PUI\(\); if \(U && S\.res\) U\.rebuild\(S\.res, data, S\.cfg\); \} catch \(e\)/.test(ui), "partiesRebuild: try/catch, רק עם ניתוח");
     const run = /async function run\(\) \{[^]*?\n  \}\n/.exec(ui)[0], rea = /async function reanalyze\(\) \{[^]*?\n  \}\n/.exec(ui)[0];

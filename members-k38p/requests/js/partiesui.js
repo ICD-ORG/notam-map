@@ -25,7 +25,8 @@
     add: "הוסף גורם", draft: "גורם חדש", name: "שם הגורם", contact: "פרטי קשר", type: "סוג", status: "סטטוס", note: "הערה", ok: "הוסף", cancel: "ביטול", rm: "הסר", suggest: "הצעות:",
     onlyOpen: "הצג רק פתוחות", shown: (n, t) => "מוצגות " + n + " מתוך " + t, manualTag: "ידני", manualN: n => "גורם ידני " + n,
     added: n => "נוסף גורם " + n, removed: n => "הוסר גורם " + n, partial: names => "לא נסרקו כל המקורות (" + names + "). אפשר להוסיף גורמים ידנית.", reverted: "הוחזר הערך הקודם",
-    always: "עמוד ״דיווח לגורמים נוספים״ נכלל תמיד", wipeNote: " כמו כן נמחקים הסימונים השמורים של ״דיווח לגורמים נוספים״ (הרשימה שעל המסך נשארת).", chipAuth: "רשות מקומית: "
+    always: "עמוד ״דיווח לגורמים נוספים״ נכלל תמיד", wipeNote: " כמו כן נמחקים הסימונים השמורים של ״דיווח לגורמים נוספים״ (הרשימה שעל המסך נשארת).", chipAuth: "רשות מקומית: ",
+    coord: "הורדת טופס תיאומים ואישורים (Word)", coordHint: "טופס למטיס: פרטי הקשר כלשונם, שדות לרישום שיחות ואישורים, ונוסח מייל מוכן. נשמר בארכיון האישי ובגיבוי, ואינו נשלח במייל למודיעין טיס."
   };
   // שמות מקורות שנכשלו בבנייה (P.buildResult.failed) להודעה למטיס
   const SRC_NAME = { zones: "אזורים", notams: "נוטמים", agri: "מנחתים חקלאיים", airfields: "שדות תעופה", osm: "OpenStreetMap" };
@@ -246,6 +247,7 @@
     ".pty input[aria-invalid=true]{border-color:var(--red)}",
     ".pty-add{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:12px}.pty-chips{display:flex;flex-wrap:wrap;align-items:center;gap:6px}",
     ".pty-chip{min-height:32px;padding:3px 12px;border-radius:999px;font-size:13px;font-weight:500}",
+    ".pty-coord{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:12px}.pty-coord .small{flex:1 1 16rem;margin:0}",
     ".pty-draft{margin-top:10px;padding:10px 12px;border:1px solid var(--amber);border-radius:10px;background:var(--panel)}",
     ".pty-draft-g{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:8px}.pty-draft-g .pty-ln{grid-column:1 / -1}",
     ".pty-draft .row{margin-top:8px}",
@@ -279,6 +281,7 @@
 
   function updSummary() {
     const s = byId("ptySum"); if (!s) return;
+    const cb = byId("ptyCoord"); if (cb) cb.disabled = !(ST.built && on(CFG) && ST.rows.some(r => r.status !== "notneeded"));   // אין גורמים שדורשים תיאום ← אין טופס
     const t = ST.built && ST.rows.length ? P.summaryText(P.summary(ST.rows)) : "";
     if (s.textContent !== t) s.textContent = t;   // רק כשהשתנה: קורא מסך לא יקריא שוב על כל הקלדה
   }
@@ -299,6 +302,7 @@
     const box = byId("partiesBox"); if (!box) return;
     const list = byId("ptyList"), rs = ST.built && on(CFG) ? ST.rows : [];
     const total = rs.length, opened = ST.onlyOpen && total > 8;
+    const cb = byId("ptyCoord"); if (cb) cb.disabled = !(ST.built && on(CFG) && ST.rows.some(r => r.status !== "notneeded"));
     if (!ST.built) { list.innerHTML = ""; updSummary(); byId("ptyMsg").textContent = ""; byId("ptyTools").hidden = true; return; }
     const shown = opened ? rs.filter(isOpen).length : total;
     list.innerHTML = total ? listHtml(rs, { onlyOpen: opened }) : '<li class="pty-empty">' + E(ST.failed.length ? P.TEXT.failed : P.TEXT.empty) + "</li>";
@@ -358,6 +362,7 @@
     if (a === "draft-ok") draftOk();
     else if (a === "draft-cancel") closeDraft();
     else if (a === "add") openDraft(null);
+    else if (a === "coord") { try { if (COORD_FN && !b.disabled) COORD_FN(); } catch (e) { /* הורדה שנכשלה לא מפילה את העורך */ } }
     else if (a === "chip") openDraft(b.dataset.name || "", b.dataset.contact || "");
     else if (a === "rm") {
       const li = cardOf(b); if (!li) return;
@@ -375,6 +380,8 @@
 
   /* ---------- חיבור לדף ---------- */
   function hook(h) { HK = h && typeof h === "object" ? h : null; }
+  let COORD_FN = null;   // הורדת ״טופס תיאומים ואישורים״ (ui.js מחבר אחרי mount; מחוץ ל-hook כדי שחוזה ה-hook יישאר כפי שהיה)
+  function onCoord(fn) { COORD_FN = typeof fn === "function" ? fn : null; }
   function mount(cfg) {
     if (cfg !== undefined) CFG = cfg;
     if (!doc || !on(CFG) || !hooked()) return false;
@@ -389,6 +396,7 @@
       '<div class="pty-tools" id="ptyTools" hidden><label><input type="checkbox" id="ptyOpen" autocomplete="off"> ' + E(STR.onlyOpen) + '</label><span id="ptyOpenN"></span></div>' +
       '<ol class="pty-list" id="ptyList"></ol>' +
       '<div class="pty-add"><button type="button" id="ptyAdd" data-act="add"><span aria-hidden="true">➕</span> ' + E(STR.add) + '</button><span class="small" id="ptyChipsL">' + E(STR.suggest) + '</span><span class="pty-chips" id="ptyChips" role="group" aria-labelledby="ptyChipsL"></span></div>' +
+      '<div class="pty-coord"><button type="button" id="ptyCoord" data-act="coord" disabled>' + E(STR.coord) + '</button><span class="small" id="ptyCoordH">' + E(STR.coordHint) + "</span></div>" +
       DRAFT_HTML + '<div class="vh" id="ptyLive" role="status" aria-live="polite"></div>';
     host.insertBefore(sec, decl);
     sec.addEventListener("input", ev => { const t = ev.target; if (t && t.dataset && t.dataset.f && t.tagName === "INPUT" && cardOf(t)) onEdit(ev); });
@@ -403,6 +411,6 @@
     return true;
   }
 
-  return { hook, mount, rebuild, rows, modelOpts, mailOpts, record, setField, addManual, removeManual, reset, wipe, state,
+  return { hook, onCoord, mount, rebuild, rows, modelOpts, mailOpts, record, setField, addManual, removeManual, reset, wipe, state,
     E, ltrHtml, telHref, cardHtml, listHtml, isOpen, storeParse, storeWrite, storeRead, STORE, TEL_RE, HELP, STR, FP_RE, srcLabel };
 });
