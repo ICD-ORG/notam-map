@@ -2874,7 +2874,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     assert.ok(/clearUpdate\(\);/.test(/function myreqLoadBase\(inp\) \{[^]*?\n  \}\n/.exec(ui)[0]) && /function clearUpdate\(\) \{ S\.update = null; try \{ const U = RUI\(\); if \(U && U\.clearNote\) U\.clearNote\(\); \} catch \(e\) \{ \/\* ignore \*\/ \} \}/.test(ui), "טעינת בסיס אחרת מבטלת את הקשר לבקשה מעודכנת ואת ההודעה בדף");
     const ui2 = /function updateInfo\(\) \{[^]*?\n  \}\n/.exec(ui); assert.ok(ui2 && /!U\.enabled\(S\.cfg\) \|\| !U\.sameScan\(u\.scan, S\.res\.inp\)\) return null;/.test(ui2[0]) && /catch \(e\) \{ return null; \}/.test(ui2[0]), "updateInfo: דגל, סריקה זהה, נכשל סגור");
     assert.ok(/const withUpdate = o => \{ const u = updateInfo\(\); return u \? Object\.assign\(\{\}, o \|\| \{\}, \{ update: \{ sentAt: u\.sentAt \} \}\) : o; \};/.test(ui), "withUpdate: בלי update בתוקף — o כמות שהוא");
-    assert.ok((ui.match(/O\.mail\(S\.res, S\.cfg, withUpdate\(mailOpts\(\)\)\)/g) || []).length >= 3, "כל נקודות הקריאה ל-O.mail (תצוגה מקדימה, חלון שליחה, העתקה) עוברות withUpdate");
+    assert.ok((ui.match(/O\.mail\(S\.res, S\.cfg, withUpdate\(mailOpts\([^)]*\)\)\)/g) || []).length >= 4, "כל נקודות הקריאה ל-O.mail (תצוגה מקדימה, חלון שליחה, העתקה) עוברות withUpdate");
     assert.ok(!/O\.mail\(S\.res, S\.cfg(?!, withUpdate)/.test(ui), "אין קריאה ל-O.mail בלי withUpdate");
     assert.ok(/subject: mail\.subjectFull \|\| mail\.subject, body: mail\.body, again: !!again/.test(ui), "השרת אינו מוסיף את הקידומת — הלקוח שולח את הנושא המלא");
     assert.ok(/await doSend\(target, false\);/.test(ui) && /upd = updateInfo\(\);/.test(ui) && /if \(upd && target === "office" && !again && r\.similar === true\)/.test(ui), "again רק במעבר אוטומטי לבקשה מעודכנת מול הבקשה שמוחלפת, ורק ליעד משרד");
@@ -3165,7 +3165,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     assert.ok(/S\.res = C\.analyze\(inp, data, S\.cfg, new Date\(\)\);[^]*?partiesRebuild\(data\);[^]*?clearOutcome\(\);/.test(rea), "reanalyze: הבנייה אחרי הניתוח החדש");
     assert.ok(/const mo = \{ images: images \|\| \{\}, providerName:[^]*?adv: isAdv\(\) \};[^]*?return Object\.assign\(mo, partiesOpts\(\), advOpts\(\)\);/.test(ui), "modelOpts מוסיף partiesOpts (ואחריו advOpts: הודעות ותזכורות)");
     assert.ok(/\$\("report"\)\.innerHTML = p1 \+ pImgs \+ \(mdl\.parties \? O\.partiesHtml\(mdl\.parties\) : ""\) \+ p3;/.test(ui), "העמוד בדוח: אחרי התמונות ולפני דף הבדיקות");
-    assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\(\)/g) || []).length, 4, "ארבעת הקוראים: renderAll, sendToNotamOpen, copyMail, downloadDraft (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
+    assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\([^)]*\)/g) || []).length, 4, "ארבעת הקוראים: renderAll, sendToNotamOpen, copyMail, downloadDraft (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
     const rec = /function inputsForRecord\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
     assert.ok(/const pr = partiesRecord\(\); if \(pr\) rec\.parties = pr;[^]*?return myreqSnapRecord\(rec\);/.test(rec) && rec.indexOf("rec.parties") < rec.indexOf("myreqSnapRecord(rec)"), "הבלוק נכנס לרשומה לפני תמונת המצב (הגודל נבדק עם הבלוק)");
     const rp = ui.slice(ui.indexOf("function resetPage()"), ui.indexOf("function onPageShow"));
@@ -3314,8 +3314,58 @@ test("טיוטת מייל: ui.js — כפתור #btnDraft בסוף רשימת ה
   assert.ok(/<button type="button" id="btnDraft" disabled>[^<]+<\/button>\s*<\/div>/.test(html) && html.indexOf('id="btnRegion"') < html.indexOf('id="btnDraft"'), "הכפתור אחרי btnRegion בלוח ההורדות");
   assert.ok(ui.includes('$("btnDraft").onclick = downloadDraft;') && ui.includes('"btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend"'), "חיווט והשבתה");
   const fn = ui.slice(ui.indexOf("async function downloadDraft()"), ui.indexOf("// שומר את כל קבצי הבקשה בתיקייה בדרייב"));
-  assert.ok(/O\.eml\(Object\.assign\(\{\}, m, \{ body \}\), list, \{ bcc: S\.cfg\.support_email \? \[S\.cfg\.support_email\] : \[\] \}\)/.test(fn), "Bcc = support_email בלבד");
+  assert.ok(/O\.eml\(m, list, \{ bcc: S\.cfg\.support_email \? \[S\.cfg\.support_email\] : \[\] \}\)/.test(fn), "Bcc = support_email בלבד");
+  assert.ok(/mailOpts\(!!sf\)/.test(fn) && !/replace\(\/\^\(קבצים מצורפים/.test(fn), "אזכור נוהל הסיכונים בנוסח בא מ-O.mail (sora) ולא מהחלפת טקסט, ורק כשהקובץ מצורף");
+  assert.ok(/\(sf \? sf\.token : ""\) !== pkgNow\(\)/.test(fn), "הנוהל שאושר / הוסר בזמן ההכנה — הטיוטה אינה נשמרת");
   assert.ok(/backupGate\(files, c, \{ bound: true, abort: true \}\)/.test(fn) && fn.indexOf("backupGate(") < fn.indexOf("O.eml("), "גיבוי לפני בניית הטיוטה");
   assert.ok(/requestFiles\(false\)/.test(fn) && /soraZipFile\(\)/.test(fn) && !/coordFile/.test(fn), "קבצי הבקשה + נוהל הסיכונים; לא טופס התיאומים");
   assert.ok(!fn.includes(ORG_ADDR), "כתובת הארגון לא נחשפת");
+});
+
+/* ================= חבילת הבקשה: נוהל הסיכונים (SORA) וטופס התיאומים ================= */
+test("נוסח המייל: נוהל הסיכונים מוזכר בשורת המצורפים רק כשהוא באמת בחבילה (opts.sora); בלי האפשרות הנוסח זהה בייט-בבייט למה שהיה; טופס התיאומים אינו מוזכר לעולם", () => {
+  const res = C.analyze(baseInput, mkData(fixture("yarkon")), cfg, now), plain = O.mail(res, cfg), withSora = O.mail(res, cfg, { sora: true });
+  const LINE = "קבצים מצורפים: טופס הבקשה (Word), קובץ KML וארבע תמונות מפה — תצ״א ומפת רחובות בתקריב, הדמיה וסימונים במבט כללי ומפת אזור מרוחקת";
+  assert.ok(plain.body.split("\n").includes(LINE + "."), "בלי SORA: השורה כמו קודם"); assert.ok(withSora.body.split("\n").includes(LINE + ", וכן נוהל סיכונים (SORA 2.5)."), "עם SORA: מוזכר בשורת המצורפים");
+  assert.deepEqual(O.mail(res, cfg, { sora: false }), plain, "sora:false = בלי אפשרות"); assert.deepEqual(O.mail(res, cfg, {}), plain); assert.deepEqual(O.mail(res, cfg, { parties: null }), plain);
+  assert.equal(withSora.body.replace(", וכן נוהל סיכונים (SORA 2.5).", "."), plain.body, "ההבדל היחיד הוא האזכור"); assert.equal(withSora.subject, plain.subject); assert.deepEqual(withSora.to, plain.to);
+  assert.ok(withSora.mailto.includes(encodeURIComponent("נוהל סיכונים (SORA 2.5)")) && !plain.mailto.includes(encodeURIComponent("נוהל סיכונים")), "גם בקישור mailto");
+  for (const m of [plain, withSora]) assert.ok(!/טופס תיאומים/.test(m.body) && !/טופס תיאומים/.test(decodeURIComponent(m.mailto)), "טופס התיאומים (למטיס) לא מוזכר במייל למשרד");
+  const upd = O.mail(res, cfg, { sora: true, update: { sentAt: Date.parse("2026-10-20T08:00:00Z") } }); assert.ok(upd.body.includes("וכן נוהל סיכונים (SORA 2.5)."), "גם בשליחה מחדש כעדכון");
+});
+
+test("חבילת הבקשה — ui.js: persistToDrive שומר את נוהל הסיכונים עם ה-Word (לפי אסימון החבילה), את טופס התיאומים רק כשהשרת מדווח mailSkipsCoord, ורושם S.saved עם rev / pkg / cap", () => {
+  const ui = readReq("js/ui.js"), A = readReq("js/auth.js"), pd = ui.slice(ui.indexOf("async function persistToDrive("), ui.indexOf("function saveToDrive") >= 0 ? ui.indexOf("async function saveToDrive") : undefined);
+  assert.ok(/const pkg0 = pkgNow\(\), cap = coordInFolder\(\);/.test(pd), "אסימון החבילה והיכולת נקבעים בתחילת השמירה");
+  assert.ok(/const sf = await soraZipFile\(\), cf = cap \? await coordFile\(\) : null;/.test(pd), "טופס התיאומים נבנה רק כש-cap");
+  assert.ok(/if \(!sf && pkg0 !== ""\) throw/.test(pd), "נוהל מבוקש שלא נבנה = שגיאה גלויה, לא השמטה שקטה"); assert.ok(/if \(sf && sf\.token !== pkg0\) throw changedErr\(\);/.test(pd), "קובץ שאינו האסימון שאושר אינו נשמר");
+  assert.ok(/if \(sf\) files\.push\(sf\);/.test(pd) && /if \(cf\) files\.push\(\{ name: cf\.name, mime: cf\.mime, b64: cf\.b64 \}\);/.test(pd), "שני הקבצים נשמרים ונסרקים לגיבוי כמו שאר הקבצים");
+  assert.ok(pd.indexOf("files.push(sf)") > pd.indexOf("requestFiles(true)") && pd.indexOf("saveFile") > pd.indexOf("files.push(cf") , "נוהל וטופס נוספים לפני שמירת הקבצים");
+  assert.ok(/const changed = S\.rev !== rev0 \|\| pkgNow\(\) !== pkg0;/.test(pd) && /ready: !!S\.ready && !changed/.test(pd), "שינוי של הבקשה או של הנוהל בזמן השמירה — לא מסומנת מוכנה");
+  assert.ok(/S\.saved = \{ rev: rev0, pkg: pkg0, cap, folder: saved \};/.test(pd), "S.saved נושא גרסה, חבילה ויכולת");
+  assert.ok(/mailSkipsCoord/.test(ui) && /hasFeature\("mailSkipsCoord"\)/.test(ui), "הלקוח קורא את דגל השרת"); assert.ok(/hasFeature/.test(A), "auth.js חושף hasFeature");
+  const rf = ui.slice(ui.indexOf("async function requestFiles("), ui.indexOf("\n  }\n", ui.indexOf("async function requestFiles(")) + 4); assert.ok(rf.length > 200 && rf.length < 1500 && !/soraZipFile|coordFile|sora|coord/i.test(rf), "requestFiles אינו נוגע בנוהל / בטופס — הם נוספים רק ב-persistToDrive וב-ZIP");
+});
+
+test("חבילת הבקשה — ui.js: שליחה לא משתמשת בשמירה ישנה כשהחבילה או יכולת השרת השתנו; שמירה אוטומטית מזהה שינוי חבילה; הכרטיס מדווח אסימון; ביטול החבילה מבטל את ״נשמר״", () => {
+  const ui = readReq("js/ui.js");
+  assert.ok(/S\.saved && S\.saved\.rev === S\.rev && S\.saved\.pkg === pkgNow\(\) && S\.saved\.cap === coordInFolder\(\)/.test(ui), "שימוש חוזר בשמירה רק כשהכול זהה");
+  assert.ok(/\(S\.driveTry !== rev \|\| S\.driveTryPkg !== S\.pkg\)/.test(ui), "autoDue: גם שינוי חבילה מפעיל שמירה אוטומטית");
+  assert.ok(/pkg: onSoraPkg/.test(ui), "חיבור הכרטיס"); const op = ui.slice(ui.indexOf("function onSoraPkg("), ui.indexOf("function onSoraPkg(") + 1500);
+  assert.ok(/if \(t === S\.pkg\) return;/.test(op) && /S\.pkg = t;/.test(op) && /S\.saved && S\.saved\.pkg !== t/.test(op) && /renderMailLink\(\)/.test(op) && /scheduleAutoSave\(\)/.test(op), "onSoraPkg: מטמון, ביטול ״נשמר״, קישור המייל, שמירה אוטומטית");
+  const pn = ui.slice(ui.indexOf("const pkgNow"), ui.indexOf("\n", ui.indexOf("const pkgNow"))).replace(/\/\/.*$/, ""); assert.ok(/window\.ReqAuth\.loggedIn\(\)/.test(pn) && !/authed\(\)/.test(pn) && /U\.pkgToken\(\)/.test(pn), "pkgNow קורא לכרטיס ואינו פותח חלון כניסה");
+  const st = ui.slice(ui.indexOf("async function sendToNotam("), ui.indexOf("async function sendToNotam(") + 9000);
+  assert.ok(/const rev0 = S\.rev, pkg0 = pkgNow\(\);/.test(st) && /mailOpts\(pkg0 !== ""\)/.test(st), "המייל והרשימה בחלון נבנים לפי החבילה בעת הפתיחה"); assert.ok(/pkg0 !== "" \? \["נוהל סיכונים \(SORA 2\.5\)"\] : \[\]/.test(st), "נוהל הסיכונים ברשימת הקבצים רק כשהוא בחבילה");
+  assert.ok(!/coordFile|COORD_NAME|טופס תיאומים/.test(st.slice(0, st.indexOf("IMGS.map(m => m.send)") + 400)), "טופס התיאומים אינו ברשימת הקבצים שנשלחים למשרד");
+  assert.equal((ui.match(/\|\| pkgNow\(\) !== pkg0/g) || []).length >= 4, true, "בדיקות חבילה לפני / אחרי שמירה ושליחה");
+});
+
+test("חבילת הבקשה — ZIP / גיבוי / טיוטה: אותו נוהל (אסימון זהה) ו-bkEntry אחד לכל הקבצים; טופס התיאומים ב-ZIP וגיבוי אך לא בטיוטה (נוסח המשרד)", () => {
+  const ui = readReq("js/ui.js"), zip = ui.slice(ui.indexOf("async function downloadZip("), ui.indexOf("async function downloadDraft(")), dr = ui.slice(ui.indexOf("async function downloadDraft("), ui.indexOf("// שומר את כל קבצי הבקשה בתיקייה בדרייב"));
+  const be = ui.slice(ui.indexOf("function bkEntry("), ui.indexOf("\n  }\n", ui.indexOf("function bkEntry(")) + 4); assert.ok(/"sora:" \+ tk \+ "@" \+ tok/.test(be) && /bound: isSora \? tk !== "" : true/.test(be), "bkEntry: לנוהל אסימון משלו, ושאר הקבצים קשורים ללחיצה");
+  assert.ok(/\(sf \? sf\.token : ""\) !== pkgNow\(\)/.test(zip), "ZIP: נוהל שאושר / הוסר בזמן ההכנה — לא נשמר"); assert.ok(/coordFile\(\)/.test(zip) && /soraZipFile\(\)/.test(zip), "ZIP: נוהל + טופס תיאומים");
+  assert.ok(/token: isSora && tk !== "" \? "sora:" \+ tk \+ "@" \+ tok : undefined/.test(zip) && /list\.map\(f => bkEntry\(f, sf, tok\)\)/.test(dr), "גיבוי ZIP (לפי הנקרא מהארכיון) וגיבוי הטיוטה — אותה כוונה: אסימון הנוהל קשור לתוכנו");
+  assert.ok(!/coordFile/.test(dr) && /mailOpts\(!!sf\)/.test(dr), "טיוטה: בלי טופס תיאומים (נשלחת למשרד), נוהל הסיכונים מוזכר בנוסח רק כשמצורף");
+  const bs = readReq("index.html"); const v = n => Number((new RegExp("js/" + n.replace(".", "\\.") + "\\?v=(\\d+)").exec(bs) || [])[1]);
+  assert.ok(v("docx.js") >= 11 && v("parties.js") >= 6 && v("partiesui.js") >= 5 && v("sora.js") >= 6 && v("soraui.js") >= 6 && v("ui.js") >= 26 && v("output.js") >= 15, "גרסאות הסקריפטים שהשתנו");
 });

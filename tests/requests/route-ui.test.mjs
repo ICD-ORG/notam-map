@@ -122,7 +122,7 @@ test("ui.js: האזור בהרצה — שאילתות Overpass על הקו הש�
   // המזהה (וגם שם המבקש והיום) נקבעים בתחילת השמירה דרך bkCtx (שקורא ל-ensureRid, המזהה היחיד) ונשלחים כפי שנקבעו — גם ל-saveBegin וגם לכל הגיבויים
   assert.ok(/ensureRid\(\)/.test(fnSrc("bkCtx")) && pd.includes("c = bkCtx();") && pd.includes('A.call("saveBegin", { folderName: baseName(), rid: c.rid, twin })') && pd.includes("const twin = O.twinKey(S.res);") && !/\bnewRid\(/.test(pd) && !/\bkey = i0\./.test(pd) && !/\bensureRid\(/.test(pd), "persistToDrive משתמש במזהה היחיד דרך bkCtx (ensureRid) ולא בונה מזהה בעצמו, ואינו מחשב אותו מחדש בזמן ההעלאה");
   assert.ok(pd.includes('begin.error === "already_sent"') && pd.includes("renewRid();") && pd.includes("c.rid = nb.rid;") && !/\bS\.rid = /.test(pd), "already_sent: החלפת המזהה דרך renewRid (מנקה את מפתח הבקשה ואת who/day של הגיבוי), לא השמה ישירה, ורק כשהבקשה שבדף עדיין אותה בקשה (bkSameReq)");
-  assert.ok(pd.includes("bkSameReq(c)") && /backupGate\(\[f\], c, \{ bound: true \}\)/.test(pd), "הגיבוי בשמירה: ההקשר של תחילת השמירה (c), האסימון קשור לתוכן, ובלי abort — הקבצים שנשמרו מגובים במזהה הבקשה שהתחילה את השמירה");
+  assert.ok(pd.includes("bkSameReq(c)") && /backupGate\(\[bkEntry\(f, sf, c\.token\)\], c, \{ bound: true \}\)/.test(pd), "הגיבוי בשמירה: ההקשר של תחילת השמירה (c), האסימון קשור לתוכן, ובלי abort — הקבצים שנשמרו מגובים במזהה הבקשה שהתחילה את השמירה");
 });
 
 test("ui.js: הרשומה השמורה ושחזורה — inputsForRecord מוחק lat/lon/radius בנתיב (לקוח ישן נכשל סגור); myreqLoadBase מחליף מצב, משחזר נקודות ורוחב ולא כותב undefined לרדיוס; ״בקשה בעבודה״ כולל נתיב", () => {

@@ -5,13 +5,14 @@
    סדר התוצאה (קצר, הכפתור קרוב לפסק הדין): פסק דין ← שבבים ← אישור ← "הכן נוהל סיכונים (Word)" + שורת מצב / סיבה / שגיאה מיד מתחתיו ← "ערכים שנקבעו אוטומטית (N) — הצג / שנה" (קפול; נפתח לבד רק כשערך שונה או לא תקין).
    הלוגיקה והטבלאות ב-js/sora.js (טהור), בניית ה-Word ב-js/docx.js (buildSora). כללי ברזל:
    (1) דגל config.features.sora === false (מפתח חסר = פעיל), או sora.js / docx.js / ReqCore לא נטענו, או ui.js לא חיבר hook ← אין DOM ואין פלט.
-   (2) הקובץ נפרד לחלוטין מבקשת הסגירה: אין שמירה בתיקיית הבקשה ואין שליחה (לא נקרא שום hook של שמירה/שליחה); הבייטים הולכים רק אל H.backup (עץ הגיבוי) ואל H.download (הורדה), ואל ה-ZIP האישי (zipFile).
+   (2) הקובץ הוא חלק מחבילת הבקשה כשהמבקש הכין ואישר אותו (והסימון ״צרפו לבקשה״ דולק, ברירת מחדל): ui.js שומר אותו בתיקיית הבקשה בדרייב (ומשם השרת מצרף אותו למייל), ב-ZIP ובטיוטת המייל. ui.js מקבל אותו מ-zipFile() ומזהה שהוא עדיין עדכני לפי pkgToken() — אסימון סינכרוני (ריק = לא בחבילה) ש-hook.pkg מדווח עליו בכל שינוי. הכרטיס עצמו אינו שומר ואינו שולח: הבייטים הולכים אל H.backup (עץ הגיבוי) ואל H.download (הורדה), ול-ui.js דרך zipFile.
+       קובץ אחד לכל מקום: אותו מסמך בהורדה, בדרייב, במייל, ב-ZIP ובגיבוי. מה שהמבקש צריך לבדוק (S.TEXT.pilotNotes, S.TEXT.verify) מוצג רק כאן, בכרטיס — לא בקובץ.
    (3) כל מחרוזת מ-OSM / מרחב אווירי / המטיס נכנסת ל-DOM ב-textContent / צומת טקסט בלבד (אין innerHTML בקובץ הזה; E נשאר לבדיקות). שמות כלי טיס עטופים ב-<bdi>.
    (4) כל שינוי — בבקשה (update / refresh / H.rev / H.info / H.base), בערך כלשהו או במצב ההצהרה — מבטל את האישור מיד: האישור והבנייה מושווים לחתימה (sora.signature + הבחירות + H.rev + גיבוב המידע מהטופס) לפני הבנייה, אחרי הבנייה ואחרי הגיבוי — ממש לפני H.download.
        שינוי בבקשה (חתימה שונה) משליך גם את תוצאות הסריקה, ונדרשת לחיצה חדשה. מצב ההורדה: אסימון flow לכל הכנה (busy = flow קיים) — אי אפשר להתחיל שתי בניות, וזריקת התוצאה / reset משחררים את הנעילה; גם hook שלא חוזר משוחרר אחרי tune.watchdogMs.
    (5) המצב בזיכרון בלבד (אין localStorage / sessionStorage / IndexedDB) ונמחק ב-reset (התנתקות / החלפת משתמש), כולל כל ההפניות ל-DOM של התוצאה.
    קהל: מנהל / תצוגה מתקדמת (window.ReqAuth.isAdv()) רואים את הפירוט (שם מקור הנתונים, "קובץ", "מודול"); כל השאר — וגם כש-ReqAuth חסר — ניסוח ניטרלי (STR.plain): התקדמות הסריקה, כשל רשת, כשל טעינת המרחב האווירי, מודול חסר, נוסח הצהרה חסר, ובזמן ההורדה — תווית הכפתור, שורת המצב, כשל ופסק זמן של השלב שלפני ההורדה (למטיס רגיל: ״מכין…״ / ״מכין את הקובץ…״ / ״לא ניתן להוריד כרגע…״, בלי ״גיבוי״ / ״דרייב״; כמו ui.js). שורות הבסיס הפתוחות והמסמך (שבנוסף נושאים את שמות המקורות) אינן משתנות: הן שרשרת הראיות.
-   API: hook({info, base, download, authed, rev, stale, backup}) · mount(cfg) · update(res) אחרי כל ניתוח/שינוי בבקשה · refresh() · reset() · zipFile() → Promise<{name,mime,b64,token}|null> · pure/בדיקות: E, STR, tune, peek (+ peek.refs) */
+   API: hook({info, base, download, authed, rev, stale, backup, pkg}) · mount(cfg) · update(res) אחרי כל ניתוח/שינוי בבקשה · refresh() · reset() · zipFile() → Promise<{name,mime,b64,token}|null> · pkgToken() → "" | אסימון תוכן (סינכרוני, בלי תופעות לוואי) · pure/בדיקות: E, STR, tune, peek (+ peek.refs) */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./sora.js"));
   else root.ReqSoraUI = factory(root.ReqSora);
@@ -30,7 +31,7 @@
   // staggerMs: השהיה בין שלוש שאילתות Overpass (כמו ui.js — לא להציף שרת אחד); now: שעון ההצהרה; watchdogMs: כמה מחכים ל-H.backup / H.download / בניית ה-Word לפני שמשחררים את הנעילה (בדיקות מחליפות)
   const tune = { staggerMs: 1000, now: () => new Date(), watchdogMs: 150000 };
   const STR = {
-    title: "נוהל סיכונים מורחב (SORA) — אופציונלי", line: "רק למי שנדרש לו נוהל סיכונים. הקובץ נפרד מהבקשה ואינו נשלח למשרד נוטאם.",
+    title: "נוהל סיכונים מורחב (SORA) — אופציונלי", line: "רק למי שנדרש לו נוהל סיכונים. נוהל שהוכן ואושר מצורף לבקשה ונשלח יחד איתה.",
     go: "בדיקת התכנות ונוהל סיכונים מורחב", again: "בדיקה מחדש", againReset: "איפוס ובדיקה מחדש", cancel: "ביטול", retry: "נסו שוב", cancelled: "הבדיקה בוטלה.",
     askRescan: "בדיקה מחדש תמחק את השינויים שביצעתם ותתחיל שוב מערכי המערכת. להמשיך?", askYes: "כן, איפוס ובדיקה מחדש", askNo: "לא, להישאר עם השינויים",
     stScan: "בודק… סורק מבנים, ישובים ומקומות התקהלות ב-OpenStreetMap",   // הנוסח המפורט (מנהל / תצוגה מתקדמת); למטיס רגיל — STR.plain
@@ -47,12 +48,12 @@
     nChanged: n => (n === 1 ? "שינוי אחד של המטיס" : n + " שינויים של המטיס"), adv: "הגדרות מתקדמות (אופציונלי)", advAc: "כלי הטיס", advMit: "הפחתות סיכון קרקע", advTech: "פרמטרים טכניים", advUnlisted: "כלי טיס שאינו ברשימה: יש להזין מימד אופייני ומהירות מרבית (חובה) ומסת המראה (אופציונלי).",
     derived: "נגזר מ״מרחב אווירי מבוקר״ — לא רלוונטי כשהמרחב אינו מבוקר", yes: "כן", no: "לא", none: "—",
     ok: "אישרתי את הנתונים שנקבעו על ידי המערכת", changesNote: "בוצעו שינויים בערכי המערכת. בלחיצה על ״הכן נוהל סיכונים מורחב (Word)״ יוצג נוסח אחריות לאישור.",
-    dl: "הכן נוהל סיכונים מורחב (Word)", dlPrep: "מכין…", dlBackup: "מגבה…", dlDown: "מוריד…", zip: "כלול את נוהל הסיכונים המורחב גם בקובץ ה-ZIP (״שמור הכול במחשב״)", noteHint: "בסוף מסמך ה-Word מופיע קטע הערות של המערכת, מסומן בצבע, ובראש המסמך שורת תזכורת — יש לבדוק אותן ולמחוק אותן לפני שליחת המסמך.",
+    dl: "הכן נוהל סיכונים מורחב (Word)", dlPrep: "מכין…", dlBackup: "מגבה…", dlDown: "מוריד…", zip: "לצרף את נוהל הסיכונים לבקשה — יישלח במייל עם הבקשה, וייכלל גם בקובץ ״שמור הכול במחשב״", noteHint: "הנוהל מצורף כמו שהוא. כמה דברים כדאי לבדוק בו לפני השליחה — הפירוט תחת ״דברים לבדוק בנוהל״ למטה.", notes: "דברים לבדוק בנוהל",
     needOk: "יש לאשר את הנתונים (תיבת האישור) לפני ההכנה.", stale: "הטופס שונה מאז הרצת הבדיקות — הריצו אותן מחדש.", changed: "הבקשה או הערכים שונו בזמן ההכנה — לחצו שוב.",
     fail: "לא ניתן היה להכין את הקובץ — נסו שוב.", backupFail: "הגיבוי נכשל — הקובץ לא הורד.", dlFail: "ההורדה לא הושלמה — נסו שוב.", noDecl: "נוסח הצהרת האחריות חסר בהגדרות המערכת — לא ניתן להכין נוהל עם שינויים.",
     declChanged: "נוסח הצהרת האחריות שונה בזמן שהחלון היה פתוח — לחצו שוב על ״הכן נוהל סיכונים מורחב (Word)״.", backupTimeout: "הגיבוי לא הסתיים בזמן — הקובץ לא הורד. נסו שוב.", dlTimeout: "ההורדה לא הסתיימה בזמן — נסו שוב.",
     preparing: "מכין את הקובץ…", backingUp: "מגבה בדרייב…", downloading: "מוריד את הקובץ…", done: "הקובץ הורד.",
-    zipNeed: "הנוהל לא ייכלל ב-ZIP: יש לאשר את הנתונים (תיבת האישור) לפני ההכנה.", zipDecl: "הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות.", zipBad: "הנוהל לא ייכלל ב-ZIP: אי אפשר להכין נוהל כרגע.", zipStale: "הנוהל לא ייכלל ב-ZIP: הטופס שונה מאז הרצת הבדיקות.",
+    zipNeed: "הנוהל לא יצורף לבקשה: יש לאשר את הנתונים (תיבת האישור) לפני ההכנה.", zipDecl: "הנוהל לא יצורף לבקשה: יש קודם להכין אותו ולאשר את הצהרת האחריות.", zipBad: "הנוהל לא יצורף לבקשה: אי אפשר להכין נוהל כרגע.", zipStale: "הנוהל לא יצורף לבקשה: הטופס שונה מאז הרצת הבדיקות.", zipOn: "הנוהל מאושר ויצורף לבקשה.",
     dlgTitle: "הצהרת אחריות", dlgChanges: "השינויים שביצעתם בערכי המערכת:", dlgOk: "קראתי ואני מאשר/ת", dlgGo: "אישור והכנת הקובץ", dlgCancel: "ביטול",
     numBad: "יש להזין מספר עשרוני פשוט (למשל 12.5).", numReq: "שדה חובה.", numPos: "המספר חייב להיות גדול מ-0.", numMax: m => "הערך גדול מדי (עד " + m + ")."
   };
@@ -126,7 +127,7 @@
   let note = "", doneKey = "", runSeq = 0, flowSeq = 0, uid = 0;
   const mkView = () => ({ mkey: "", vm: null, sumKey: "", ann: "", annDone: false, rows: [], built: false, lastFail: "", names: [], mainKeys: null, nMain: 0, mainOpen: false, advOpen: false, work: false,
     verdict: null, vnote: null, opline: null, chips: null, uas: null, warn: null, airNote: null, unlBox: null, errs: null, nchg: null, resetAll: null, conf: null, okLabel: null, ok: null, chgNote: null,
-    dl: null, zip: null, dlMsg: null, zipNote: null, hint: null, err: null, vals: null, valsSum: null, adv: null, info: null, valsTxt: null, valsChg: null });
+    dl: null, zip: null, dlMsg: null, zipNote: null, hint: null, err: null, vals: null, valsSum: null, adv: null, info: null, notes: null, valsTxt: null, valsChg: null });
   let view = mkView();
   const isBusy = () => !!flow;
 
@@ -316,11 +317,12 @@
     view.zipNote = h("p", { class: "small", id: "soraZipNote" });   // הודעה מסבירה, לא שגיאה: ה-ZIP מסומן כברירת מחדל, ולכן ההודעה מופיעה מיד אחרי הבדיקה כל עוד הנוהל לא אושר
     view.err = h("div", { id: "soraErr", class: "banner no", role: "alert" });
     view.info = h("details", { class: "sinfo" }, h("summary", { text: STR.info }), h("ul", { class: "small" }, [S.TEXT.scanCaveat, S.TEXT.verify].map(x => h("li", { text: x }))));
+    view.notes = h("details", { class: "sinfo", id: "soraNotes" }, h("summary", { text: STR.notes }), h("ul", { class: "small" }, S.TEXT.pilotNotes.map(x => h("li", { text: x }))));   // מה שהיה פעם ״הערות מערכת״ בסוף הקובץ: רק כאן, לא בקובץ
     rt.appendChild(h("div", {}, view.verdict, view.vnote, view.opline, view.chips, view.uas, view.warn, view.airNote, view.unlBox, view.errs,
       h("div", { class: "row snchg" }, view.nchg, view.resetAll), view.conf,
       h("div", { class: "sdl" }, view.dl, view.dlMsg, view.err), view.hint,   // הכפתור, מה שקורה איתו (התקדמות / סיבת השבתה) והשגיאה — צמודים זה לזה
       h("label", { class: "small chk szip" }, view.zip, h("span", { text: STR.zip })), view.zipNote,
-      view.vals, view.adv, view.info));
+      view.vals, view.adv, view.notes, view.info));
     view.rows.forEach(fillBasis);
     // כלי טיס שאינו ברשימה: העורכים פתוחים מיד
     view.rows.forEach(rec => { if (rec.f.ac && unl.indexOf(rec.f.ac) >= 0) setEditor(rec, true); });
@@ -384,7 +386,7 @@
     if (staleNow()) return STR.zipStale;
     if (g) return STR.zipBad;
     const m = viewModel().m;
-    return m.changes.length ? (declValid(ck) ? "" : STR.zipDecl) : (confirmedPlain(ck) ? "" : STR.zipNeed);
+    return m.changes.length ? (declValid(ck) ? STR.zipOn : STR.zipDecl) : (confirmedPlain(ck) ? STR.zipOn : STR.zipNeed);
   }
   // השורה מתחת לכפתור ההכנה: מה קורה עכשיו (הכנה / גיבוי / הורדה), "הקובץ הורד." כל עוד דבר לא השתנה, או הסיבה שהכפתור מושבת
   function dlMsgText(g, ck) {
@@ -407,6 +409,7 @@
     // הכרזה אחת לכל שינוי אמיתי בתוצאה (לא בכל refresh, ולא בכל הקשה: מספרים מאומתים ביציאה מהשדה). "הבדיקה הושלמה." רק בהכרזה הראשונה אחרי הבדיקה; "0 שינויים" לא נאמר
     const ann = vm.m ? (vm.m.blocked ? STR.blocked : (vm.m.feasible ? STR.feasible : STR.infeasible) + (vm.m.sail ? " · SAIL " + vm.m.sail : "") + (nch > 0 ? " · " + STR.nChanged(nch) : "")) : STR.needFix;
     if (ann !== view.ann) { view.ann = ann; setStatus(vm.m && !view.annDone ? STR.done0 + " " + ann : ann); if (vm.m) view.annDone = true; }
+    pkgNotify();   // אישור / סימון / ערך / הצהרה שהשתנו (אינם משנים את H.rev): ui.js צריך לדעת שהקובץ בדרייב אינו עדכני
   }
   function render() {
     const box = byId("soraBox"); if (!box) return;
@@ -423,6 +426,7 @@
       fb.appendChild(h("b", { text: STR.failHead })); fb.appendChild(DOC().createTextNode(" " + STR.failSub)); fb.appendChild(h("ul", {}, fail.problems.map(p => h("li", { text: p }))));
     }
     if (st) renderResult(); else setText(go, STR.go);
+    pkgNotify();
   }
 
   /* ---------- שינויים של המטיס ---------- */
@@ -598,12 +602,17 @@
   /* ---------- בנייה, גיבוי והורדה ---------- */
   // טוקן הגיבוי: משתנה בכל שינוי בתוכן המסמך (חתימת הקלט, הבחירות, מצב ההצהרה והמידע מהבקשה); לא תלוי בזמן הבנייה (ה-Word אינו דטרמיניסטי)
   const backupToken = (decl, info) => "s." + sigNow() + "." + h32(pilotJson()) + "." + (decl ? decl.v + "-" + h32(JSON.stringify(decl)) : "0") + "." + h32(JSON.stringify(info || {}));
+  // הקובץ האחרון שנבנה: אותו מסמך (אותו מודל, בהשוואה מלאה) = אותם בייטים בדיוק, גם אם נבנה פעמיים. חותמת הזמן שבתוך קובץ ה-Word הייתה מבדילה ביניהם בבייטים, אף שהתוכן זהה; כך הקובץ בתיקיית הבקשה, במייל, ב-ZIP, בגיבוי ובהורדה הוא עותק אחד זהה. המודל נבנה ונבדק בכל פעם (חסימה, הצהרה חסרה), רק בניית ה-Word נחסכת
+  let built = null;
   async function buildFile(decl) {
-    const info = Object.assign({}, H.info()), base = H.base();
+    const info = Object.assign({}, H.info()), base = H.base(), name = base + " — נוהל סיכונים SORA 2.5.docx", token = backupToken(decl, info);
     const m = S.buildModel(res, { system: st.system, pilot: st.pilot, auto: st.auto, declaration: decl || null }, cfg, info);
     if (m.blocked || !m.feasible || m.needsDeclaration) throw new Error("not allowed");
-    const bytes = await G().ReqDocx.buildSora(S.docModel(m), { creator: info.org || "" });
-    return { bytes, name: base + " — נוהל סיכונים SORA 2.5.docx", token: backupToken(decl, info) };
+    const dm = S.docModel(m), creator = info.org || "", key = JSON.stringify([dm, creator]);
+    if (built && built.key === key) return { bytes: built.bytes, name, token };
+    const bytes = await G().ReqDocx.buildSora(dm, { creator });
+    built = { key, bytes };
+    return { bytes, name, token };
   }
   // ההקשר שהבנייה והורדה צריכות לשמור: אותה תוצאה, אותה בקשה (res + H.rev + המידע מהטופס), אותו מפתח אישור (חתימה + בחירות), הצהרה תקפה כשיש שינויים
   const stamp = decl => ({ st, res, key: confKey(), rev: revNow(), decl: decl || null });
@@ -654,13 +663,33 @@
     if (!confirmedPlain()) { setErr(STR.needOk); return; }       // אין שינויים: תיבת האישור הבודדת
     await proceed(null);
   }
-  // לקובץ ה-ZIP האישי: רק אם סומן, התוצאה תקפה והאישור (או ההצהרה) בתוקף; כשל — null (ה-ZIP לא נעצר; הסיבה מוצגת בכרטיס). אותו קובץ ואותו טוקן כמו בהורדה
+  // האם הנוהל נכלל עכשיו בחבילת הבקשה (דרייב / מייל / ZIP / טיוטה): הסימון דולק, התוצאה תקפה, והאישור (או ההצהרה, כשיש שינויים של המטיס) בתוקף. מחזיר {decl} (decl = null כשאין שינויים) או null.
+  // סינכרוני וללא תופעות לוואי; אותם תנאים בדיוק של zipFile, מלבד ההתחברות (ui.js בודק אותה בעצמו)
+  function included() {
+    if (!enabled() || !st || !res || !st.incZip || gate()) return null;
+    const m = viewModel().m, decl = m.changes.length ? (declValid() ? st.decl.decl : null) : null;
+    if (m.changes.length ? !decl : !confirmedPlain()) return null;
+    return { decl };
+  }
+  // אסימון החבילה: "" = הנוהל לא בחבילה; אחרת אסימון התוכן (אותו backupToken של הקובץ עצמו) — משתנה בכל שינוי בתוכן המסמך (חתימת הקלט, הבחירות, מצב ההצהרה והמידע מהבקשה), וגם כשהסימון, האישור או התוצאה משתנים (ריק ↔ אסימון).
+  // ui.js משווה אותו לאסימון שנשמר עם הקבצים בדרייב: שינוי בכרטיס שאינו שינוי בבקשה (אישור, הסרת הסימון) אינו מקדם את H.rev, ולכן זו הדרך היחידה לדעת שהקובץ בדרייב אינו עדכני
+  function pkgToken() {
+    try { const inc = included(); return inc ? backupToken(inc.decl, H.info()) : ""; } catch (e) { return ""; }
+  }
+  // הדיווח ל-ui.js (H.pkg) בכל שינוי באסימון: נקרא בסוף כל ציור של הכרטיס / איפוס — כל נתיב שמשנה אישור, סימון, ערך או מצב ההצהרה עובר שם. כפילות (אותו אסימון) אינה מדווחת; כשל ב-hook נבלע
+  let lastPkg = "";
+  function pkgNotify() {
+    let t = ""; try { t = pkgToken(); } catch (e) { t = ""; }
+    if (t === lastPkg) return;
+    lastPkg = t;
+    try { if (H && typeof H.pkg === "function") H.pkg(t); } catch (e) { /* תוספת */ }
+  }
+  // לחבילת הבקשה (ZIP, דרייב, טיוטה): אותו קובץ ואותו טוקן כמו בהורדה; כשל — null (ה-ZIP לא נעצר; הסיבה מוצגת בכרטיס)
   async function zipFile() {
     try {
-      if (!enabled() || !st || !res || !st.incZip || !authed() || gate()) return null;
-      const m = viewModel().m, decl = m.changes.length ? (declValid() ? st.decl.decl : null) : null;
-      if (m.changes.length ? !decl : !confirmedPlain()) return null;
-      const a = stamp(decl), f = await buildFile(decl);
+      if (!authed()) return null;
+      const inc = included(); if (!inc) return null;
+      const a = stamp(inc.decl), f = await buildFile(inc.decl);
       if (!same(a)) return null;
       return { name: f.name, mime: DOCX_MIME, b64: bytesToB64(f.bytes), token: f.token };
     } catch (e) { return null; }
@@ -687,14 +716,15 @@
   function refresh() { try { if (mounted && enabled() && res) sync(); } catch (e) { reset(); } }
   function reset() {
     if (run) { run.aborted = true; if (run.ctl) safe(() => run.ctl.abort()); }
-    run = null; st = null; fail = null; res = null; flow = null; ask = false; note = ""; doneKey = ""; closeModal(false); resetResultView();
+    run = null; st = null; fail = null; res = null; flow = null; ask = false; note = ""; doneKey = ""; built = null; closeModal(false); resetResultView();
     const box = byId("soraBox");
     if (box) {
       box.hidden = true; setText(byId("soraStatus"), ""); setText(byId("soraProgTxt"), ""); setText(byId("soraNote"), ""); setHidden(byId("soraNote"), true); setHidden(byId("soraAsk"), true);
       setHidden(byId("soraProg"), true); setHidden(byId("soraFail"), true); setHidden(byId("soraRes"), true); const go = byId("soraGo"); setDis(go, false); setText(go, STR.go);
     }
+    pkgNotify();
   }
   const peek = () => ({ mounted, hasRes: !!res, scanning: !!run, failed: !!(fail && !run && !st), ready: !!st, busy: isBusy(), modal: !!modal, confirmed: !!st && (confirmedPlain() || declValid()), rows: view.rows.length });
   peek.refs = () => Object.keys(view).filter(k => view[k] && typeof view[k] === "object" && view[k].nodeType === 1).length + view.rows.length + view.names.length;   // כמה הפניות לצמתי DOM / שמות של התוצאה נשמרות (אחרי reset: 0)
-  return { hook, mount, update, refresh, reset, zipFile, E, STR, tune, peek };
+  return { hook, mount, update, refresh, reset, zipFile, pkgToken, E, STR, tune, peek };
 });

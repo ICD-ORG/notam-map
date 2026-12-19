@@ -144,7 +144,7 @@
   }
 
   const PAGE_W = 11906, PAGE_H = 16838, MARGIN = 1000, CONTENT_W = PAGE_W - 2 * MARGIN; // twips
-  const NOTE_FILL = "FFF2CC", NOTE_BOX = "D97706", NOTE_HEAD = "B00020", NOTE_TEXT = "7C2D12";   // הערות מערכת למחיקה: רקע צהוב בהיר, מסגרת כתומה, כותרת אדומה, טקסט חום-כהה
+  const NOTE_FILL = "FFF2CC", NOTE_BOX = "D97706", NOTE_HEAD = "B00020", NOTE_TEXT = "7C2D12";   // צבעי דף הבדיקות שבבקשה (״לא חלק מהטופס הרשמי״): רקע צהוב בהיר, מסגרת כתומה, כותרת אדומה, טקסט חום-כהה. נוהל הסיכונים (buildSora) אינו משתמש בהם
   // דף הבדיקות שבקובץ הבקשה: מסומן באותו אופן כהערות המערכת של נוהל הסיכונים — צבעוני ו"למחיקה לפני שליחה" — ושורת תזכורת בראש המסמך; רק כש-m.markChecks (O.docxModel, מ-ui.js) וכש-includeChecks. בלי m.markChecks הפלט זהה לשלב א׳ בייט-בבייט. דוח הבדיקה החוזרת (strict) מסומן באנר משלו
   const CHECKS_HEAD_FILL = "FDE7B0";
   const CHECKS_MARK = "למחיקה לפני השליחה — דף עזר לבדיקה בלבד, ואינו חלק מהטופס. יש לעבור עליו ואז למחוק אותו.";
@@ -331,11 +331,10 @@
     if (d.subtitle) out.push(T(one(d.subtitle), { size: 22, color: "444444", after: 100 }));
     needArr(d.blocks, "blocks חסר").forEach(b => {
       if (!b || typeof b !== "object") bad("בלוק אינו אובייקט");
-      // note: הערות המערכת למבקש (קטע בסוף המסמך + שורת תזכורת בראשו) — מסומנות בצבע (רקע + מסגרת), כדי שיהיה ברור מה למחוק לפני השליחה; pageBreak: הכותרת בעמוד חדש
-      const nt = b.note ? { shade: NOTE_FILL, box: NOTE_BOX } : {};
-      if (b.t === "h") out.push(b.note ? headingS(one(b.text), Object.assign({ pullOpen: true, color: NOTE_HEAD, pageBreakBefore: !!b.pageBreak }, nt)) : HD(one(b.text)));
-      else if (b.t === "p") out.push(T(one(b.text), Object.assign({ size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color) || (b.note ? NOTE_TEXT : undefined), after: 80, keepNext: !!b.keep }, nt)));
-      else if (b.t === "list") needArr(b.items, "items חסר").forEach(x => out.push(T("• " + one(x), Object.assign({ size: b.note ? 19 : 20, after: 40, color: b.note ? NOTE_TEXT : undefined }, nt))));
+      // אין עיצוב של "הערות מערכת למחיקה": קובץ נוהל הסיכונים הוא גרסה אחת נקייה, בלי קטע הערות ובלי שורת תזכורת (מה שהמבקש צריך לבדוק מוצג בכרטיס שעל המסך). שדה note שמגיע במודל נתעלם ממנו — הבלוק נכתב כרגיל
+      if (b.t === "h") out.push(HD(one(b.text)));
+      else if (b.t === "p") out.push(T(one(b.text), { size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color), after: 80, keepNext: !!b.keep }));
+      else if (b.t === "list") needArr(b.items, "items חסר").forEach(x => out.push(T("• " + one(x), { size: 20, after: 40 })));
       else if (b.t === "kv") {
         const cw = scale([3000, 6300]), rows = needArr(b.rows, "rows חסר").map(r => { needArr(r, "שורת kv אינה מערך"); return { cells: [cell(cellLines(lines(r[0], { b: true }), 19, true), cw[0], { valign: "top", fill: "F2F2F2" }), cell(cellLines(lines(r[1]), 19, true), cw[1], { valign: "top" })] }; });
         if (rows.length) { out.push(tableXml(cw, rows, { strict: true })); out.push(T("", { size: 8, after: 40 })); }   // טבלה בלי שורות אינה תקינה ב-Word — לא נכתבת
@@ -347,9 +346,6 @@
         out.push(T("", { size: 8, after: 40 }));
       } else bad("סוג בלוק לא מוכר: " + clipT(b.t));
     });
-    // הערות המערכת בסוף המסמך: פסקה רגילה (בלי רקע ומסגרת) אחריהן — מחיקה "מהכותרת עד סוף המסמך" משאירה ב-Word את סימן הפסקה האחרון, וכך לא נשארת פס צהוב-כתום ריק
-    const lastB = (d.blocks || [])[d.blocks.length - 1];
-    if (lastB && lastB.note) out.push(T("", { size: 8, after: 0 }));
     return out;
   }
   const clipT = v => String(v).replace(/[^\w.-]/g, "?").slice(0, 20);

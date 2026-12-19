@@ -6,9 +6,11 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const C = window.ReqCore, O = window.ReqOut, M = window.ReqMap, H = window.ReqHelp, $ = id => document.getElementById(id);
   // areaKind: סוג אזור הפעילות — "circle" (נקודה ורדיוס; ברירת המחדל) או "route" (נתיב); route.pts: נקודות הנתיב [[lat,lon],...] בסימון על המפה (המצב בזיכרון בלבד; הרוחב מכל צד ב-#halfWidth)
   // rev: מונה גרסת הבקשה (מתקדם בכל שינוי בה, ב-clearOutcome); buildSeq/building: בניית ההדמיות ("האחרון מנצח"); pending: הדמיות ממתינות לעדכון (נגזר מטיימר עריכה ממתין או מבנייה רצה);
-  // driveTry: הגרסה האחרונה (S.rev) שנוסתה לשמור בדרייב (אוטומטית, ידנית או בשליחה) — השמירה האוטומטית לא חוזרת עליה, גם אחרי כשל; saved: {rev, folder} של שמירה מוצלחת בדרייב לגרסה הנוכחית (נמחק בכל שינוי)
+  // driveTry: הגרסה האחרונה (S.rev) שנוסתה לשמור בדרייב (אוטומטית, ידנית או בשליחה) — השמירה האוטומטית לא חוזרת עליה, גם אחרי כשל; saved: {rev, pkg, cap, folder} של שמירה מוצלחת בדרייב לגרסה הנוכחית (נמחק בכל שינוי)
+  // pkg / driveTryPkg: אסימון נוהל הסיכונים (soraui pkgToken; ריק = לא בחבילה) כפי שדווח לאחרונה, וכפי שהיה בניסיון השמירה האחרון: אישור / הסרת סימון של הנוהל אינם משנים את S.rev, אבל משנים את החבילה בדרייב ובמייל — saved.pkg נבדק לפני כל שליחה
+  // cap (ב-saved): האם טופס התיאומים נכנס לתיקיית הבקשה (השרת מדווח mailSkipsCoord) — שינוי ביכולת השרת מחייב שמירה מחדש
   // adv / advAck / advKey: הודעות ותזכורות לידיעת המבקש (features.advisories; ReqAdvisory): הרשימה מהניתוח האחרון, האישורים האופציונליים {id:true}, ומפתח הבקשה שאליה שייכים האישורים. מידע בלבד — אף אחד מהם אינו שער (S.ready) ואינו חלק מההצהרה
-  const S = { cfg: null, data: {}, res: null, statuses: {}, imgs: {}, imgSite: null, manual: [], manualKey: "", reviewAt: null, pick: false, scanKey: null, stale: false, running: false, center: null, autoSite: "", lf: {}, report: null, sending: false, rid: "", rev: 0, buildSeq: 0, building: false, pending: false, uk: "", lastUser: "", driveTry: -1, saved: null, areaKind: "circle", route: { pts: [] }, adv: [], advAck: {}, advKey: "" };
+  const S = { cfg: null, data: {}, res: null, statuses: {}, imgs: {}, imgSite: null, manual: [], manualKey: "", reviewAt: null, pick: false, scanKey: null, stale: false, running: false, center: null, autoSite: "", lf: {}, report: null, sending: false, rid: "", rev: 0, buildSeq: 0, building: false, pending: false, uk: "", lastUser: "", pkg: "", driveTryPkg: "", driveTry: -1, saved: null, areaKind: "circle", route: { pts: [] }, adv: [], advAck: {}, advKey: "" };
   let rebuildTimer = null;   // טיימר העריכה הרכה (null = אין עדכון ממתין)
   let autoTimer = null, autoFor = -1;   // טיימר השמירה האוטומטית בדרייב (null = אין) והגרסה (S.rev) שהוא מתוזמן אליה
   // מפתחות הבסיס של הנתונים השמורים בדפדפן. כולם שייכים למשתמש: הנשמר בפועל הוא <בסיס>:<גיבוב שם המשתמש> (ukey), כך שמשתמש אחר באותו דפדפן לא רואה ולא יורש אותם. מתגי השכבות (icd_req_layers_v1) נשארים גלובליים — אינם נתוני משתמש
@@ -163,7 +165,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     runBtn: "מריץ את כל הבדיקות לנקודה ולרדיוס (או לנתיב ולרוחב מכל צד), לגובה ולמועדים שהוזנו: אזורי פמ״ת א-17 ופרק ב-09, שמורות וגנים, מנחתים חקלאיים, נוטמים, וסריקת מכשולים ותשתיות ב-OpenStreetMap. בסיום הוא מכין את הטופס ואת ארבע תמונות המפה. הבקשה תסומן ״מוכנה לשליחה״ רק אחרי שכל הבדיקות הצליחו ואישרתם את ההצהרה בסעיף 4.",
     mPick: "אחרי הלחיצה, לחיצה אחת על המפה שמעל מכניסה את הנ״צ שנלחץ לשדה ״נ״צ״ של התוספת הידנית. הלחיצה הזו אינה משנה את מרכז הסגירה (ובנתיב — אינה מוסיפה נקודה לנתיב).",
     mAdd: "מוסיף את המכשול או התשתית שהזנתם (שם, נ״צ וגובה אופציונלי) לבקשה: הם נכנסים לשדה 8 בטופס, לתמונות המפה ול-KML. ההוספה מריצה מחדש את הניתוח ומבטלת את אישור ההצהרה — יש לאשר אותה שוב.",
-    btnZip: "שומר במחשב שלכם קובץ ZIP אחד עם כל קבצי הבקשה: טופס Word (כולל דף הבדיקות אם ״כולל דף בדיקות״ מסומן), קובץ KML וארבע תמונות המפה. אפשר לשמור אותו כארכיון אישי. אין בכך צורך כדי לשלוח את הבקשה.",
+    btnZip: "שומר במחשב שלכם קובץ ZIP אחד עם כל קבצי הבקשה: טופס Word (כולל דף הבדיקות אם ״כולל דף בדיקות״ מסומן), קובץ KML וארבע תמונות המפה, ובנוסף נוהל הסיכונים (אם הוכן ואושר) וטופס התיאומים (אם יש גורמים). אפשר לשמור אותו כארכיון אישי. אין בכך צורך כדי לשלוח את הבקשה.",
     btnPrint: "פותח את חלון ההדפסה של הדפדפן, ומשם אפשר להדפיס או לשמור כ-PDF. מודפס הדוח בלבד: הטופס, ארבע התמונות, וכן דף הבדיקות אם ״כולל דף בדיקות״ מסומן.",
     btnDocx: "מוריד קובץ Word לעריכה: טופס נספח ג׳, ארבע התמונות וטבלת המכשולים והתשתיות. דף הבדיקות נכלל רק אם ״כולל דף בדיקות״ מסומן.",
     incChecks: "קובע אם דף הבדיקות נכלל בקובץ ה-Word, בהדפסה ובקבצים שנשמרים בדרייב ונשלחים במייל. שינוי הסימון מוחק את ההודעות ״נשמר״ ו״נשלח״, והבקשה תישמר מחדש בדרייב (אוטומטית).",
@@ -175,8 +177,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     btnDraft: "מכין ומוריד קובץ טיוטת מייל (eml). פותחים אותו בתוכנת המייל במחשב (Outlook או Thunderbird) וההודעה מוכנה לשליחה: נמעני מודיעין טיס, נושא ונוסח, וכל קבצי הבקשה מצורפים (Word, KML וארבע התמונות, ונוהל הסיכונים אם נוצר). כתובת התמיכה של הארגון מצורפת כעותק מוסתר, ואפשר למחוק אותה לפני השליחה. לא שולח ולא נרשם ביומן השליחות. ב-Gmail אי אפשר לפתוח קובץ כזה — שם משתמשים ב״שלח רק לעצמי״ ומעבירים את המייל הלאה.",
     btnMore: "פותח וסוגר את רשימת ההורדות: שמירת כל הקבצים במחשב בקובץ ZIP אחד, הדפסה או שמירה כ-PDF, קובץ Word לעריכה (עם ״כולל דף בדיקות״), קובץ KML וארבע תמונות המפה (PNG). אין בהן צורך כדי לשלוח: השליחה במייל מצרפת את הקבצים בעצמה, והבקשה נשמרת בדרייב אוטומטית.",
     btnCopy: "מעתיק ללוח את נוסח המייל המוכן (נמענים, נושא וגוף ההודעה) כדי להדביק בתוכנת המייל. לא שולח ולא שומר דבר.",
-    btnDrive: "שומר את כל קבצי הבקשה — Word, KML, ארבע התמונות וקובץ נתוני הבקשה — בארכיון המרכזי של הארגון בדרייב (בקשות הארגון בתיקיית ״הארגון״, בקשות מטיסים עצמאיים בתיקיית ״מטיסים״ תחת שם המשתמש), בלי לשלוח. השמירה מתבצעת אוטומטית כשכל הבדיקות הושלמו, הכול סומן וההצהרה אושרה — אין צורך ללחוץ; הכפתור מיועד לשמירה ידנית חוזרת, למשל כשהשמירה האוטומטית נכשלה. התיקייה נמצאת בדרייב של בעל המערכת ולכן הקישור אליה מוצג לבעל המערכת בלבד. שמירה חוזרת של אותה בקשה מחליפה את הקבצים באותה תיקייה.",
-    btnSend: "פותח חלון אישור; אחרי שתאשרו הוא שולח את הבקשה במייל כשכל הקבצים מצורפים אוטומטית (טופס Word, KML וארבע תמונות המפה) — אין צורך להוריד או לצרף דבר; גוף המייל קצר, וכל הפרטים בטופס המצורף. אם הגרסה הנוכחית עדיין לא נשמרה בארכיון המרכזי בדרייב (בדרך כלל היא כבר נשמרה אוטומטית) היא נשמרת קודם; התיקייה אינה נפתחת למטיס. במצב חי תבחרו: ״שלח למשרד נוטאם״ (notamoffice@iaa.gov.il, nofm@iaa.gov.il) — המייל יוצא בשם הגורם המבקש שהצהרתם עליו (בתוספת ״— דרך מערכת בקשות הטיסה״), עותק נשלח אליכם לכתובת שנרשמה בחשבון, ותשובות המשרד יגיעו אליכם; או ״שלח רק לעצמי״ — עותק לבדיקה אליכם בלבד, שלא נשלח למשרד. במצב בדיקה המייל נשלח רק אליכם. בכל שליחה צוות התמיכה של המערכת מקבל עותק סמוי לצורכי תמיכה בלבד. שליחה למשרד נוטאם אינה ניתנת לביטול.",
+    btnDrive: "שומר את כל קבצי הבקשה — Word, KML, ארבע התמונות וקובץ נתוני הבקשה, ובנוסף נוהל הסיכונים (אם הוכן ואושר) וטופס התיאומים (אם יש גורמים) — בארכיון המרכזי של הארגון בדרייב (בקשות הארגון בתיקיית ״הארגון״, בקשות מטיסים עצמאיים בתיקיית ״מטיסים״ תחת שם המשתמש), בלי לשלוח. השמירה מתבצעת אוטומטית כשכל הבדיקות הושלמו, הכול סומן וההצהרה אושרה — אין צורך ללחוץ; הכפתור מיועד לשמירה ידנית חוזרת, למשל כשהשמירה האוטומטית נכשלה. התיקייה נמצאת בדרייב של בעל המערכת ולכן הקישור אליה מוצג לבעל המערכת בלבד. שמירה חוזרת של אותה בקשה מחליפה את הקבצים באותה תיקייה.",
+    btnSend: "פותח חלון אישור; אחרי שתאשרו הוא שולח את הבקשה במייל כשכל הקבצים מצורפים אוטומטית (טופס Word, KML, ארבע תמונות המפה, ונוהל הסיכונים אם הוכן ואושר) — אין צורך להוריד או לצרף דבר; טופס התיאומים נשמר עם הבקשה אך אינו נשלח; גוף המייל קצר, וכל הפרטים בטופס המצורף. אם הגרסה הנוכחית עדיין לא נשמרה בארכיון המרכזי בדרייב (בדרך כלל היא כבר נשמרה אוטומטית) היא נשמרת קודם; התיקייה אינה נפתחת למטיס. במצב חי תבחרו: ״שלח למשרד נוטאם״ (notamoffice@iaa.gov.il, nofm@iaa.gov.il) — המייל יוצא בשם הגורם המבקש שהצהרתם עליו (בתוספת ״— דרך מערכת בקשות הטיסה״), עותק נשלח אליכם לכתובת שנרשמה בחשבון, ותשובות המשרד יגיעו אליכם; או ״שלח רק לעצמי״ — עותק לבדיקה אליכם בלבד, שלא נשלח למשרד. במצב בדיקה המייל נשלח רק אליכם. בכל שליחה צוות התמיכה של המערכת מקבל עותק סמוי לצורכי תמיכה בלבד. שליחה למשרד נוטאם אינה ניתנת לביטול.",
     btnMail: "פותח את תוכנת המייל עם הנמענים, הנושא וגוף ההודעה ממולאים. הקבצים אינם מצורפים אוטומטית — יש לצרף אותם ידנית (לשליחה עם הקבצים מצורפים אוטומטית — ״שלח למשרד נוטאם״).",
     acAdd: "מוסיף את שם כלי הטיס שהקלדתם לרשימה ומסמן אותו. הוא נשמר בדפדפן הזה בלבד (לא בשרת), ורק עבור החשבון שלכם, ויופיע גם בביקורים הבאים — עד " + MAX_EXTRA_AC + " כלי טיס נוספים; מעל זה יש להסיר כלי כדי להוסיף. כלי שנוסף כך מוצג עם × שמסיר אותו מהרשימה השמורה; כלים הקבועים בהגדרות המערכת אינם ניתנים להסרה.",
     puAdd: "מוסיף את המהות שהקלדתם (עד " + PURPOSE_MAX + " תווים) לרשימת ״מהות הפעילות״ ובוחר אותה מיד. היא נשמרת בדפדפן הזה בלבד (לא בשרת), ורק עבור החשבון שלכם, ותופיע גם בביקורים הבאים — עד " + MAX_EXTRA_PURPOSES + " מהויות נוספות; מעל זה יש להסיר אחת כדי להוסיף. בבקשה אחת נבחרת מהות אחת, והיא נכנסת כלשונה לשדה 4 בטופס הרשמי ולקובץ ה-Word (לא לגוף המייל הקצר). מהות שהוספתם מוצגת מתחת לשדה עם × שמסירה אותה מהרשימה השמורה; את המהויות הקבועות בהגדרות המערכת אי אפשר להסיר.",
@@ -190,7 +192,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     stRun: "מריץ מחדש את הבדיקה העצמית: מחשב את נקודת הירקון מנתוני אמת שנשמרו מראש ומשווה לתוצאות שחושבו בנפרד. הבדיקה רצה גם אוטומטית בכל טעינת דף; אם נכשלה — הבקשה אינה מסומנת כמוכנה לשליחה."
   };
   // הסבר ״שלח״ לחשבון ארגוני (מוחלף ב-data-help אחרי ההתחברות, ב-applyRole): שליחה בשם הארגון, עותק ותשובות אל הארגון
-  const HELP_SEND_ORG = "פותח חלון אישור; אחרי שתאשרו הוא שולח את הבקשה במייל בשם הארגון (שם השולח ״הארגון הישראלי לרב להב״), וכל הקבצים מצורפים אוטומטית (טופס Word, KML וארבע תמונות המפה) — אין צורך להוריד או לצרף דבר; גוף המייל קצר, וכל הפרטים בטופס המצורף. אם הגרסה הנוכחית עדיין לא נשמרה בארכיון הארגון בדרייב (תיקיית ״הארגון״; בדרך כלל היא כבר נשמרה אוטומטית) היא נשמרת קודם. במצב חי תבחרו: ״שלח למשרד נוטאם״ (notamoffice@iaa.gov.il, nofm@iaa.gov.il) — עותק נשלח לארגון (ולכתובת שנרשמה בחשבונכם, אם יש), ותשובות המשרד יחזרו אל הארגון; או ״שלח רק לעצמי״ — עותק לבדיקה בלבד, שלא נשלח למשרד. במצב בדיקה המייל נשלח רק לכתובת שנרשמה בחשבון (ובלעדיה — לכתובת הארגון). שליחה למשרד נוטאם אינה ניתנת לביטול.";
+  const HELP_SEND_ORG = "פותח חלון אישור; אחרי שתאשרו הוא שולח את הבקשה במייל בשם הארגון (שם השולח ״הארגון הישראלי לרב להב״), וכל הקבצים מצורפים אוטומטית (טופס Word, KML, ארבע תמונות המפה, ונוהל הסיכונים אם הוכן ואושר) — אין צורך להוריד או לצרף דבר; טופס התיאומים נשמר עם הבקשה אך אינו נשלח; גוף המייל קצר, וכל הפרטים בטופס המצורף. אם הגרסה הנוכחית עדיין לא נשמרה בארכיון הארגון בדרייב (תיקיית ״הארגון״; בדרך כלל היא כבר נשמרה אוטומטית) היא נשמרת קודם. במצב חי תבחרו: ״שלח למשרד נוטאם״ (notamoffice@iaa.gov.il, nofm@iaa.gov.il) — עותק נשלח לארגון (ולכתובת שנרשמה בחשבונכם, אם יש), ותשובות המשרד יחזרו אל הארגון; או ״שלח רק לעצמי״ — עותק לבדיקה בלבד, שלא נשלח למשרד. במצב בדיקה המייל נשלח רק לכתובת שנרשמה בחשבון (ובלעדיה — לכתובת הארגון). שליחה למשרד נוטאם אינה ניתנת לביטול.";
   // תוספת להסבר ״אפשרויות נוספות״ למנהל (applyRole): רק הוא רואה את המייל הידני
   const HELP_MORE_ADMIN = " למנהל נוספים כאן גם העתקת נוסח המייל ופתיחת המייל בתוכנת המייל — שליחה כזו אינה מצרפת קבצים ואינה נרשמת ביומן השליחות.";
   // שם קצר וסטטי של מה שהלחצן מסביר — ל-aria-label של קורא מסך ("הסבר על: <שם>"). נקבע כאן ולא נקרא מתווית הכפתור, שעשויה להשתנות
@@ -548,7 +550,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       step(cancelAutoSave);   // שמירה אוטומטית שממתינה לא תיכתב לדרייב אחרי ההתנתקות / החלפת המשתמש / פקיעת האסימון / החסימה
       S.buildSeq++; S.building = false; S.pending = false; S.ready = false; S.stale = false; S.staleWhy = ""; S.running = false; S.onStale = null;
       S.res = null; S.report = null; S.reportHtml = false; S.reportDraft = false; S.imgs = {}; S.imgSite = null; S.manual = []; S.manualKey = ""; S.reviewAt = null; S.scanKey = null; S.analysisStamp = null;
-      S.sent = null; S.sendFolder = null; S.rid = ""; S.ridKey = ""; S.driveUrl = ""; S.center = null; S.autoSite = ""; S.pick = false;
+      S.sent = null; S.sendFolder = null; S.rid = ""; S.ridKey = ""; S.driveUrl = ""; S.center = null; S.autoSite = ""; S.pick = false; S.pkg = ""; S.driveTryPkg = "";
       S.data.near = S.data.far = S.data.ext = S.data.reverse = undefined;
       S.statuses.review = { ok: false, msg: O.DECLARATION.gate }; S.statuses.input = { ok: false, msg: "" };
       ["osm_near", "osm_far", "osm_ext", "map"].forEach(k => { S.statuses[k] = { ok: false, msg: "לא הושלם" }; });   // סטטוסי ההרצה האחרונה
@@ -1375,11 +1377,20 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const PUI = () => window.ReqPartiesUI || null;
   function partiesRebuild(data) { try { const U = PUI(); if (U && S.res) U.rebuild(S.res, data, S.cfg); } catch (e) { /* תוספת */ } }
   const partiesOpts = () => { try { const U = PUI(); return (U && S.res && U.modelOpts(S.res)) || {}; } catch (e) { return {}; } };
-  const mailOpts = () => { try { const U = PUI(); return (U && S.res && U.mailOpts(S.res)) || undefined; } catch (e) { return undefined; } };
+  // opts למייל (O.mail): הגורמים (parties) ו-sora = נוהל הסיכונים מצורף (אסימון החבילה אינו ריק; soraIn מאפשר לקבע את הערך לרגע פתיחת החלון). בלי שניהם — undefined, והמייל זהה לשלב א׳
+  const mailOpts = soraIn => {
+    try {
+      const U = PUI(), p = (U && S.res && U.mailOpts(S.res)) || null, sora = !!S.res && (soraIn === undefined ? pkgNow() !== "" : !!soraIn);
+      return p || sora ? Object.assign({}, p || {}, sora ? { sora: true } : {}) : undefined;
+    } catch (e) { return undefined; }
+  };
   const partiesRecord = () => { try { const U = PUI(); return (U && S.res && U.record(S.res)) || null; } catch (e) { return null; } };
   const partiesReset = () => { try { const U = PUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
-  // ״טופס תיאומים ואישורים למטיס״ (ReqParties.coordDoc → ReqDocx.buildSora): קובץ Word נפרד, כמו נוהל הסיכונים — בארכיון האישי (ZIP), בעץ הגיבוי ובהורדה מהעורך. לעולם לא ב-requestFiles: אינו נשמר בתיקיית הבקשה בדרייב ואינו נשלח במייל למשרד נוטאם
+  // ״טופס תיאומים ואישורים למטיס״ (ReqParties.coordDoc → ReqDocx.buildSora): קובץ Word נפרד — בארכיון האישי (ZIP), בעץ הגיבוי, בהורדה מהעורך, ובתיקיית הבקשה בדרייב (persistToDrive) כדי שיהיה חלק מחבילת הבקשה. הוא שייך למטיס בלבד ולעולם אינו נשלח למשרד נוטאם:
+  // לא ב-requestFiles, לא בטיוטת המייל (eml) ולא מוזכר בנוסח המייל. בתיקיית הבקשה הוא נשמר רק כשהשרת מדווח mailSkipsCoord (coordInFolder): השרת החדש מדלג עליו בשליחה, שרת ישן היה מצרף אותו למייל למשרד נוטאם
+  // COORD_NAME: הסימן בסוף השם (לפני הסיומת) הוא החוזה מול השרת (Code.gs COORD_FILE_RE_) — לשנות רק יחד איתו. אורך השם הכולל נשאר מתחת לתקרת השרת לשם קובץ (ראו O.fileBase)
   const COORD_NAME = " — טופס תיאומים ואישורים.docx";
+  const coordInFolder = () => { try { return !!(window.ReqAuth && window.ReqAuth.hasFeature && window.ReqAuth.hasFeature("mailSkipsCoord")); } catch (e) { return false; } };
   function coordInfo() {
     const inp = S.res.inp, res = S.res, route = !!(res.area && res.area.kind === "route"), si = soraInfo(), a = C.parseDate(inp.dateFrom);
     const day = n => { const t = new Date(Date.UTC(a.y, a.m - 1, a.d) - n * 86400000); return C.ddmmyyyy({ y: t.getUTCFullYear(), m: t.getUTCMonth() + 1, d: t.getUTCDate() }); };
@@ -1405,12 +1416,33 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     await download(f.name, DOCX_MIME, new Blob([f.bytes], { type: DOCX_MIME }), ctx);
   }
   /* ---------- נוהל סיכונים לפי SORA 2.5 (features.sora; הלוגיקה והכרטיס ב-js/sora.js, js/soraui.js) ---------- */
-  // הוספה בלבד: דגל כבוי / מודול לא נטען ← אין כרטיס ואין קובץ. הקובץ נפרד מהבקשה: לא נכנס ל-requestFiles (דרייב ומייל נוטאם) — הורדה ידנית, או ב-ZIP האישי כשסומן. כשל בתוספת נבלע ולעולם לא עוצר הרצה, שמירה או שליחה
+  // הוספה בלבד: דגל כבוי / מודול לא נטען ← אין כרטיס ואין קובץ. נוהל הסיכונים הוא קובץ נפרד שנכנס לחבילת הבקשה כשהמבקש הכין ואישר אותו (והסימון ״לצרף לבקשה״ דולק): לא ב-requestFiles עצמו אלא מתווסף אליו ב-persistToDrive (תיקיית הבקשה בדרייב, ומשם השרת מצרף אותו למייל),
+  // ב-ZIP האישי, בגיבוי ובטיוטת המייל. כל המקומות מקבלים את אותו קובץ מ-soraZipFile (גרסה אחת), והוא מתאים תמיד לגרסה הנוכחית של הבקשה: האישור בכרטיס תלוי ב-S.rev (שינוי בבקשה מבטל אותו מיד), ואסימון החבילה (pkgNow) נבדק לפני שימוש בקבצים שכבר נשמרו בדרייב. כשל בתוספת נבלע ולעולם לא עוצר הרצה, שמירה או שליחה
   const SUI = () => window.ReqSoraUI || null;
   const soraUpdate = () => { try { const U = SUI(); if (U && S.res) U.update(S.res); } catch (e) { /* תוספת */ } };
   const soraRefresh = () => { try { const U = SUI(); if (U && U.refresh) U.refresh(); } catch (e) { /* תוספת */ } };
   const soraReset = () => { try { const U = SUI(); if (U) U.reset(); } catch (e) { /* תוספת */ } };
   const soraZipFile = async () => { try { const U = SUI(); return (U && S.res && (await U.zipFile())) || null; } catch (e) { return null; } };
+  // אסימון נוהל הסיכונים כרגע (סינכרוני, בלי תופעות לוואי): "" = הנוהל אינו בחבילה (לא הוכן / לא אושר / הסימון כבוי / הבקשה שונתה מאז האישור); אחרת אסימון התוכן, זהה ל-token של הקובץ ש-soraZipFile מחזיר
+  const pkgNow = () => { try { const U = SUI(); return (U && S.res && window.ReqAuth && window.ReqAuth.loggedIn() && U.pkgToken && U.pkgToken()) || ""; } catch (e) { return ""; } };   // בלי authed(): הוא פותח את חלון ההתחברות
+  // הכרטיס מדווח (H.pkg) בכל שינוי באסימון: אישור, הסרת סימון, ערך שהמבקש שינה או הצהרה — שינויים שאינם מקדמים את S.rev. הקבצים בדרייב ונוסח המייל כבר אינם של החבילה הנוכחית:
+  // השמירה האוטומטית תחזור (אחרי שקט של AUTO_SLOW_MS, כמו עריכת גורמים), הקישור לפתיחת מייל מתעדכן, וחלון שליחה פתוח ננעל; שליחה בודקת את האסימון בעצמה (startSend), ולכן אין תלות בדיווח הזה לבטיחות
+  function onSoraPkg(t) {
+    t = typeof t === "string" ? t : "";
+    if (t === S.pkg) return;
+    S.pkg = t;
+    if (!S.res || S.resetting) return;
+    S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000;
+    if (S.saved && S.saved.pkg !== t) { S.saved = null; const dm = $("driveMsg"); if (dm && !S.sending) { dm.textContent = ""; dm.className = "small"; } }   // הגרסה השמורה בדרייב אינה החבילה הנוכחית
+    try { renderMailLink(); } catch (e) { /* תוספת */ }
+    if (S.onStale) { if ($("sendProg")) S.onStale(); else S.onStale = null; }   // חלון שליחה פתוח: הנוסח והקבצים שבו אינם של החבילה הנוכחית
+    scheduleAutoSave();
+  }
+  // רשומת גיבוי לקובץ של חבילה שנשמרת בדרייב: נוהל הסיכונים קשור לתוכן באסימון של הכרטיס (כמו ב-ZIP), שאר הקבצים באסימון הלחיצה (c.token)
+  function bkEntry(f, sf, tok) {
+    const isSora = !!sf && f === sf, tk = isSora && sf.token != null && String(sf.token) !== "" ? String(sf.token) : "";
+    return { name: f.name, mime: f.mime, b64: f.b64, bound: isSora ? tk !== "" : true, token: isSora && tk !== "" ? "sora:" + tk + "@" + tok : undefined };
+  }
   // ״גיבוי לפני הורדה״ לכרטיס נוהל הסיכונים (soraui.js קורא לו לפני H.download): files = [{name, mime, b64 | bytes | blob}], token = גרסת הנוהל אצלו; מחזיר {ok, message} (message בעברית, ריק בהצלחה) ולעולם לא זורק.
   // החוזה: token חייב להשתנות בכל שינוי בתוכן המסמך (בחירות, שינויי המטיס, מצב ההצהרה) — רק אז כפילות לפי אסימון (בלי גרסה נוספת על כל לחיצה). token ריק / חסר = גיבוב הבייטים (מסמך ששונה מועלה תמיד).
   // הצלחה מעניקה להורדה הבאה של אותם בייטים (שם+גודל+גיבוב) אישור — H.download לא יעלה אותם שוב. כבוי (features.backup=false) = ok בלי קריאה
@@ -1545,7 +1577,9 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   }
   // END advisories
   /* ---------- הדוח ---------- */
-  function renderAll() { if (!S.res || S.resetting) return; S.report = true; refreshGate(); renderLimits(); const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())); $("btnMail").href = m.mailto; $("mailInfo").textContent = "נושא: " + (m.subjectFull || m.subject); advRender(); soraUpdate(); }
+  // הקישור ״פתח מייל״ ושורת הנושא: נבנים מנוסח המייל (O.mail), שתלוי גם בנוהל הסיכונים (sora) — לכן גם onSoraPkg קורא לו
+  function renderMailLink() { const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())); $("btnMail").href = m.mailto; $("mailInfo").textContent = "נושא: " + (m.subjectFull || m.subject); }
+  function renderAll() { if (!S.res || S.resetting) return; S.report = true; refreshGate(); renderLimits(); renderMailLink(); advRender(); soraUpdate(); }
   // מגבלות המקורות הן כלי פנימי (תצוגה מתקדמת): למי שאין לו — התיבה מוסתרת (applyRole) וגם ריקה
   function renderLimits() { if (!isAdv()) { $("limits").innerHTML = ""; return; } $("limits").innerHTML = O.sourceNotes(S.res, S.data.zones ? { zones: S.data.zones, inpa: S.data.inpa } : {}, S.cfg).concat("זריחה ושקיעה לפי חישוב אסטרונומי לנקודה, לא לוח רשמי. ההתייחסות לגובה ולתנאים זהה ביום ובלילה.").map(x => "<li>" + esc(x) + "</li>").join(""); }
   const reportData = () => ({ zones: S.data.zones, inpa: S.data.inpa, agri: S.data.agri, notamFetchedIso: S.data.notamFetchedIso, near: S.data.near });
@@ -1885,9 +1919,9 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     try {
       const c = bkCtx(), tok = c.token, zip = new window.JSZip();   // המזהה, השם והיום והאסימון נקבעים בלחיצה, לפני שהקבצים נבנים
       (await requestFiles(false)).forEach(f => zip.file(f.name, f.b64, { base64: true }));
-      const sf = await soraZipFile(); if (sf) zip.file(sf.name, sf.b64, { base64: true });   // נוהל הסיכונים (אם סומן): בארכיון האישי ובעץ הגיבוי בלבד — לא בתיקיית הבקשה ולא במייל
-      const cf = await coordFile(); if (cf) zip.file(cf.name, cf.b64, { base64: true });     // טופס התיאומים והאישורים למטיס (כשיש גורמים ברשימה): גם הוא בארכיון האישי ובעץ הגיבוי בלבד
-      if (S.rev !== rev0 || S.res !== res0) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
+      const sf = await soraZipFile(); if (sf) zip.file(sf.name, sf.b64, { base64: true });   // נוהל הסיכונים (אם הוכן ואושר והסימון דולק): אותו קובץ שנשמר בתיקיית הבקשה ויוצא במייל
+      const cf = await coordFile(); if (cf) zip.file(cf.name, cf.b64, { base64: true });     // טופס התיאומים והאישורים למטיס (כשיש גורמים ברשימה): בארכיון האישי; נשמר גם בתיקיית הבקשה (כשהשרת תומך) ואינו יוצא במייל
+      if (S.rev !== rev0 || S.res !== res0 || (sf ? sf.token : "") !== pkgNow()) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
       // הגיבוי הוא של קבצי התוכן שנכנסו בפועל ל-ZIP, כל אחד לחוד (נקראים בחזרה מהארכיון, כך שהבייטים זהים) — לא של עטיפת ה-ZIP. כשל = אין הורדה (והלחצן חוזר לפעול ב-finally)
       const files = [];
       // קבצי הבקשה (Word / KML / תמונות) נבנו אחרי הלחיצה ובדיקת S.rev שלמעלה מבטיחה שלא השתנו: אסימון הלחיצה קשור לתוכן שלהם. נוהל הסיכונים (אם סומן) הוא של הכרטיס: האסימון שלו (sf.token) הוא של הכרטיס, לא של גרסת הבקשה, ולכן הוא קשור לתוכן רק כשהכרטיס מסר אותו;
@@ -1908,7 +1942,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את קובץ ה-ZIP — נסו שוב."; }
     } finally { S.zipping = false; if (btn) btn.disabled = !S.ready; }
   }
-  // ״הכן טיוטת מייל לשליחה״: קובץ eml (O.eml) — הודעה שנפתחת כטיוטה ב-Outlook / Thunderbird, עם נמעני מודיעין טיס, הנושא, הנוסח וכל קבצי הבקשה (וכן נוהל הסיכונים כשהוכן) כבר מצורפים; המטיס רק לוחץ ״שלח״ בעצמו. עותק סמוי (Bcc) לכתובת התמיכה שבהגדרות, שאפשר להסיר.
+  // ״הכן טיוטת מייל לשליחה״: קובץ eml (O.eml) — הודעה שנפתחת כטיוטה ב-Outlook / Thunderbird, עם נמעני מודיעין טיס, הנושא, הנוסח וכל קבצי הבקשה (וכן נוהל הסיכונים כשהוכן ואושר: אותו קובץ ואותו אזכור בנוסח כמו במייל מהשרת) כבר מצורפים; המטיס רק לוחץ ״שלח״ בעצמו. עותק סמוי (Bcc) לכתובת התמיכה שבהגדרות, שאפשר להסיר.
   // לא נשלח כלום מהדף ולא מהשרת, ובלי כתובת הארגון. כמו ה-ZIP: קבצי התוכן מגובים כל אחד לחוד לפני ההורדה (נכשל סגור), והקובץ עצמו יורד בלי גיבוי נוסף. טופס התיאומים (coordFile) אינו נכלל — הוא שייך למטיס בלבד
   const DRAFT_DONE = "✔ טיוטת המייל הורדה. פתחו את הקובץ ב-Outlook (או Thunderbird): תיפתח הודעה מוכנה — הנמענים, הנושא, הנוסח והקבצים כבר בפנים — ונשאר ללחוץ ״שלח״. לא נשלח כלום עד אז. עותק סמוי (Bcc) לארגון מוגדר מראש ואפשר להסיר. ב-Gmail אי אפשר לפתוח טיוטה מקובץ — שם השתמשו ב״שלח רק לעצמי״ והעבירו את ההודעה.";
   async function downloadDraft() {
@@ -1919,17 +1953,17 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     S.zipping = true; if (btn) btn.disabled = true;   // אותו דגל עבודה של ה-ZIP: בנייה אחת בכל רגע
     try {
       const c = bkCtx(), tok = c.token, list = await requestFiles(false), sf = await soraZipFile();
-      if (sf) list.push(sf);   // נוהל הסיכונים (אם סומן והוכן): נוסף לטיוטה של המטיס — הוא מחליט אם לשלוח אותו
-      if (S.rev !== rev0 || S.res !== res0) { changedMsg(); return; }
+      if (sf) list.push(sf);   // נוהל הסיכונים (אם הוכן ואושר והסימון דולק): חלק מהחבילה, כמו בדרייב ובמייל מהשרת
+      if (S.rev !== rev0 || S.res !== res0 || (sf ? sf.token : "") !== pkgNow()) { changedMsg(); return; }
       if (bkOn()) {
-        const files = list.map(f => { const isSora = !!sf && f === sf, tk = isSora && sf.token != null && String(sf.token) !== "" ? String(sf.token) : ""; return { name: f.name, mime: f.mime, b64: f.b64, bound: isSora ? tk !== "" : true, token: isSora && tk !== "" ? "sora:" + tk + "@" + tok : undefined }; });
+        const files = list.map(f => bkEntry(f, sf, tok));
         if (out && !S.sending) bkShow(bkWork(), false);
         const g = await backupGate(files, c, { bound: true, abort: true });
         if (!g.ok) { if (out) bkShow(bkLine("טיוטת המייל לא הורדה. ", g.message), true); return; }
       }
-      const m = O.mail(S.res, S.cfg, withUpdate(mailOpts())), body = sf ? m.body.replace(/^(קבצים מצורפים:[^\n]*?)\.?$/m, "$1, וכן נוהל סיכונים (SORA 2.5).") : m.body;
-      const text = O.eml(Object.assign({}, m, { body }), list, { bcc: S.cfg.support_email ? [S.cfg.support_email] : [] }), blob = new Blob([text], { type: "message/rfc822" }), name = baseName() + " — טיוטת מייל.eml";
-      if (S.rev !== rev0 || S.res !== res0) { changedMsg(); return; }
+      const m = O.mail(S.res, S.cfg, withUpdate(mailOpts(!!sf)));   // sora = הקובץ שבטיוטה: הנוסח מזכיר אותו רק כשהוא מצורף
+      const text = O.eml(m, list, { bcc: S.cfg.support_email ? [S.cfg.support_email] : [] }), blob = new Blob([text], { type: "message/rfc822" }), name = baseName() + " — טיוטת מייל.eml";
+      if (S.rev !== rev0 || S.res !== res0 || (sf ? sf.token : "") !== pkgNow()) { changedMsg(); return; }
       bkClear();
       if (bkOn()) bkLedger.set(bkKey(c.rid, name, blob.size), { rev: S.rev, sha: null });   // התוכן גובה קודם: הטיוטה עצמה יורדת בלי גיבוי נוסף
       if (await download(name, "message/rfc822", blob) && out) { out.className = "small ok"; out.textContent = DRAFT_DONE; }
@@ -1941,7 +1975,10 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // rid: אותה בקשה נשמרת לאותה תיקייה; כשהמקום או התאריך השתנו זו בקשה אחרת — מזהה חדש, כדי לא לדרוס בקשה קודמת בדרייב.
   async function persistToDrive(progress) {
     const rev0 = S.rev;   // גרסת הבקשה שממנה נבנים הקבצים; עריכה בזמן השמירה מקדמת אותה (clearOutcome) והקבצים בדרייב כבר אינם מעודכנים
-    S.driveTry = rev0;    // הגרסה הזו נוסתה: השמירה האוטומטית לא תחזור עליה (גם אם הניסיון נכשל)
+    // pkg0: אסימון נוהל הסיכונים ברגע ההתחלה ("" = אינו בחבילה). אישור / הסרת סימון בכרטיס אינם מקדמים את S.rev, ולכן נבדקים בנפרד: הקובץ שנכתב חייב להיות בדיוק מה שהכרטיס אישר, וגם אחרי ההעלאה
+    // cap: האם השרת מדלג על טופס התיאומים בשליחה (mailSkipsCoord) — רק אז הטופס נכנס לתיקיית הבקשה (שרת ישן היה מצרף אותו למייל למשרד נוטאם)
+    const pkg0 = pkgNow(), cap = coordInFolder();
+    S.driveTry = rev0; S.driveTryPkg = S.pkg;    // הגרסה הזו נוסתה: השמירה האוטומטית לא תחזור עליה (גם אם הניסיון נכשל). driveTryPkg הוא עותק של הדיווח האחרון של הכרטיס (S.pkg), לא של pkg0 — כך אין לולאת שמירה גם אם הדיווח והחישוב החי נבדלים
     S.saved = null;       // שמירה חדשה מתחילה: הקבצים הקודמים בדרייב עומדים להיות מוחלפים, ולכן ״נשמר לגרסה הזו״ אינו נכון עד שהיא מצליחה (אחרת שליחה אחרי כשל תדלג על השמירה)
     // ensureRid (מזהה הבקשה היחיד, ראו למעלה): נתיב — הנקודות במפתח (אחרת נתיב אחר באותו עוגן ותאריך היה דורס את התיקייה)
     // המזהה, שם המבקש והיום נקבעים כאן, בתחילת השמירה, ונשלחים כפי שנקבעו לכל הגיבויים שלה: בקשה שהוחלפה באמצע (אחרי שהקבצים נבנו) לא מושכת אחריה את שאר הקבצים של הקודמת
@@ -1955,29 +1992,35 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       begin = await A.call("saveBegin", { folderName: baseName(), rid: c.rid, twin });
     }
     if (!begin.ok) { const e = new Error(A.msg(begin)); e.code = begin.error; throw e; }
+    const changedErr = () => { const e = new Error("הבקשה שונתה בזמן השמירה — הקבצים בדרייב אינם מעודכנים; יש לשמור שוב."); e.code = "request_changed"; return e; };
     const files = await requestFiles(true);
+    // חבילת הבקשה: נוהל הסיכונים (אם הוכן ואושר) נשמר יחד עם ה-Word, והשרת מצרף אותו למייל; טופס התיאומים (אם יש גורמים) נשמר בתיקייה אך השרת אינו מצרף אותו (cap). נוהל מבוקש שלא נבנה — כשל גלוי, לא דילוג שקט
+    const sf = await soraZipFile(), cf = cap ? await coordFile() : null;
+    if (!sf && pkg0 !== "") throw pkgNow() === pkg0 ? new Error("לא ניתן היה להוסיף את נוהל הסיכונים לבקשה — נסו שוב.") : changedErr();
+    if (sf && sf.token !== pkg0) throw changedErr();   // אושר / שונה / הוסר בזמן שהקבצים נבנו: מה שנבנה אינו מה שמאושר עכשיו
+    if (sf) files.push(sf);
+    if (cf) files.push({ name: cf.name, mime: cf.mime, b64: cf.b64 });
     let n = 0;
     for (const f of files) {
       if (progress) progress(++n, files.length, f.name);
       const r = await A.call("saveFile", { folderId: begin.folderId, name: f.name, mime: f.mime, b64: f.b64 });
       if (!r.ok) throw new Error(f.name + ": " + A.msg(r));
       // גיבוי מלא: כל קובץ מגובה מיד אחרי שנשמר; כשל גיבוי = כשל שמירה (אותה הודעת שגיאה, והבקשה לא תסומן מוכנה)
-      const g = await backupGate([f], c, { bound: true });   // בלי abort: הקבצים כבר נשמרו בתיקיית הבקשה והם של הבקשה שהתחילה את השמירה — מגובים במזהה שלה גם אם הבקשה שונתה בינתיים
+      const g = await backupGate([bkEntry(f, sf, c.token)], c, { bound: true });   // בלי abort: הקבצים כבר נשמרו בתיקיית הבקשה והם של הבקשה שהתחילה את השמירה — מגובים במזהה שלה גם אם הבקשה שונתה בינתיים
       if (!g.ok) { const e = new Error(f.name + ": " + g.message); e.code = "backup"; throw e; }
     }
     // השרת מסמן את הבקשה "מוכנה" רק כאן, אחרי שכל הקבצים נשמרו, והדפדפן מצהיר שכל הבדיקות עברו — ורק בקשה מסומנת תישלח
     // הבקשה שונתה בזמן ההעלאה: saveEnd נשלח עם ready:false (הקבצים אינם הגרסה הנוכחית, ולכן לא תסומן מוכנה), ונזרקת שגיאה — בלי ״נשמרו״ ובלי תוצאה
     // הקוד request_changed סוגר את חלון השליחה (guarded) ופותח אותו מחדש; בשמירה ידנית ההודעה מוצגת בשורת הסטטוס, ובשמירה אוטומטית היא לא מוצגת (עריכה בזמן השמירה — הבקשה תישמר שוב כשתהיה מוכנה)
-    const changedErr = () => { const e = new Error("הבקשה שונתה בזמן השמירה — הקבצים בדרייב אינם מעודכנים; יש לשמור שוב."); e.code = "request_changed"; return e; };
-    const changed = S.rev !== rev0;
+    const changed = S.rev !== rev0 || pkgNow() !== pkg0;
     const dr = O.declarationRecord(S.reviewAt);   // הצהרת המבקש: השרת מסמן ״מוכנה״ רק עם גרסת הנוסח ומועד האישור, ורושם אותם ביומן
     const end = await A.call("saveEnd", { folderId: begin.folderId, ready: !!S.ready && !changed, decl: dr ? { v: dr.version, at: dr.confirmedAt } : null });
     if (!end.ok) throw new Error(A.msg(end));
-    if (changed || S.rev !== rev0) throw changedErr();   // השני: שינוי שהגיע בזמן שקריאת saveEnd עצמה הייתה בדרך
+    if (changed || S.rev !== rev0 || pkgNow() !== pkg0) throw changedErr();   // השני: שינוי שהגיע בזמן שקריאת saveEnd עצמה הייתה בדרך
     if (!end.ready) throw new Error(isAdmin() ? "השרת לא סימן את הבקשה כמוכנה לשליחה (חסר קובץ Word או תמונת מפה/תצ״א, או שהבדיקות לא הושלמו) — יש לשמור שוב" : sup("לא ניתן היה להכין את הבקשה לשליחה — נסו שוב; אם הבעיה חוזרת, פנו לתמיכה."));
     S.driveUrl = begin.url;
     const saved = { folderId: begin.folderId, url: begin.url, name: begin.name, count: files.length };
-    S.saved = { rev: rev0, folder: saved };   // הגרסה הנוכחית שמורה בדרייב: שליחה לא תשמור אותה שוב, והשמירה האוטומטית לא תחזור עליה (S.saved נמחק בכל שינוי — clearOutcome)
+    S.saved = { rev: rev0, pkg: pkg0, cap, folder: saved };   // הגרסה הנוכחית (והחבילה שלה: pkg, cap) שמורה בדרייב: שליחה לא תשמור אותה שוב, והשמירה האוטומטית לא תחזור עליה (S.saved נמחק בכל שינוי — clearOutcome)
     return saved;
   }
   // ״שמור בדרייב״, השמירה האוטומטית ו״אפשרויות נוספות״ (הדפסה/PDF, Word, KML, ארבע התמונות) זמינים לכל חשבון (ארכיון מרכזי: ארגוני תחת ״הארגון״, מטיס תחת ״מטיסים/<משתמש>״). התיקייה בדרייב של בעל המערכת, ולכן הקישור אליה למנהל בלבד;
@@ -2022,9 +2065,9 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (!S.ready || S.sending) return;
     if (!A.loggedIn()) { if (!auto) A.show(); return; }
     // גרסה שכבר נשלחה חי למשרד: התיקייה נעולה (already_sent) ושמירה נוספת הייתה פותחת תיקייה כפולה ״פתוחה״ — לא שומרים שוב
-    if (S.sent && S.sent.mode === "live" && S.sent.target === "office") { out.className = "small ok"; out.textContent = "הגרסה הזו כבר נשלחה למשרד נוטאם ושמורה בדרייב — אין צורך לשמור שוב."; return; }
+    if (S.sent && S.sent.mode === "live" && S.sent.target === "office") { S.driveTry = S.rev; S.driveTryPkg = S.pkg; out.className = "small ok"; out.textContent = "הגרסה הזו כבר נשלחה למשרד נוטאם ושמורה בדרייב — אין צורך לשמור שוב."; return; }   // driveTry: אין חזרה אוטומטית על אותה גרסה (גם לא כשרק נוהל הסיכונים השתנה)
     const rev0 = S.rev;
-    S.driveTry = rev0;   // גם ניסיון שנעצר לפני ההעלאה (סנכרון) סוגר את הגרסה לשמירה אוטומטית — אין לולאת ניסיונות
+    S.driveTry = rev0; S.driveTryPkg = S.pkg;   // גם ניסיון שנעצר לפני ההעלאה (סנכרון) סוגר את הגרסה לשמירה אוטומטית — אין לולאת ניסיונות
     S.sending = true; if (!auto) A.setBusy(true); refreshGate();
     try {
       if (!(await checkSync())) { out.className = "small err"; out.textContent = "לא נשמר: הנתונים אינם מסונכרנים עם מפת החברים (ראו ההודעה בראש הדף)."; return; }
@@ -2049,7 +2092,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const AUTO_SLOW_MS = 20000;
   function autoDelay() { const d = S.cfg && S.cfg.autosave_ms, base = typeof d === "number" && d >= 0 ? d : 1500; return base > 0 && S.autoSlowUntil && Date.now() < S.autoSlowUntil ? Math.max(base, AUTO_SLOW_MS) : base; }
   function cancelAutoSave() { clearTimeout(autoTimer); autoTimer = null; autoFor = -1; }
-  function autoDue(rev) { return !S.resetting && !!S.res && !S.running && S.ready && S.rev === rev && S.driveTry !== rev && autoDelay() > 0 && !!(window.ReqAuth && window.ReqAuth.loggedIn()); }
+  function autoDue(rev) { return !S.resetting && !!S.res && !S.running && S.ready && S.rev === rev && (S.driveTry !== rev || S.driveTryPkg !== S.pkg) && autoDelay() > 0 && !!(window.ReqAuth && window.ReqAuth.loggedIn()); }
   function scheduleAutoSave() {
     const rev = S.rev;
     if (!autoDue(rev)) { cancelAutoSave(); return; }
@@ -2105,12 +2148,12 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (!(await checkSync())) { out.className = "small err"; out.textContent = "לא נשלח: הנתונים אינם מסונכרנים עם מפת החברים (ראו ההודעה בראש הדף)."; refreshGate(); return; }
     if (!S.ready) { out.className = "small err"; out.textContent = "לא נשלח: הנתונים השתנו מאז הרצת הבדיקות — יש להריץ אותן שוב."; return; }
     // נוסח המייל, האזהרות והאישור שיסומן בחלון הם של גרסת הבקשה הזו (rev0, באותו רגע של בדיקת S.ready). כל שינוי בבקשה מקדם את S.rev (clearOutcome): preflight ולפני כל sendRequest בודקים שהיא לא השתנתה, ואחרי השליחה לא מסמנים S.sent אם השתנתה
-    const rev0 = S.rev;
-    const mail = O.mail(S.res, S.cfg, withUpdate(mailOpts())), shown = A.getMailMode() === "live" ? "live" : "test", live = shown === "live", upd = updateInfo();   // upd: בקשה מעודכנת בתוקף (נושא עם קידומת, הסבר בחלון, again) — נקבע ברגע פתיחת החלון, כמו הנוסח שמוצג בו
+    const rev0 = S.rev, pkg0 = pkgNow();   // pkg0: האם נוהל הסיכונים בחבילה (והאסימון שלו) ברגע פתיחת החלון — הנוסח, רשימת הקבצים והאישור שבחלון הם של החבילה הזו
+    const mail = O.mail(S.res, S.cfg, withUpdate(mailOpts(pkg0 !== ""))), shown = A.getMailMode() === "live" ? "live" : "test", live = shown === "live", upd = updateInfo();   // upd: בקשה מעודכנת בתוקף (נושא עם קידומת, הסבר בחלון, again) — נקבע ברגע פתיחת החלון, כמו הנוסח שמוצג בו
     const serverTo = (A.getMailTo() || []).slice().sort().join(","), cfgTo = mail.to.slice().sort().join(",");
     // כתובות היעד קבועות בשרת; מוודאים שהן זהות לכתובות שמצוינות בנוהל (config.json) — אחרת לא שולחים
     if (serverTo !== cfgTo) { out.className = "small err"; out.textContent = isAdmin() ? "לא נשלח: כתובות היעד בשרת (" + serverTo + ") שונות מהכתובות בנוהל א-11 סעיף 6(א) שבהגדרות (" + cfgTo + "). יש לעדכן את השרת." : sup("לא נשלח: כתובות היעד בשרת אינן תואמות את הנוהל (א-11 סעיף 6(א)) — השליחה אינה זמינה כרגע, פנו לתמיכה."); return; }
-    const names = ["טופס הבקשה (Word)" + ($("incChecks").checked ? " כולל דף בדיקות" : " בלי דף בדיקות"), "קובץ KML"].concat(IMGS.map(m => m.send));
+    const names = ["טופס הבקשה (Word)" + ($("incChecks").checked ? " כולל דף בדיקות" : " בלי דף בדיקות"), "קובץ KML"].concat(IMGS.map(m => m.send), pkg0 !== "" ? ["נוהל סיכונים (SORA 2.5)"] : []);   // טופס התיאומים אינו ברשימה: הוא למטיס בלבד ואינו נשלח
     const warn = warnings().filter(w => /ימי עבודה|נוטמים נמשכו|מכשול שהוזן ולא נמצא/.test(w));   // אזהרות שחשוב לראות ממש לפני השליחה
     // יעד השליחה. שרת חדש (features.sendTarget) שולח לפי כתובת המבקש שנשמרה בו (נרשמה עם אימות קוד במייל; הלקוח אינו שולח כתובת כלל): למשרד נוטאם (target "office") — עותק למבקש והתשובות אליו, או רק למבקש עצמו (target "self"); במצב בדיקה — רק למבקש.
     // משתמש בלי כתובת (נוצר ידנית על ידי המנהל) — העותק והתשובות נופלים לבעל המערכת (copyToIsOwner), ורק אז מוצגת כתובתו. שרת ישן: בלי target ובלי "לעצמי", ההתנהגות והטקסט כמו קודם (עותק ותשובות לבעל המערכת; בבדיקה — רק לבעל המערכת)
@@ -2209,7 +2252,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       }
       if (!r.ok) throw new Error(A.msg(r));
       // הבקשה שונתה בזמן ש-sendRequest היה באוויר: המייל כן יצא (הגרסה שאושרה בחלון), ולכן לא מסתירים אותו — אבל לא מסמנים S.sent, לא מציגים ✔ ולא קישור לתיקייה, ונועלים את החלון. שליחה נוספת תשמור ותשלח את הגרסה העדכנית
-      if (S.rev !== rev0) {
+      if (S.rev !== rev0 || pkgNow() !== pkg0) {
         const what = newSrv && r.target === "self" ? "הגרסה שאושרה בחלון נשלחה אליך (לא למשרד נוטאם)" : r.mode === "live" ? "הגרסה שאושרה בחלון נשלחה למשרד נוטאם" : "הגרסה שאושרה בחלון נשלחה במצב בדיקה (לא למשרד נוטאם)";
         const m2 = "⚠ " + what + ". הבקשה שונתה בזמן השליחה ולכן הגרסה העדכנית לא נשלחה — יש לסגור את החלון, לאשר ולשלוח מחדש.";
         prog.className = "small err"; prog.textContent = m2; out.className = "small err"; out.textContent = m2;
@@ -2252,16 +2295,17 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       if (!(await checkSync())) throw new Error("הנתונים אינם מסונכרנים עם מפת החברים — לא נשלח");
       if (!S.ready) throw new Error("הנתונים השתנו מאז הרצת הבדיקות — לא נשלח");
       // אחרונה, אחרי בדיקות המוכנות (אחרת, כשההדמיות עדיין נבנות, החלון היה נסגר ונפתח מחדש בלי שהפתיחה החוזרת תצליח): האישור שסומן בחלון הוא על גרסה אחת בלבד של הבקשה
-      if (S.rev !== rev0) { const e = new Error("הבקשה שונתה בזמן שהחלון היה פתוח"); e.code = "request_changed"; throw e; }
+      if (S.rev !== rev0 || pkgNow() !== pkg0) { const e = new Error("הבקשה שונתה בזמן שהחלון היה פתוח"); e.code = "request_changed"; throw e; }
     };
     // שני היעדים עוברים אותן הגנות: preflight, שמירה בארכיון המרכזי (persistToDrive) והשער S.ready. "למשרד" ובמצב בדיקה = target "office" (בבדיקה השרת שולח ממילא רק למבקש)
     const startSend = target => guarded(async () => {
       await preflight();
       // הגרסה הנוכחית כבר שמורה בדרייב (שמירה אוטומטית או ידנית, או שליחה קודמת שלה — clearOutcome מאפס כל שינוי) — לא שומרים שוב, כדי שהשרת יזהה שליחה כפולה
-      if (S.saved && S.saved.rev === S.rev) S.sendFolder = S.saved.folder;
+      // ״עדכנית״: אותה גרסת בקשה, אותו נוהל סיכונים (אסימון החבילה) ואותה יכולת שרת לגבי טופס התיאומים — אחרת נשמרת מחדש, כדי שהמייל יצא עם החבילה הנוכחית ולא עם קבצים ישנים בתיקייה
+      if (S.saved && S.saved.rev === S.rev && S.saved.pkg === pkgNow() && S.saved.cap === coordInFolder()) S.sendFolder = S.saved.folder;
       else S.sendFolder = await persistToDrive((n, t, name) => { prog.textContent = "שומר בדרייב… (" + n + "/" + t + ") " + name; });
       if (!S.ready) throw new Error("הנתונים השתנו בזמן השמירה — לא נשלח. הרצו את הבדיקות שוב");
-      if (S.rev !== rev0) { const e = new Error("הבקשה שונתה בזמן שהחלון היה פתוח"); e.code = "request_changed"; throw e; }
+      if (S.rev !== rev0 || pkgNow() !== pkg0) { const e = new Error("הבקשה שונתה בזמן שהחלון היה פתוח"); e.code = "request_changed"; throw e; }
       prog.textContent = "שולח…";
       await doSend(target, false);   // תמיד קודם בלי again: ההגנה מפני כפילות בשרת פעילה גם לבקשה מעודכנת (ראו doSend: מעבר אוטומטי ל-again רק מול הבקשה שמוחלפת)
     });
@@ -2345,7 +2389,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     // ״דיווח לגורמים נוספים״ (js/partiesui.js): דגל features.parties כבוי / מודול לא נטען ← לא נוצר דבר בדף. changed = onSoftInputChange (אותו תזמון של כל שדה רך), store = אחסון לפי המשתמש
     try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); U.onCoord(downloadCoord); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     advPlace();   // אחרי ש-partiesui הוסיף את העורך שלו לפני ההצהרה
-    try { const U = SUI(); if (U && okCfg) { U.hook({ info: soraInfo, base: baseName, download, authed, rev: () => S.rev, stale: () => !!S.stale, backup: soraBackup }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
+    try { const U = SUI(); if (U && okCfg) { U.hook({ info: soraInfo, base: baseName, download, authed, rev: () => S.rev, stale: () => !!S.stale, backup: soraBackup, pkg: onSoraPkg }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     window.ReqAuth.init(S.cfg);
     ["radius", "height", "dateFrom", "dateTo", "timeFrom", "timeTo"].forEach(id => $(id).addEventListener("input", () => { if (id === "radius") drawCircles(); onScanInputChange(); }));
     // נתיב: סוג האזור, הרוחב, כפתורי ״מחק אחרונה״ ו״נקה״, הדבקת רשימה, ועריכה / הסרה של נקודה בשורה (ייצוג אחד, delegation); עריכת שורה ב-change (לא input) — הקלדה חלקית לא מזיזה את הנתיב

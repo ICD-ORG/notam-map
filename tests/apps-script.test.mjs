@@ -1019,7 +1019,7 @@ function pilotUser(env, email = "pilot@example.com", user = "dana.pilot") {
 const sendTo = (env, token, folderId, extra) => env.call({ action: "sendRequest", expectMode: modeOf(env), token, folderId, subject: "בקשה — נושא", body: "גוף", ...extra });
 const rcpts = v => (v === undefined || v === "" ? [] : String(v).split(","));   // רשימת נמענים כפי שנמסרה ל-MailApp
 const SELF_PREFIX = "[עותק לעצמי — לא נשלח למשרד נוטאם] ", TEST_PREFIX = "[בדיקה — לא נשלח למשרד נוטאם] ";
-const SENDER_SUFFIX = " — דרך מערכת בקשות הטיסה", ORG_NAME = "הארגון הישראלי לרב להב", FEATURES = ["sendTarget", "orgSplit", "advView", "myRequests", "recheck"];
+const SENDER_SUFFIX = " — דרך מערכת בקשות הטיסה", ORG_NAME = "הארגון הישראלי לרב להב", FEATURES = ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord"];
 
 for (const [mode, target, want] of [
   ["test", "office", { to: ["pilot@example.com"], cc: [], prefix: TEST_PREFIX }],
@@ -2930,7 +2930,7 @@ test("README של השרת: כל קבוע CFG שמוזכר בו קיים בקו�
     assert.equal(cfg[k], v, k);
     assert.ok(readme.includes("`" + k + "`"), "README מזכיר את " + k);
   }
-  assert.deepEqual(Array.from(cfg.FEATURES), ["sendTarget", "orgSplit", "advView", "myRequests", "recheck"]);
+  assert.deepEqual(Array.from(cfg.FEATURES), ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord"]);
   for (const w of ["setAdv", "advView", "bad_adv", "advExplicit", "setOrg", "fromName", "orgSplit", "totals", "kind", "copyToIsOwner", "is_admin", "bad_org", "no_owner", "הארגון/", "מטיסים/<", "htmlBody"]) assert.ok(readme.includes(w), "README מזכיר את " + w);
 });
 
@@ -5158,4 +5158,99 @@ test("שמות — saveBegin חוזר באותו rid: אותה תיקייה, ה�
   assert.ok(env.call({ action: "saveFile", token, folderId: b1.folderId, name: "איציק בן שבת - עכו - 25.12.26 — תצ״א תקריב.png", mime: "image/png", b64: b64("p") }).ok);
   assert.ok(env.call({ action: "saveEnd", decl: DECL, token, folderId: b1.folderId, ready: true }).ok);
   const got = env.call({ action: "getRequest", token, folderId: b1.folderId }); assert.ok(got.ok, JSON.stringify(got)); assert.ok(JSON.stringify(got).includes("עכו"), "נתוני הבקשה נקראו מהקובץ בשם החדש");
+});
+
+/* ===== חבילת הבקשה: נוהל סיכונים SORA וטופס תיאומים בתיקיית הבקשה (mailSkipsCoord) ===== */
+const FOLD_BASE = "דנה כהן - פי גלילות - 22.10.26";
+const SORA_NAME = FOLD_BASE + " — נוהל סיכונים SORA 2.5.docx", COORD_NAME = FOLD_BASE + " — טופס תיאומים ואישורים.docx";
+const PKG_FILES = [[FOLD_BASE + " — בקשה לסגירה אווירית.docx", "x"], [FOLD_BASE + " — הדמיה.png", "image/png"], [FOLD_BASE + " — תצ״א.png", "image/png"], [FOLD_BASE + " — קובץ KML.kml", "application/vnd.google-earth.kml+xml"],
+  [FOLD_BASE + " — נתוני הבקשה.json", "application/json"], [SORA_NAME, "application/octet-stream"], [COORD_NAME, "application/octet-stream"]];
+
+test("חבילת הבקשה: השרת מדווח mailSkipsCoord — כך הלקוח יודע שמותר לשמור את טופס התיאומים בתיקיית הבקשה", () => {
+  const { env, token } = bootstrapped();
+  assert.ok(env.call({ action: "me", token }).features.includes("mailSkipsCoord"));
+  assert.ok(Array.from(vm.runInContext("CFG.FEATURES", env.sandbox)).includes("mailSkipsCoord"));
+});
+
+test("חבילת הבקשה: נוהל הסיכונים (SORA) מצורף למייל עם הבקשה, וטופס התיאומים נשאר בתיקייה אבל אינו מצורף ואינו מופיע ברשימת הקבצים ובסימון השליחה", () => {
+  const { env, token } = bootstrapped(); goLive(env, token);
+  const b = savedRequest(env, token, FOLD_BASE, PKG_FILES);
+  assert.ok(b.ready, "בקשה עם SORA וטופס תיאומים מסומנת מוכנה");
+  const names = livesIn(env, b.folderId).map(f => f.name);
+  assert.ok(names.includes(SORA_NAME) && names.includes(COORD_NAME), "שני הקבצים נשמרו בתיקיית הבקשה (saveFile מקבל סוג, נפח ותקרת קבצים)");
+  const r = sendTo(env, token, b.folderId); assert.ok(r.ok, JSON.stringify(r));
+  const att = env.mails[0].attachments.map(a => a.getName ? a.getName() : a.name);
+  assert.ok(att.includes(SORA_NAME), "נוהל הסיכונים מצורף");
+  assert.ok(!att.some(n => /טופס תיאומים ואישורים/.test(n)), "טופס התיאומים אינו מצורף למייל");
+  assert.equal(att.length, 5, "Word, KML, שתי תמונות ו-SORA — בלי JSON ובלי טופס התיאומים");
+  assert.ok(r.files.includes(SORA_NAME) && !r.files.some(n => /טופס תיאומים/.test(n)), "גם בתשובה: " + r.files.join(" | "));
+  const mark = env.folders[b.folderId].files.find(f => /^נשלח — /.test(f.name));
+  assert.ok(/נוהל סיכונים SORA/.test(mark.bytes.toString()) && !/טופס תיאומים/.test(mark.bytes.toString()), "סימון השליחה בתיקייה מפרט רק מה שנשלח");
+  assert.ok(!/טופס תיאומים/.test(JSON.stringify(env.mails[0].body) + JSON.stringify(env.mails[0].htmlBody)), "ובגוף המייל אין אזכור לו");
+});
+
+test("חבילת הבקשה: טופס התיאומים אינו נספר בתקרות המייל — לא בתקרת הקבצים (tooMany), לא בנפח (too_big) ולא כ-Word (hasDocx): בלעדיו הבקשה חסרה Word ונדחית", () => {
+  const { env, token } = bootstrapped(); goLive(env, token);
+  // (א) 12 קבצי בקשה מצורפים + טופס תיאומים (13 בסך הכול, שלא דרך saveFile) — הטופס אינו נספר, ולכן אין folder_full
+  const a = savedRequest(env, token, FOLD_BASE, [[FOLD_BASE + " — בקשה.docx", "x"], [FOLD_BASE + " — הדמיה.png", "image/png"]]);
+  for (let i = 0; i < 10; i++) assert.ok(putFile(env, token, a.folderId, "מפה " + i + ".png").ok);
+  assert.equal(folderUsageOf(env, a.folderId).count, 12);
+  env.folders[a.folderId].files.push({ id: "coordX", name: COORD_NAME, mime: "x", bytes: Buffer.from("x"), trashed: false });
+  assert.ok(env.call({ action: "saveEnd", decl: DECL, token, folderId: a.folderId, ready: true }).ready, "saveEnd לא מתעלם מהקובץ ולא נתקע: 12 מצורפים + הטופס");
+  const r = sendTo(env, token, a.folderId); assert.ok(r.ok, "12 מצורפים והטופס לא הופכים את התיקייה ל'מנופחת' לשליחה: " + JSON.stringify(r));
+  assert.equal(r.files.length, 12, "כל 12 המצורפים, בלי הטופס");
+  // (ב) טופס תיאומים כבד מאוד אינו נספר בנפח המייל (MAX_MAIL_BYTES)
+  const b = savedRequest(env, token, FOLD_BASE + " ב", [[FOLD_BASE + " ב — בקשה.docx", "x"], [FOLD_BASE + " ב — הדמיה.png", "image/png"]]);
+  env.folders[b.folderId].files.push({ id: "coordBig", name: FOLD_BASE + " ב — טופס תיאומים ואישורים.docx", mime: "x", bytes: Buffer.alloc(30 * 1048576), trashed: false });
+  const rb = sendTo(env, token, b.folderId); assert.ok(rb.ok, "הטופס אינו מצטרף לנפח המייל: " + JSON.stringify(rb));
+  assert.ok(!rb.files.some(n => /טופס תיאומים/.test(n)));
+  // (ג) טופס תיאומים בלי Word של הבקשה אינו מספק את חובת ה-Word
+  const c = savedRequest(env, token, FOLD_BASE + " ג", [[FOLD_BASE + " ג — הדמיה.png", "image/png"], [FOLD_BASE + " ג — טופס תיאומים ואישורים.docx", "x"]]);
+  assert.equal(c.ready, false, "saveEnd: טופס התיאומים אינו Word של הבקשה");
+  env.folders[c.folderId].files.push({ id: "okDoc", name: "x.docx", mime: "x", bytes: Buffer.from("x"), trashed: false });
+  assert.ok(env.call({ action: "saveEnd", decl: DECL, token, folderId: c.folderId, ready: true }).ready);
+  env.folders[c.folderId].files.find(f => f.id === "okDoc").trashed = true;
+  assert.equal(sendTo(env, token, c.folderId).error, "missing_files", "בלי Word של הבקשה — נדחה גם אם הטופס בתיקייה");
+});
+
+test("חבילת הבקשה: הסימן מזהה רק שם שמסתיים בדיוק ב'טופס תיאומים ואישורים.docx' — Word של הבקשה, נוהל הסיכונים וקבצים אחרים עם המילים בשם נשארים מצורפים", () => {
+  const { env, token } = bootstrapped(); goLive(env, token);
+  const odd = FOLD_BASE + " — טופס תיאומים ואישורים נוסף.docx", odd2 = "טופס תיאומים ואישורים — " + FOLD_BASE + ".docx";
+  const b = savedRequest(env, token, FOLD_BASE, [[FOLD_BASE + " — בקשה.docx", "x"], [FOLD_BASE + " — הדמיה.png", "image/png"], [odd, "x"], [odd2, "x"], [COORD_NAME, "x"]]);
+  const r = sendTo(env, token, b.folderId); assert.ok(r.ok);
+  assert.deepEqual(r.files.slice().sort(), [FOLD_BASE + " — בקשה.docx", FOLD_BASE + " — הדמיה.png", odd, odd2].sort(), "רק שם שהסימן בסופו (לפני הסיומת) מוחרג");
+  const fn = vm.runInContext("folderFiles_", env.sandbox), fold = vm.runInContext("DriveApp", env.sandbox).getFolderById(b.folderId);
+  const c = fn(fold); assert.equal(c.blobs.length, 4); assert.equal(c.names.length, 4);
+});
+
+test("חבילת הבקשה: saveFile מקבל נוהל סיכונים וטופס תיאומים (Word), אוכף עליהם את תקרת הקבצים והנפח כמו על כל קובץ בקשה, ושמירה חוזרת מוחקת גרסאות קודמות שלהם", () => {
+  const { env, token } = bootstrapped();
+  const rid = newRid(), b = env.call({ action: "saveBegin", token, folderName: FOLD_BASE, rid });
+  for (const [n, m] of PKG_FILES) assert.ok(putFile(env, token, b.folderId, n, 5, m).ok, n);
+  assert.equal(livesIn(env, b.folderId).length, 7);
+  // תקרת הקבצים (12): הטופס ו-SORA נספרים בה — 7 + 5 = 12, ואחד נוסף נדחה
+  for (let i = 0; i < 5; i++) assert.ok(putFile(env, token, b.folderId, "נוסף" + i + ".png").ok);
+  assert.equal(putFile(env, token, b.folderId, "עוד.png").error, "folder_full");
+  assert.ok(putFile(env, token, b.folderId, COORD_NAME, 9).ok, "החלפת הטופס באותו שם מותרת גם כשהתיקייה מלאה");
+  assert.equal(livesIn(env, b.folderId).filter(f => f.name === COORD_NAME).length, 1, "גרסה אחת");
+  // תקרת הנפח: טופס גדול מדי נדחה
+  const c = env.call({ action: "saveBegin", token, folderName: FOLD_BASE + " ב", rid: newRid() });
+  setCfg(env, "MAX_FOLDER_BYTES", 1000);
+  assert.ok(putFile(env, token, c.folderId, FOLD_BASE + " ב — נוהל סיכונים SORA 2.5.docx", 600).ok);
+  assert.equal(putFile(env, token, c.folderId, FOLD_BASE + " ב — טופס תיאומים ואישורים.docx", 600).error, "folder_full");
+  // שמירה חוזרת (אותו rid): קבצי הבקשה הקודמים, גם SORA וטופס התיאומים, בפח — בקשה שבה אין עוד SORA לא משאירה אותו בתיקייה (והוא לא יצורף למייל)
+  const again = env.call({ action: "saveBegin", token, folderName: FOLD_BASE, rid });
+  assert.equal(again.folderId, b.folderId); assert.equal(livesIn(env, b.folderId).length, 0, "שמירה חוזרת מנקה הכול, כולל SORA וטופס התיאומים");
+  assert.ok(putFile(env, token, b.folderId, FOLD_BASE + " — בקשה.docx", 3).ok); assert.ok(putFile(env, token, b.folderId, FOLD_BASE + " — הדמיה.png", 3).ok);
+  assert.ok(env.call({ action: "saveEnd", decl: DECL, token, folderId: b.folderId, ready: true }).ready);
+  const r = sendTo(env, token, b.folderId); assert.ok(r.ok); assert.ok(!r.files.some(n => /SORA|תיאומים/.test(n)), "אין SORA ישן במייל: " + r.files.join(" | "));
+});
+
+test("חבילת הבקשה: README מתעד את סדר הפריסה (שרת קודם, אחר כך מיזוג), את mailSkipsCoord ואת הבדיקה שטופס התיאומים לא יוצא במייל", () => {
+  const readme = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "apps-script", "README.md"), "utf8");
+  const sec = readme.split("### 3ב.")[1].split("\n### 4.")[0];
+  for (const w of ["mailSkipsCoord", "טופס תיאומים ואישורים", "נוהל סיכונים SORA 2.5", "קודם השרת", "רק אחרי זה למזג", "אינו נשלח למשרד נוטאם", "features"]) assert.ok(sec.includes(w), "בסעיף 3ב: " + w);
+  assert.ok(sec.indexOf("קודם השרת") < sec.indexOf("רק אחרי זה למזג"), "השרת לפני המיזוג");
+  assert.ok(!/office@icd\.org\.il/.test(sec) && !/עורך דין/.test(sec));
+  assert.ok(/עד 9/.test(readme), "ספירת קבצי הבקשה בתקרה מעודכנת");
 });

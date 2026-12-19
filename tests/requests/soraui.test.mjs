@@ -90,7 +90,7 @@ const venue = (kind, name) => ({ type: "way", id: ++idc, center: { lat: 32.1005,
 
 // env: מרכיב DOM + גלובלים + hooks. opts: {res, cfg, count, places, venues, overpass(q, i), fetchAir(url, init), hooks: {...}, noBackup, noAirspace}
 function mkEnv(o = {}) {
-  const dom = mkDom(), calls = { overpass: [], fetch: [], check: [], backup: [], download: [], buildSora: 0, info: 0, accessed: new Set() };
+  const dom = mkDom(), calls = { overpass: [], fetch: [], check: [], backup: [], download: [], buildSora: 0, info: 0, pkg: [], accessed: new Set() };
   const cfg = o.cfg || clone(cfg0);
   const env = { dom, calls, cfg, rev: 1, stale: false, authed: true, res: o.res || mkRes(), U: null, S };
   globalThis.document = dom;
@@ -113,6 +113,7 @@ function mkEnv(o = {}) {
     info: () => { calls.info++; return { site: "אתר בדיקה", when: "01.01.2030 · 10:00–12:00", purpose: "צילום", org: "ארגון בדיקה", requester: "מבקש", contacts: "" }; },
     base: () => "אתר בדיקה — 01.01.2030",
     authed: () => env.authed, rev: () => env.rev, stale: () => env.stale,
+    pkg: t => { calls.pkg.push(t); },   // ui.js onSoraPkg: דיווח על אסימון החבילה בכל שינוי
     backup: async (files, token) => { calls.backup.push({ files, token, rev: env.rev }); if (o.backup) return o.backup(files, token, calls); return { ok: true, message: "" }; },
     download: async (name, mime, blob) => { calls.download.push({ name, mime, blob }); if (o.download) return o.download(name, mime, blob, calls); return true; }
   };
@@ -644,10 +645,10 @@ test("משתמש לא מחובר: לחיצה על הבדיקה והכנת הקו
 test("buildSora נדחה / ReqDocx זורק: הודעה, בלי גיבוי והורדה", async () => {
   const env = mkEnv({ buildSora: async () => { throw new Error("docx"); } }); await env.ready(); await buildOk(env); assert.ok(nothingOut(env)); assert.equal(env.calls.backup.length, 0); assert.match(env.err(), /לא ניתן היה להכין/); assert.equal(env.U.peek().busy, false);
 });
-test("חוזה ה-hook: נגישים רק info / base / download / authed / rev / stale / backup — לעולם לא hook של שמירה או שליחה", async () => {
+test("חוזה ה-hook: נגישים רק info / base / download / authed / rev / stale / backup / pkg — לעולם לא hook של שמירה או שליחה (pkg רק מדווח אסימון)", async () => {
   const env = mkEnv(); await env.ready(); env.tickOk(); dlBtn(env).click(); await flush(40); env.chg("density", "2"); env.U.refresh(); await env.U.zipFile(); env.U.reset();
-  const allowed = new Set(["info", "base", "download", "authed", "rev", "stale", "backup"]); const bad = [...env.calls.accessed].filter(k => !allowed.has(k)); assert.deepEqual(bad, [], "hooks לא מוכרים: " + bad.join());
-  assert.ok(["info", "base", "download", "authed", "rev", "stale", "backup"].every(k => env.calls.accessed.has(k)), "כל ה-hooks של החוזה בשימוש");
+  const allowed = new Set(["info", "base", "download", "authed", "rev", "stale", "backup", "pkg"]); const bad = [...env.calls.accessed].filter(k => !allowed.has(k)); assert.deepEqual(bad, [], "hooks לא מוכרים: " + bad.join());
+  assert.ok(["info", "base", "download", "authed", "rev", "stale", "backup", "pkg"].every(k => env.calls.accessed.has(k)), "כל ה-hooks של החוזה בשימוש");
   assert.equal(env.calls.accessed.has("save"), false); assert.equal(env.calls.accessed.has("send"), false); assert.equal(env.calls.accessed.has("submit"), false);
 });
 
@@ -676,7 +677,7 @@ test("#soraErr: אותו צומת לאורך ההכנה (גם כש-H.rev משת�
 test("H.stale() = true (הטופס שונה מאז הרצת הבדיקות): הכנה חסומה עם הסבר, ו-ZIP בלי נוהל; חוזר לפעול כש-stale מתבטל", async () => {
   const env = mkEnv(); await env.ready(); env.tickOk(); env.$("soraZip").checked = true; fire(env.$("soraZip"), "change");
   env.stale = true; env.U.refresh(); assert.equal(dlBtn(env).disabled, true); assert.match(txt(env.$("soraVerdict")), /הטופס שונה מאז הרצת הבדיקות/); assert.equal(await env.U.zipFile(), null); assert.match(txt(env.$("soraZipNote")), /הטופס שונה/);
-  fire(dlBtn(env), "click"); await flush(); assert.equal(env.calls.buildSora, 0); env.stale = false; env.U.refresh(); assert.equal(dlBtn(env).disabled, false); assert.equal(env.$("soraZipNote").textContent, "");
+  fire(dlBtn(env), "click"); await flush(); assert.equal(env.calls.buildSora, 0); env.stale = false; env.U.refresh(); assert.equal(dlBtn(env).disabled, false); assert.equal(env.$("soraZipNote").textContent, env.U.STR.zipOn, "מאושר ומסומן: ההערה אומרת שהנוהל יצורף");
 });
 test("דגלים: features.sora=false / חסר ReqDocx / חסר ReqCore / בלי hook / בלי #actions ← אין DOM; מפתח חסר ← פעיל", () => {
   const mk = (cfgFix, pre) => { const env = mkEnv({}); if (cfgFix) cfgFix(env.cfg); if (pre) pre(env); delete require.cache[require.resolve(UI_PATH)]; env.U = require(UI_PATH); if (!(pre && pre.nohook)) env.U.hook(env.H); return env; };
@@ -698,12 +699,12 @@ test("features.sora=false אחרי הרכבה: עדכונים לא עושים ד
 test("zipFile: {name, mime, b64, token}; null כשלא סומן / לא אושר; עם שינויים — רק אחרי הצהרה תקפה; אותו טוקן כמו בגיבוי; ZIP אינו מפעיל גיבוי / הורדה", async () => {
   const env = mkEnv(); await env.ready();
   assert.equal(await env.U.zipFile(), null, "לא סומן"); env.$("soraZip").checked = true; fire(env.$("soraZip"), "change"); assert.equal(await env.U.zipFile(), null, "לא אושר"); assert.equal(env.calls.buildSora, 0, "לא נבנה Word בכלל כשאין אישור"); assert.match(txt(env.$("soraZipNote")), /יש לאשר את הנתונים/);
-  env.tickOk(); assert.equal(env.$("soraZipNote").textContent, ""); const z = await env.U.zipFile();
+  env.tickOk(); assert.equal(env.$("soraZipNote").textContent, env.U.STR.zipOn); const z = await env.U.zipFile();
   assert.deepEqual(Object.keys(z).sort(), ["b64", "mime", "name", "token"]); assert.equal(z.mime, DOCX_MIME); assert.match(z.name, /נוהל סיכונים SORA 2\.5\.docx$/); assert.match(z.token, /^s\.sora1-/);
   const zip = await JSZip.loadAsync(Buffer.from(z.b64, "base64")); assert.ok(zip.file("word/document.xml"), "docx תקף");
   assert.equal(env.calls.backup.length + env.calls.download.length, 0, "ZIP אינו גיבוי ואינו הורדה"); dlBtn(env).click(); await flush(40); assert.equal(env.calls.backup[0].token, z.token, "אותו מסמך ← אותו טוקן");
   const nb = env.calls.buildSora; env.chg("density", "3"); assert.equal(await env.U.zipFile(), null, "שינוי ← בלי הצהרה אין נוהל ב-ZIP"); assert.equal(env.calls.buildSora, nb, "ולא נבנה Word"); assert.match(txt(env.$("soraZipNote")), /להכין אותו ולאשר את הצהרת האחריות/);
-  dlBtn(env).click(); setChk(env.$("soraDlgOk"), true); env.$("soraDlgGo").click(); await flush(40); const z2 = await env.U.zipFile(); assert.ok(z2); assert.equal(z2.token, env.calls.backup[1].token); assert.equal(env.$("soraZipNote").textContent, "");
+  dlBtn(env).click(); setChk(env.$("soraDlgOk"), true); env.$("soraDlgGo").click(); await flush(40); const z2 = await env.U.zipFile(); assert.ok(z2); assert.equal(z2.token, env.calls.backup[1].token); assert.equal(env.$("soraZipNote").textContent, env.U.STR.zipOn);
   env.chg("density", "2"); assert.equal(await env.U.zipFile(), null, "ערך חדש מבטל את ההצהרה");
 });
 test("zipFile בזמן בקשה ששונתה / reset / חסימה: null", async () => {
@@ -728,7 +729,7 @@ test("'שינוי' פותח את העורך ומעביר אליו מיקוד (ar
 });
 test("השהיית השאילתות: ברירת מחדל שנייה בין שאילתות Overpass (לא מציפים שרת אחד); בבדיקות 0", () => {
   delete require.cache[require.resolve(UI_PATH)]; const U = require(UI_PATH); assert.equal(U.tune.staggerMs, 1000); assert.equal(typeof U.tune.now, "function"); assert.ok(U.tune.now() instanceof Date);
-  assert.deepEqual(Object.keys(U).sort(), ["E", "STR", "hook", "mount", "peek", "refresh", "reset", "tune", "update", "zipFile"]);
+  assert.deepEqual(Object.keys(U).sort(), ["E", "STR", "hook", "mount", "peek", "pkgToken", "refresh", "reset", "tune", "update", "zipFile"]);
 });
 test("הכרזת מצב: ההודעה על 'בודק…' נאמרת פעם אחת בכל שלב (סריקה / מרחב אווירי / חישוב)", async () => {
   const seen = []; const env = mkEnv({ fetchAir: async () => { seen.push(env.status()); return { ok: true, json: async () => airData }; } });
@@ -909,7 +910,7 @@ test("מספר לא תקין אינו נכנס למודל: שגיאה אחת ב�
 /* ================= ניסוחים ================= */
 test("ניסוחים: zipNeed משפט שלם (בלי רווח סוגר); חסימה לא חוזרת על עצמה; כשל רשת = תבליט אחד בלי ז׳רגון; '0 שינויים' לא מופיע", async () => {
   const env = mkEnv(); await env.ready(); env.$("soraZip").checked = true; fire(env.$("soraZip"), "change");
-  assert.equal(env.$("soraZipNote").textContent, "הנוהל לא ייכלל ב-ZIP: יש לאשר את הנתונים (תיבת האישור) לפני ההכנה."); assert.ok(!/\s$/.test(env.$("soraZipNote").textContent));
+  assert.equal(env.$("soraZipNote").textContent, "הנוהל לא יצורף לבקשה: יש לאשר את הנתונים (תיבת האישור) לפני ההכנה."); assert.ok(!/\s$/.test(env.$("soraZipNote").textContent));
   const f = mkEnv({ failIf: () => true, adv: true }); await f.ready(); const lis = all(f.$("soraFailBox"), n => n.tagName === "LI"); assert.equal(lis.length, 1, "תבליט אחד: " + lis.map(txt).join(" | ")); assert.equal(txt(lis[0]), "לא התקבלה תשובה מלאה מ-OpenStreetMap — בדקו את החיבור ונסו שוב.", "מנהל / תצוגה מתקדמת: המקור נקרא בשמו");
   assert.ok(!/חסרה או פגומה/.test(txt(f.$("soraFailBox"))), "בלי ז׳רגון פנימי"); assert.match(txt(f.$("soraFailBox")), /^הבדיקה לא הושלמה\. אי אפשר להכין נוהל סיכונים מורחב עד שהיא תושלם\./);
   const fp = mkEnv({ failIf: () => true }); await fp.ready(); const lp = all(fp.$("soraFailBox"), n => n.tagName === "LI"); assert.equal(lp.length, 1); assert.equal(txt(lp[0]), "הנתונים לא נטענו במלואם — בדקו את החיבור ונסו שוב בעוד מספר דקות.", "מטיס רגיל: בלי שם מקור"); assert.ok(!/OpenStreetMap|Overpass|שרת/.test(txt(fp.$("soraFailBox"))));
@@ -1235,8 +1236,8 @@ test("שינוי של המטיס בקטע המתקדם לא נספר ב'שונו
   const e3 = mkEnv(); await e3.ready(); e3.chg("m1a", "low"); assert.equal(txt(e3.$("soraVals").childNodes[0]), "ערכים שנקבעו אוטומטית (9) — הצג / שנה"); assert.equal(e3.$("soraAdv").open, true);
   const env = mkEnv(); await env.ready(); env.chg("density", "3"); assert.equal(env.$("soraVals").open, true); env.revert("density"); assert.equal(env.$("soraVals").open, true, "נפתח לבד ← לא נסגר לבד"); assert.equal(txt(env.$("soraVals").childNodes[0]), "ערכים שנקבעו אוטומטית (9) — הצג / שנה");
 });
-test("הערת ה-ZIP: מסומן כברירת מחדל — לפני האישור 'יש לאשר'; אחרי האישור ריקה; ריקה כשהמטיס מסיר את הסימון; כשהפעילות חסומה — 'אי אפשר להכין נוהל כרגע'; zipFile בלי הרשאה = null", async () => {
-  let env = mkEnv(); await env.ready(); assert.equal(env.$("soraZip").checked, true); assert.equal(txt(env.$("soraZipNote")), env.U.STR.zipNeed, "ברירת מחדל מסומן ועוד לא אושר: ההסבר מוצג"); env.tickOk(); assert.equal(txt(env.$("soraZipNote")), ""); assert.ok(await env.U.zipFile());
+test("הערת ה-ZIP: מסומן כברירת מחדל — לפני האישור 'יש לאשר'; אחרי האישור ״הנוהל מאושר ויצורף לבקשה״; ריקה כשהמטיס מסיר את הסימון; כשהפעילות חסומה — 'אי אפשר להכין נוהל כרגע'; zipFile בלי הרשאה = null", async () => {
+  let env = mkEnv(); await env.ready(); assert.equal(env.$("soraZip").checked, true); assert.equal(txt(env.$("soraZipNote")), env.U.STR.zipNeed, "ברירת מחדל מסומן ועוד לא אושר: ההסבר מוצג"); env.tickOk(); assert.equal(txt(env.$("soraZipNote")), env.U.STR.zipOn, "מאושר ומסומן: ההערה אומרת שהנוהל יצורף"); assert.ok(await env.U.zipFile());
   setChk(env.$("soraZip"), false); assert.equal(txt(env.$("soraZipNote")), "", "הסרת הסימון: אין הערה"); setChk(env.$("soraZip"), true); assert.ok(await env.U.zipFile()); env.authed = false; assert.equal(await env.U.zipFile(), null, "בלי הרשאה");
   env = mkEnv({ res: mkRes({}, { aircraft: [RTK, "DJI Agras T100"] }) }); await env.ready(); assert.equal(txt(env.$("soraZipNote")), env.U.STR.zipBad, "חסום + מסומן כברירת מחדל");
 });
@@ -1347,7 +1348,7 @@ test("README (סעיף 8, רשימת עורך הדין): הנוסחים של נ�
   assert.ok(sec.includes("בזמן ההכנה"), "README: בזמן ההכנה"); assert.ok(env.U.STR.backingUp === "מגבה בדרייב…" && !sec.includes(env.U.STR.backingUp), "הנוסח המפורט למנהל אינו ברשימת המטיס");
 });
 test("מגבלות הבדיקה: הכותרת של הקטע הסגור היא 'מגבלות הבדיקה' (לא 'מה נבדק ומה לא'), והתוכן שלו לא השתנה", async () => {
-  const env = mkEnv(); await env.ready(); const d = all(env.$("soraBox"), n => n.tagName === "DETAILS" && /(^|\s)sinfo(\s|$)/.test(n.className))[0]; assert.ok(d); assert.equal(d.open, false);
+  const env = mkEnv(); await env.ready(); const d = all(env.$("soraBox"), n => n.tagName === "DETAILS" && /(^|\s)sinfo(\s|$)/.test(n.className) && n.id !== "soraNotes")[0]; assert.ok(d); assert.equal(d.open, false);
   const sum = all(d, n => n.tagName === "SUMMARY")[0]; assert.equal(txt(sum), "מגבלות הבדיקה"); assert.ok(!txt(env.$("soraBox")).includes("מה נבדק ומה לא")); assert.equal(all(d, n => n.tagName === "LI").length, 2);
 });
 test("מינוח: 'נוהל סיכונים מורחב' בכל מקום שהמטיס רואה (כפתור, פסק דין, הודעות); 'SORA' רק במונח הכותרת / בשם הקובץ", async () => {
@@ -1432,4 +1433,52 @@ test("קהל: כשל בניתוח תשובת הסריקה (parseScan זורק) �
     const p = mkEnv(); await p.ready(); assert.equal(p.U.peek().failed, true); assert.equal(txt(all(p.$("soraFailBox"), n => n.tagName === "LI")[0]), "הנתונים לא נטענו במלואם — בדקו את החיבור ונסו שוב בעוד מספר דקות."); assert.ok(!ANY_TECH.test(txt(p.$("soraFailBox"))));
     const a = mkEnv({ adv: true }); await a.ready(); assert.equal(txt(all(a.$("soraFailBox"), n => n.tagName === "LI")[0]), "לא התקבלה תשובה מלאה מ-OpenStreetMap — בדקו את החיבור ונסו שוב."); assert.equal(a.$("soraRes").hidden, true);
   } finally { S.parseScan = orig; }
+});
+
+/* ================= חבילת הבקשה: אסימון (pkgToken) ודיווח ל-ui.js (H.pkg) ================= */
+const docXml = async z => (await JSZip.loadAsync(Buffer.from(z.b64, "base64"))).file("word/document.xml").async("string");
+test("pkgToken / H.pkg: ריק לפני האישור; אחרי האישור שווה לאסימון של הקובץ (zipFile); ריק כשהסימון מוסר, כשהבקשה משתנה (H.rev) וכש-stale; מדווח פעם אחת לכל שינוי", async () => {
+  const env = mkEnv(); await env.ready();
+  assert.equal(env.U.pkgToken(), "", "ברירת מחדל: מסומן אבל לא אושר — לא בחבילה"); assert.deepEqual(env.calls.pkg, [], "אין דיווח כשלא השתנה דבר");
+  env.tickOk(); const t = env.U.pkgToken(); assert.match(t, /^s\.sora1-/); assert.deepEqual(env.calls.pkg, [t], "אישור ← דיווח אחד");
+  const z = await env.U.zipFile(); assert.equal(z.token, t, "אותו אסימון כמו אסימון הקובץ שנכנס לדרייב / למייל / ל-ZIP");
+  env.U.refresh(); env.U.refresh(); assert.deepEqual(env.calls.pkg, [t], "בלי שינוי: אין דיווח כפול");
+  setChk(env.$("soraZip"), false); assert.equal(env.U.pkgToken(), "", "הסימון הוסר — הנוהל יוצא מהחבילה"); assert.deepEqual(env.calls.pkg, [t, ""]); assert.equal(await env.U.zipFile(), null);
+  setChk(env.$("soraZip"), true); assert.equal(env.U.pkgToken(), t, "אותו תוכן ← אותו אסימון"); assert.deepEqual(env.calls.pkg, [t, "", t]);
+  env.rev++; assert.equal(env.U.pkgToken(), "", "הבקשה השתנתה (S.rev) ← האישור בטל, גם לפני רענון הכרטיס"); assert.equal(await env.U.zipFile(), null, "ואין קובץ ישן");
+  env.U.refresh(); assert.deepEqual(env.calls.pkg, [t, "", t, ""], "הרענון מדווח את הביטול");
+  env.tickOk(); const t2 = env.U.pkgToken(); assert.match(t2, /^s\.sora1-/); assert.equal(t2, t, "אותו תוכן בקובץ ← אותו אסימון (גרסת הבקשה מטופלת בביטול האישור, לא באסימון)");
+  env.stale = true; env.U.refresh(); assert.equal(env.U.pkgToken(), "", "הטופס שונה מאז הבדיקות"); env.stale = false; env.U.refresh(); assert.equal(env.U.pkgToken(), t2);
+  env.authed = true; env.U.reset(); assert.equal(env.U.pkgToken(), "", "אחרי reset"); assert.equal(env.calls.pkg[env.calls.pkg.length - 1], "", "reset מדווח ריק");
+});
+test("pkgToken: אסימון שונה כשהמסמך שונה (ערך שהמטיס שינה + הצהרה תקפה), וריק כשיש שינוי בלי הצהרה — הנוהל אינו נכנס לחבילה עד שהמטיס מאשר", async () => {
+  const env = mkEnv(); await env.ready(); env.tickOk(); const t = env.U.pkgToken(); assert.ok(t);
+  env.chg("density", "3"); assert.equal(env.U.pkgToken(), "", "שינוי של המטיס בלי הצהרת אחריות ← לא בחבילה"); assert.equal(env.calls.pkg[env.calls.pkg.length - 1], "");
+  dlBtn(env).click(); setChk(env.$("soraDlgOk"), true); env.$("soraDlgGo").click(); await flush(40);
+  const t3 = env.U.pkgToken(); assert.ok(t3 && t3 !== t, "הצהרה תקפה ← אסימון שונה"); const z = await env.U.zipFile(); assert.equal(z.token, t3);
+  env.chg("density", "2"); assert.equal(env.U.pkgToken(), "", "ערך חדש מבטל את ההצהרה ← לא בחבילה");
+});
+test("pkgToken: בלי hook.pkg (ui.js ישן) או כשהוא זורק — הכרטיס ממשיך לעבוד; ללא הרשאה / עם דגל כבוי — ריק", async () => {
+  const env = mkEnv({ hooks: { pkg: () => { throw new Error("x"); } } }); await env.ready(); assert.doesNotThrow(() => env.tickOk()); assert.ok(env.U.pkgToken()); assert.ok(await env.U.zipFile());
+  const env2 = mkEnv({ hooks: { pkg: undefined } }); await env2.ready(); assert.doesNotThrow(() => env2.tickOk()); assert.ok(env2.U.pkgToken());
+  const off = mkEnv({ cfg: Object.assign(clone(cfg0), { features: Object.assign({}, cfg0.features, { sora: false }) }) }); assert.equal(off.U ? off.U.pkgToken() : "", "");
+});
+test("הנוהל נשלח למשרד, ולכן אין בקובץ הערות למבקש: בלי ״הערות המערכת״, בלי ״למחיקה לפני השליחה״ ובלי הוראות; ההערות מוצגות בכרטיס בלבד (״דברים לבדוק בנוהל״)", async () => {
+  const env = mkEnv(); await env.ready(); env.tickOk(); const z = await env.U.zipFile(), xml = await docXml(z);
+  for (const bad of ["הערות המערכת", "למחיקה לפני", "תזכורת למבקש", "לבדיקה ולמחיקה", "יש לאמת", "יש לבדוק"]) assert.ok(!xml.includes(bad), "בקובץ: " + bad);
+  assert.ok(!/w:fill="FFF2CC"|w:color w:val="B00020"|w:color w:val="7C2D12"/.test(xml), "אין צבעי הערות מערכת");
+  const d = env.$("soraNotes"); assert.ok(d && d.tagName === "DETAILS" && d.open === false, "הקטע סגור כברירת מחדל"); assert.equal(txt(all(d, n => n.tagName === "SUMMARY")[0]), env.U.STR.notes);
+  const lis = all(d, n => n.tagName === "LI").map(txt); assert.deepEqual(lis, S.TEXT.pilotNotes, "אותה רשימה (מקור יחיד ב-sora.js)");
+  for (const li of lis) assert.ok(!xml.includes(li.slice(0, 40)), "ההערה אינה בקובץ: " + li.slice(0, 40));
+  assert.ok(!/office@icd\.org\.il/.test(txt(env.$("soraBox"))) && !/עורך דין|עו״ד|אישור משפטי/.test(txt(env.$("soraBox"))));
+});
+
+test("קובץ אחד זהה בכל מקום: אותו אסימון ← אותם בייטים בדיוק (גם אחרי כמה בניות, בשניות שונות); שינוי תוכן או איפוס ← קובץ חדש", async () => {
+  const env = mkEnv(); await env.ready(); env.tickOk();
+  const a = await env.U.zipFile(); await new Promise(r => setTimeout(r, 1100)); const b = await env.U.zipFile();
+  assert.ok(a && b && a.token === b.token); assert.equal(a.b64, b.b64, "בלי שינוי: אותם בייטים (חותמת הזמן שבקובץ לא מבדילה)");
+  setChk(env.$("soraZip"), false); assert.equal(await env.U.zipFile(), null); setChk(env.$("soraZip"), true); const c = await env.U.zipFile(); assert.equal(c.b64, a.b64, "אחרי הסרת הסימון והחזרתו — אותו קובץ");
+  env.chg("density", "3"); dlBtn(env).click(); setChk(env.$("soraDlgOk"), true); env.$("soraDlgGo").click(); await flush(40);
+  const d = await env.U.zipFile(); assert.ok(d && d.token !== a.token && d.b64 !== a.b64, "שינוי תוכן ← אסימון וקובץ חדשים");
+  env.U.reset(); assert.equal(await env.U.zipFile(), null, "אחרי איפוס אין קובץ");
 });
