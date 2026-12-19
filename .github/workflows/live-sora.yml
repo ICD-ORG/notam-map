@@ -1,0 +1,21 @@
+name: בדיקה חיה — נוהל סיכונים (ידנית)
+# מריצה את שאילתות הסריקה של כרטיס נוהל הסיכונים מול שרתי Overpass אמיתיים (הבדיקות הרגילות משתמשות ב-Overpass מדומה ולכן אינן תופסות שאילתה שהשרת דוחה).
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude-icd/**']
+    paths:
+      - '.github/live/**'
+      - '.github/workflows/live-sora.yml'
+permissions:
+  contents: read
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node .github/live/sora-live.mjs
