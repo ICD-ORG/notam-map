@@ -5728,7 +5728,7 @@ try {
       // שינוי בבקשה: ה-Word בארכיון (אסימון הלחיצה) עולה שוב, KML ותמונות לא (גיבוב זהה)
       await page.click("#incChecks"); await page.waitForTimeout(300);
       const z8 = await zipOnce();
-      check("ZIP אחרי שינוי בבקשה (דף הבדיקות): רק ה-Word עולה מחדש (אסימון הלחיצה השתנה); KML והתמונות — אותם בייטים, לא עולים", z8.nw.filter(x => /\.docx$/.test(x) && !x.startsWith("ZIP")).length === 1 && !z8.nw.some(x => /\.(kml|png|jpg)$/.test(x)), z8.nw.join(" | "));
+      check("ZIP אחרי שינוי בבקשה (דף הבדיקות): רק ה-Word (ואיתו טופס התיאומים, שנגזר מאותה לחיצה) עולה מחדש (אסימון הלחיצה השתנה); KML והתמונות — אותם בייטים, לא עולים", z8.nw.filter(x => /\.docx$/.test(x) && !x.startsWith("ZIP") && !/טופס תיאומים ואישורים/.test(x)).length === 1 && z8.nw.filter(x => /טופס תיאומים ואישורים/.test(x)).length <= 1 && !z8.nw.some(x => /\.(kml|png|jpg)$/.test(x)), z8.nw.join(" | "));
       await ctx.close();
     });
 
