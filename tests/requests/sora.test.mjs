@@ -306,6 +306,32 @@ test("הגדרות: ערכי ברירת המחדל של כלי הטיס, פסי 
 });
 
 /* ---------- שאילתות הסריקה ---------- */
+// מבנה Overpass QL (נתפס רק מול שרת אמיתי: שרתי Overpass דוחים ב-HTTP 400 איחוד שבו המשפט האחרון אינו מסתיים ב-";"): כל סוגר סוגר של איחוד חייב לבוא מיד אחרי ";", כל סוגר פותח של איחוד — בתחילת משפט, וכל משפט מסתיים ב-";"
+function qlProblems(q) {
+  const t = q.replace(/"(?:[^"\\]|\\.)*"/g, '""').replace(/\(around:[^)]*\)/g, "");   // בלי מחרוזות ובלי מסנני around — נשארים רק סוגריים של איחוד
+  const P = [];
+  if (!/^(\[[a-z:0-9]+\])+;/.test(t)) P.push("הגדרות פתיחה (out:json / timeout) חסרות או לא מסתיימות ב-;");
+  let depth = 0;
+  for (let i = 0; i < t.length; i++) {
+    const c = t[i], prev = t.slice(0, i).replace(/\s+$/, "").slice(-1);
+    if (c === "(") { if (!(prev === ";" || prev === "]" ) ) P.push("סוגר פותח לא בתחילת משפט במקום " + i); depth++; }
+    else if (c === ")") { if (prev !== ";") P.push("סוגר סוגר של איחוד לא אחרי ';' במקום " + i); depth--; if (depth < 0) P.push("סוגר סוגר עודף"); }
+  }
+  if (depth !== 0) P.push("סוגריים לא מאוזנים");
+  if (!t.replace(/\s+$/, "").endsWith(";")) P.push("השאילתה אינה מסתיימת ב-;");
+  return P;
+}
+test("buildScanQueries: מבנה Overpass QL תקין לכל שלוש השאילתות (איחוד שבו כל משפט מסתיים ב-;) — מעגל ונתיב", () => {
+  const route = mkRes({ R: 50, area: { kind: "route", pts: [[32, 34], [32.01, 34.01], [32.02, 34.01]], halfWidth: 50, lengthM: 2500 } });
+  for (const res of [mkRes(), route]) {
+    const q = S.buildScanQueries(res, cfg);
+    for (const k of ["buildings", "places", "venues"]) assert.deepEqual(qlProblems(q[k]), [], k + ": " + q[k]);
+  }
+  // הבודק עצמו תופס את הכשל האמיתי (איחוד בלי ";" לפני הסוגר הסוגר)
+  assert.notDeepEqual(qlProblems('[out:json][timeout:60];(node["a"](around:5,1,2);node["b"](around:5,1,2));out body;'), [], "בודק המבנה חייב לתפוס איחוד בלי ; אחרון");
+  assert.deepEqual(qlProblems('[out:json][timeout:60];(node["a"](around:5,1,2);node["b"](around:5,1,2););out body;'), []);
+});
+
 test("buildScanQueries: מעגל ונתיב, סימון around כמו ב-core.buildQueries, מגבלות מההגדרות", () => {
   const q = S.buildScanQueries(mkRes(), cfg);
   assert.deepEqual(Object.keys(q), ["buildings", "places", "venues"]);

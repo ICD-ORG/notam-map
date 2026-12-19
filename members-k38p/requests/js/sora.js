@@ -436,8 +436,8 @@
     const hi = Object.keys(PLACE_ROW).filter(k => PLACE_ROW[k] >= 3).join("|"), lo = Object.keys(PLACE_ROW).filter(k => PLACE_ROW[k] < 3).join("|");
     return {
       buildings: T + 'way["building"]' + ar(a.R) + ";out count;",
-      places: T + '(node["place"~"^(' + hi + ')$"]' + ar(a.R + ADJ_MAX_KM * 1000) + ';node["place"~"^(' + lo + ')$"]["population"]' + ar(a.R + ADJ_MAX_KM * 1000) + ");out body;",
-      venues: T + '(nwr["leisure"~"^(stadium|racetrack)$"]' + ar(a.R + sc.assemblyM) + ';nwr["tourism"="theme_park"]' + ar(a.R + sc.assemblyM) + ';nwr["amenity"="events_venue"]' + ar(a.R + sc.assemblyM) + ");out center tags;"
+      places: T + '(node["place"~"^(' + hi + ')$"]' + ar(a.R + ADJ_MAX_KM * 1000) + ';node["place"~"^(' + lo + ')$"]["population"]' + ar(a.R + ADJ_MAX_KM * 1000) + ";);out body;",
+      venues: T + '(nwr["leisure"~"^(stadium|racetrack)$"]' + ar(a.R + sc.assemblyM) + ';nwr["tourism"="theme_park"]' + ar(a.R + sc.assemblyM) + ';nwr["amenity"="events_venue"]' + ar(a.R + sc.assemblyM) + ";);out center tags;"
     };
   }
   const unwrap = x => (x && typeof x === "object" && !Array.isArray(x) && x.data && typeof x.data === "object" && Array.isArray(x.data.elements) ? x.data : x);

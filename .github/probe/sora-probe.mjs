@@ -16,15 +16,16 @@ const route = (pts, R) => ({ inp: { area: { kind: "route", pts, halfWidth: R } }
 
 out("== חלק א: בריאות שרתים (תל אביב, רדיוס 1000 מ') — שאילתה אחר שאילתה ==");
 const q0 = S.buildScanQueries(circle(32.0853, 34.7818, 1000), cfg);
+q0.placesOLD = q0.places.replace(";);out body;", ");out body;");   // הגרסה השבורה הקודמת (ללא ; אחרון באיחוד) — להשוואה מול שרת אמיתי
 for (const m of C.MIRRORS || ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.openstreetmap.fr/api/interpreter", "https://lz4.overpass-api.de/api/interpreter", "https://z.overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"]) {
-  for (const n of ["buildings", "places", "venues"]) {
+  for (const n of ["buildings", "places", "venues", "placesOLD"]) {
     const t0 = Date.now(); let rec = new URL(m).hostname + " " + n + ": ";
     try {
       const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 95000);
       const r = await withUA(m, { method: "POST", body: "data=" + encodeURIComponent(q0[n]), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal });
       const txt = await r.text(); clearTimeout(tm);
       let j = null; try { j = JSON.parse(txt); } catch (e) { /* לא JSON */ }
-      rec += "HTTP " + r.status + " " + (Date.now() - t0) + "ms " + txt.length + "B" + (j ? " elements=" + (j.elements || []).length + " ts=" + (j.osm3s && j.osm3s.timestamp_osm_base) + (j.remark ? " remark=" + String(j.remark).slice(0, 120) : "") + (n === "buildings" && j.elements && j.elements[0] ? " ways=" + (j.elements[0].tags || {}).ways : "") : " NOT-JSON: " + txt.replace(/\s+/g, " ").slice(0, 160));
+      rec += "HTTP " + r.status + " " + (Date.now() - t0) + "ms " + txt.length + "B" + (j ? " elements=" + (j.elements || []).length + " ts=" + (j.osm3s && j.osm3s.timestamp_osm_base) + (j.remark ? " remark=" + String(j.remark).slice(0, 120) : "") + (n === "buildings" && j.elements && j.elements[0] ? " ways=" + (j.elements[0].tags || {}).ways : "") : " NOT-JSON: " + txt.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim().slice(0, 220));
     } catch (e) { rec += "ERR " + (Date.now() - t0) + "ms " + (e && e.cause && e.cause.code || e.message); }
     out(rec); await sleep(2500);
   }
@@ -49,4 +50,5 @@ for (const [name, res] of AREAS) {
 }
 const summary = lines.join("\n");
 fs.writeFileSync("probe-result.txt", summary);
-console.log("::notice title=sora-probe::" + summary.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A").slice(0, 60000));
+const esc = x => x.replace(/%/g, "%25").replace(/\r/g, "%0D").replace(/\n/g, "%0A");
+for (let i = 0, k = 1; i < summary.length; i += 3000, k++) console.log("::notice title=sora-probe " + k + "::" + esc(summary.slice(i, i + 3000)));
