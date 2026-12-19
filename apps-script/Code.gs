@@ -50,7 +50,7 @@ var CFG = {
   MAX_COPIES_PER_HOUR_ALL: 120,  // ... ובסך הכול לכל המערכת (לא נמוכה מ-60: עיון בעותקים הוא הפעולה השכיחה, ומאה מטיסים לא אמורים לחסום זה את זה)
   MAX_SEND_ATTEMPTS_PER_HOUR: 40, // ניסיונות שליחה שהגיעו עד MailApp (גם כושלים) לכל משתמש — שליחה שנכשלה אינה צורכת את הדליים למעלה, אבל לולאת ניסיונות לא תציף את היומן
   MAIL_QUOTA_RESERVE: 20,        // רזרבה במכסת המיילים היומית של גוגל (נמענים) שעותקים אינם צורכים — כדי שהשליחה האמיתית למשרד וקודי ההרשמה לא יורעבו
-  FEATURES: ['sendTarget', 'orgSplit', 'advView', 'myRequests', 'recheck', 'mailSkipsCoord'],      // יכולות שהשרת מדווח עליהן ללקוח (שרת ישן לא מדווח — והלקוח משבית "שלח רק לעצמי"; בלי orgSplit הלקוח גוזר את סוג החשבון מ-role ואינו שולח שם שולח; בלי advView אין שדה adv והלקוח נשאר עם ברירת המחדל לפי סוג החשבון; בלי myRequests אין "הבקשות שלי" (myRequests/getRequest); בלי recheck אין בדיקה חוזרת (saveRecheck); בלי mailSkipsCoord הלקוח אינו שומר את טופס התיאומים בתיקיית הבקשה — כי שרת ישן היה מצרף אותו למייל למשרד נוטאם (folderFiles_ מדלג עליו רק בשרת החדש))
+  FEATURES: ['sendTarget', 'orgSplit', 'advView', 'myRequests', 'recheck', 'mailSkipsCoord', 'clientLog'],      // יכולות שהשרת מדווח עליהן ללקוח (שרת ישן לא מדווח — והלקוח משבית "שלח רק לעצמי"; בלי orgSplit הלקוח גוזר את סוג החשבון מ-role ואינו שולח שם שולח; בלי advView אין שדה adv והלקוח נשאר עם ברירת המחדל לפי סוג החשבון; בלי myRequests אין "הבקשות שלי" (myRequests/getRequest); בלי recheck אין בדיקה חוזרת (saveRecheck); בלי mailSkipsCoord הלקוח אינו שומר את טופס התיאומים בתיקיית הבקשה — כי שרת ישן היה מצרף אותו למייל למשרד נוטאם (folderFiles_ מדלג עליו רק בשרת החדש))
   MAX_MAIL_BYTES: 24 * 1024 * 1024,
   LOG_NAME: '_יומן בקשות.json',
   LOG_MAX: 2000,           // יעד רך: מעבר לכך נמחקות רק הישנות ביותר שלא נשלחו חי ולא נגעו בהן LOG_KEEP_DAYS ימים; כשהכול מוגן היומן פשוט גדל
@@ -70,6 +70,10 @@ var CFG = {
   MAX_MYREQ_ROWS: 50,            // שורות ב"הבקשות שלי" (החדשות ביותר)
   MAX_MYREQ_ROWS_ADMIN: 100,     // ... למנהל (כולל all / user)
   MAX_MYREQ_PER_HOUR: 60,        // קריאות myRequests בשעה לכל משתמש
+  // --- יומן תקלות מהדף (clientLog): הדף מדווח שהכנת טיוטה / שליחה / שמירה נכשלה — כדי שהסיבה תהיה גלויה לבעל המערכת בלי לשאול את המטיס מה הוצג לו. שורה לכל תקלה בקובץ טקסט אחד בתיקייה הראשית
+  CLIENT_LOG_NAME: '_יומן תקלות בדף.txt',
+  MAX_CLIENT_LOGS_PER_HOUR: 30,  // דיווחים בשעה לכל משתמש (מעבר לכך מתעלמים בשקט)
+  CLIENT_LOG_MAX_CHARS: 60000,   // גודל הקובץ: כשחורגים נמחקות השורות הישנות
   MAX_RECORD_BYTES: 600000,      // גודל מרבי של קובץ "נתוני הבקשה" ש-getRequest מוכנה לקרוא (תחת הנעילה)
   MAX_RECORD_SCAN_FILES: 80,     // כמה קבצים בתיקיית הבקשה getRequest סורקת בחיפוש קובץ נתוני הבקשה (תיקייה מנופחת לא נסרקת עד הסוף)
   MAX_RECORD_READS_PER_HOUR: 30, // קריאות getRequest בשעה לכל משתמש (מנהל פטור)
@@ -1209,6 +1213,23 @@ var ACTIONS = {
     } catch (e4) { /* הסימון אינו חיוני */ }
     // כתובת הארגון לא מוחזרת ללקוח אלא לחשבון ארגוני (to/cc של מטיס מכילים רק את כתובת המבקש וכתובות משרד נוטאם; ה-BCC לא מוחזר). adminCopy = כתובת הארגון בין הנמענים (בכל תפקיד)
     return { ok: true, mode: mode, target: target, to: shownTo, cc: shownCc, adminCopy: [].concat(plan.to, plan.cc, plan.bcc).some(function (x) { return String(x).toLowerCase() === orgA; }), from: sender, files: c.names, sentAt: t };
+  },
+
+  // יומן תקלות מהדף: דיווח אחד על תקלה בהכנת טיוטה / שליחה / שמירה / ZIP. הוא רק כותב שורה לקובץ טקסט בתיקייה הראשית — לא קורא, לא משנה ולא שולח דבר אחר. כל שדה נחתך ומנוקה משורות חדשות; מוגבל בקצב (לכל משתמש) ובגודל (הישן נמחק).
+  // תיעוד בלבד: חריגה או חריגת קצב אינן מחזירות שגיאה לדף (הדף ממילא אינו ממתין לתשובה)
+  clientLog: function (r) {
+    var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
+    if (readRateHit_('clog', a.name, CFG.MAX_CLIENT_LOGS_PER_HOUR)) return { ok: true, logged: false };
+    var clean = function (v, n) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, n); };
+    var stage = ({ draft: 1, send: 1, save: 1, zip: 1, backup: 1 })[String(r.stage)] === 1 ? String(r.stage) : 'other';
+    var line = [Utilities.formatDate(new Date(now_()), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm:ss'), clean(a.name, 40), stage, clean(r.code, 60), clean(r.msg, 300), clean(r.ua, 160)].join(' | ');
+    try {
+      var root = DriveApp.getFolderById(CFG.ROOT_FOLDER_ID), it = root.getFilesByName(CFG.CLIENT_LOG_NAME), f = it.hasNext() ? it.next() : null;
+      var text = (f ? String(f.getBlob().getDataAsString('UTF-8')).replace(/\s+$/, '') + '\n' : '') + line + '\n';
+      while (text.length > CFG.CLIENT_LOG_MAX_CHARS) { var k = text.indexOf('\n'); if (k < 0 || k >= text.length - 1) break; text = text.slice(k + 1); }
+      if (f) f.setContent(text); else root.createFile(CFG.CLIENT_LOG_NAME, text, 'text/plain');
+      return { ok: true, logged: true };
+    } catch (err) { return { ok: true, logged: false }; }
   },
 
   // ----- שלב ב׳: "הבקשות שלי" ובדיקה חוזרת. רק מוסיפות פעולות: שמירה ושליחה (saveBegin / saveFile / saveEnd / sendRequest) לא נוגעות בשום שדה או קובץ שהפעולות האלה כותבות -----

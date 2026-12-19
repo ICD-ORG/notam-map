@@ -219,7 +219,9 @@
   // כללי פרק ב-09 שמוצגים בדף הבדיקות: כל כלל בשורה נפרדת (הכותרת ניטרלית וקבועה; ה-ref בעמודת המקור והציטוט בתוצאה)
   const RULE_ROWS = [["4א", "הפעלה במרחב מבוקר אזרחית"], ["5ה1", "הפרדות מופחתות לכטב״ם בקשר עין"], ["6ד", "תכנית טיסה ואישור יחידת הנת״א בסגירה מאושרת"], ["7ב", "הודעה ליחידת הנת״א"],
     ["7ג", "מרחק מגבול אזור הפעילות שאושר"], ["7ד", "הפעלה באזור פיקוח שדה תעופה או בתחום אווירי של מנחת"], ["7ה", "הפעלה בקשר עין ללא סגירה אווירית"], ["7ח", "הפעלה שמחייבת בקשת סגירה אווירית"]];
-  function buildChecks(res, data, cfg) {
+  const CHECKS_CAVEAT = "המערכת בדקה את הבקשה מול המידע שברשותה בלבד ואינה מחליפה סקירה של המבקש. לפני ההגשה יש לעבור על כל הבקשה ולוודא שהיא תתקבל.";
+  // כל שורה: [בדיקה, מקור, תוצאה (HTML), חריג?]. האיבר הרביעי (רק כשהוא true) מסמן ״חריג״: סכנה ממשית באזור, או משהו שהמערכת אינה יכולה לענות עליו — דף הבדיקות שב-Word ובמסך (docxModel עם exceptionsOnly) מציג רק שורות כאלה. מי שקורא רק את שלושת האיברים הראשונים (המודל המלא, הבדיקה החוזרת) אינו מושפע
+  function buildChecksX(res, data, cfg) {
     const R = res.R, th = cfg.thresholds, inp = res.inp, rows = [];
     const z17 = x => x.src === "a17", zin = res.zones.inside, znear = res.zones.near;
     const zdata = data.zones || {}, gen = zdata.general && zdata.general.LLU;
@@ -236,12 +238,12 @@
     else aLines.push(muted("טווח הבדיקה: חפיפה — בתוך הסגירה (" + RW(res) + "); בקרבה — " + E(nearRange) + "."));
     // ההגדרה במלואה, כלשונה (כולל סימוני […] של המקור, חובת יצירת הקשר עם שירות בתי הסוהר והאישור בכתב); רק מרכאות ה-ASCII העוטפות שבקובץ הנתונים מוסרות, כדי שלא יוכפלו
     if (lluShown) aLines.push("הגדרת LLU: " + quote(String(gen.text).trim().replace(/^"/, "").replace(/"$/, "")));
-    rows.push(["אזורים אסורים, מוגבלים ומסוכנים (LLP, LLR, LLD, LLU) ובלונים מעוגנים", uniq([a17edition].concat(a_all.map(z => z.pmtRef), lluShown ? [gen.ref] : [])).join(" · "), numbered(aLines)]);
+    rows.push(["אזורים אסורים, מוגבלים ומסוכנים (LLP, LLR, LLD, LLU) ובלונים מעוגנים", uniq([a17edition].concat(a_all.map(z => z.pmtRef), lluShown ? [gen.ref] : [])).join(" · "), numbered(aLines), a_all.length > 0]);
     // חפיפה/קרבה לאזור א-17: מסלול הבקשה לחריגה (בלי להחליט עבור המבקש אם נדרש פטור) — כל הנחיה בשורה נפרדת
     if (a_all.length) {
       const r11 = rule09(data, "A11-3ג"), r17 = rule09(data, "A17-5");
-      if (r11) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-11)", r11.ref, quote(r11.text)]);
-      if (r17) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-17)", r17.ref, numbered([quote(r17.text), E("המערכת אינה קובעת אם נדרשת חריגה — ההחלטה והפנייה לרת״א הן של המבקש.")])]);
+      if (r11) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-11)", r11.ref, quote(r11.text), true]);
+      if (r17) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-17)", r17.ref, numbered([quote(r17.text), E("המערכת אינה קובעת אם נדרשת חריגה — ההחלטה והפנייה לרת״א הן של המבקש.")]), true]);
     }
     // פרק ב-09 — אזורי טיסה לכטב״ם (חובה: מוצג תמיד, גם כשאין אזור בקרבה)
     {
@@ -260,7 +262,7 @@
     // קשר עין: בסגירה ייעודית הוא חובה (ב-09 סעיף 3(ג)); בקשה "ללא קשר עין" מחייבת הסדר מיוחד שהמערכת אינה יכולה לאמת
     { const r3 = rule09(data, "3ג");
       rows.push(["קשר עין בסגירה ייעודית (פרק ב-09 סעיף 3(ג))", (r3 && r3.ref) || "פרק ב-09",
-        inp.vlos ? "הבקשה מציינת: קיים קשר עין." : numbered(["<b>הבקשה מציינת: ללא קשר עין.</b>", r3 ? quote(r3.text) : "", E("המערכת אינה יכולה לוודא אם הדבר מצוין בתעודת כושר הטיסה של כלי הטיס או באישור המנהל.")])]); }
+        inp.vlos ? "הבקשה מציינת: קיים קשר עין." : numbered(["<b>הבקשה מציינת: ללא קשר עין.</b>", r3 ? quote(r3.text) : "", E("המערכת אינה יכולה לוודא אם הדבר מצוין בתעודת כושר הטיסה של כלי הטיס או באישור המנהל.")]), !inp.vlos]); }
     // כללי ב-09 החלים על כל הפעלה/סגירה — כל כלל בשורה נפרדת, בלי לחשב עבור המבקש אם נדרשת סגירה או אם חל פטור
     { const shown = RULE_ROWS.map(([id, title]) => ({ r: rule09(data, id), title })).filter(x => x.r);
       shown.forEach(x => rows.push([x.title, x.r.ref, quote(x.r.text)]));
@@ -270,11 +272,11 @@
     const matches = matchUnmapped(data.inpa && data.inpa.unmapped, res.osmProtected.filter(p => p.d <= R + th.near_zone_m));
     const nLines = n_in.map(z => zoneLine(z, "חפיפה")).concat(n_near.map(z => zoneLine(z, "בקרבת הסגירה")),
       matches.map(m => "<b>אתר בנספח ה׳ ללא גבולות בקובץ, שזוהה לפי שם ב-OpenStreetMap:</b> " + E(m.site.id + " ״" + m.site.name + "״ (" + m.osm.name + ", " + C.fmtDist(m.osm.d) + ")")));
-    rows.push(["שמורות טבע וגנים לאומיים", (data.inpa && data.inpa.edition) || "", numbered(nLines.length ? nLines : ["אין שמורת טבע או גן לאומי בחפיפה לסגירה או בטווח " + C.fmtDist(R + th.near_zone_m) + " " + FROMTO(res) + "."])]);
+    rows.push(["שמורות טבע וגנים לאומיים", (data.inpa && data.inpa.edition) || "", numbered(nLines.length ? nLines : ["אין שמורת טבע או גן לאומי בחפיפה לסגירה או בטווח " + C.fmtDist(R + th.near_zone_m) + " " + FROMTO(res) + "."]), nLines.length > 0]);
     // מנחתים חקלאיים
     const ag = res.agri;
     rows.push(["מנחתים חקלאיים", (data.agri && data.agri.edition) || "",
-      ag.length ? (ag[0].d - R <= (th.agri_near_m || 3000) ? "<b>בקרבת הסגירה:</b> " : "אין בסביבה. ") + "הקרוב ביותר: " + E(ag[0].name) + " (" + E(ag[0].ops.join(" / ")) + "), " + C.fmtDist(ag[0].d) + "." : "אין נתונים."]);
+      ag.length ? (ag[0].d - R <= (th.agri_near_m || 3000) ? "<b>בקרבת הסגירה:</b> " : "אין בסביבה. ") + "הקרוב ביותר: " + E(ag[0].name) + " (" + E(ag[0].ops.join(" / ")) + "), " + C.fmtDist(ag[0].d) + "." : "אין נתונים.", ag.length > 0 && ag[0].d - R <= (th.agri_near_m || 3000)]);
     // סריקת סביבה: כותרת מודגשת ואחריה פריט בשורה (הפריטים ממוספרים כבר לפי מספר המפה), שורת בלון אם יש, ושורה אפורה אחרונה עם היקף הסריקה
     const osmBase = data.near && data.near.osm3s && data.near.osm3s.timestamp_osm_base;
     const siteR = R + th.site_near_m;
@@ -285,7 +287,7 @@
         group("בקרבת האזור (עד " + RW2(res) + "):", res.nearScan.ring, "אין."),
         group("אתרים ותשתיות נוספים (עד " + C.fmtDist(siteR) + " " + FROMTO(res) + "):", res.nearScan.near, "אין."),
         balloons.length ? "<b>בלון:</b> " + E(balloons.map(i => i.title + " — " + dLabel(i.d)).join("; ")) + ". גובה העלאה, שעות הפעלה ואופן העיגון אינם מופיעים ב-OpenStreetMap — יש לוודא מול מפעיל הבלון." : "",
-        muted("(מכשולים — עד " + C.fmtDist(2 * R) + " " + FROMTO(res) + ": מגדלים, תרנים, ארובות, עגורנים, קווי ועמודי חשמל, תחנות משנה, רכבלים, מבנים בגובה 20 מ׳ ומעלה או 6 קומות ומעלה. אתרים ותשתיות — עד " + C.fmtDist(siteR) + ": תשתיות שדה תעופה ומנחתים, אזורים צבאיים, כבישים מהירים/ראשיים, מסילות, בתי חולים, בתי סוהר, משטרה, אצטדיונים.)")].filter(Boolean).join("<br>")]);
+        muted("(מכשולים — עד " + C.fmtDist(2 * R) + " " + FROMTO(res) + ": מגדלים, תרנים, ארובות, עגורנים, קווי ועמודי חשמל, תחנות משנה, רכבלים, מבנים בגובה 20 מ׳ ומעלה או 6 קומות ומעלה. אתרים ותשתיות — עד " + C.fmtDist(siteR) + ": תשתיות שדה תעופה ומנחתים, אזורים צבאיים, כבישים מהירים/ראשיים, מסילות, בתי חולים, בתי סוהר, משטרה, אצטדיונים.)")].filter(Boolean).join("<br>"), res.nearScan.inside.length + res.nearScan.ring.length > 0]);
     // מכשולים שידועים למבקש: הצלבה מול סריקת הסביבה לפי מילים בלבד (בלי מיקום) — פריט שלא נמצא מוצג למבקש כדי שיוסיף אותו ידנית
     { const KO_CAP = 5, list = (arr, f) => arr.slice(0, KO_CAP).map(f).join("; ") + (arr.length > KO_CAP ? "; ועוד " + (arr.length - KO_CAP) : "");
       const km = C.matchKnownObstacles(inp.knownObstacles, res.nearScan);
@@ -297,15 +299,15 @@
         return head + "לא נמצא בסריקה (מכשולים נסרקים עד " + C.fmtDist(2 * R) + " " + FROMTO(res) + " ואתרים עד " + C.fmtDist(siteR) + "). ייתכן שאינו ממופה ב-OpenStreetMap או שהוא מחוץ לטווח; אם הוא בטווח, יש להוסיפו ידנית בסעיף ״סקירה אנושית ותוספות״.";
       });
       rows.push(["מכשולים שידועים למבקש", "הוזן ע״י המבקש; הצלבה מול סריקת הסביבה (לפי מילים בלבד)",
-        km.length ? koLines.join("<br>") + "<br>" + muted("ההצלבה לפי מילים בלבד, בלי מיקום — אינה תחליף לסימון ידני.") : "המבקש לא הזין מכשולים נוספים."]); }
+        km.length ? koLines.join("<br>") + "<br>" + muted("ההצלבה לפי מילים בלבד, בלי מיקום — אינה תחליף לסימון ידני.") : "המבקש לא הזין מכשולים נוספים.", km.some(k => !k.found.length && !k.census.length)]); }
     // שדות תעופה — כל שדה/מנחת בשורה
     const af = res.airfields.filter(a => a.type === "aerodrome").slice(0, 3), hp = res.airfields.filter(a => a.type !== "aerodrome").slice(0, 2);
     rows.push(["שדות תעופה ומנחתים בסביבה (עד " + C.fmtDist(th.airfield_scan_m) + (isRoute(res) ? " מציר הנתיב" : "") + ")", "OpenStreetMap",
       numbered((af.length ? af.map(a => "<b>שדה תעופה:</b> " + E((a.name || "ללא שם") + (a.icao ? " (" + a.icao + ")" : "") + " — " + C.fmtDist(a.d))) : ["שדות תעופה: אין בטווח."])
-        .concat(hp.map(a => "<b>מנחת מסוקים:</b> " + E((a.name || "ללא שם") + " — " + C.fmtDist(a.d)))))]);
+        .concat(hp.map(a => "<b>מנחת מסוקים:</b> " + E((a.name || "ללא שם") + " — " + C.fmtDist(a.d))))), res.airfields.some(a => a.d <= R + (th.airfield_near_m || 1000))]);
     // גבולות
     rows.push(["קרבה לגבול מדינה (פמ״ת א-17 סעיף 4)", "OpenStreetMap",
-      res.borders.length ? numbered(res.borders.map(b => E("גבול " + b.name + ": " + C.fmtDist(b.d) + " " + FROM(res) + " (מגבלה: " + b.km + " ק״מ) — " + (b.violates ? "הסגירה נכנסת לרצועה" : "הסגירה מחוץ לרצועה") + "."))) : "אין גבול מצרים/סוריה/לבנון בטווח " + C.fmtDist(res.borderScanM || th.border_scan_m) + "."]);
+      res.borders.length ? numbered(res.borders.map(b => E("גבול " + b.name + ": " + C.fmtDist(b.d) + " " + FROM(res) + " (מגבלה: " + b.km + " ק״מ) — " + (b.violates ? "הסגירה נכנסת לרצועה" : "הסגירה מחוץ לרצועה") + "."))) : "אין גבול מצרים/סוריה/לבנון בטווח " + C.fmtDist(res.borderScanM || th.border_scan_m) + ".", res.borders.some(b => b.violates)]);
     // נוטמים: סגירות אוויריות עד notam_near_m מקצה הסגירה; מכשולים שפורסמו בנוטם עד site_near_m — שורה לנוטם
     const fetched = data.notamFetchedIso ? data.notamFetchedIso.replace("T", " ").slice(0, 16) + " UTC" : "";
     const nh = res.notams.hits, nob = res.notams.obstacles || [], ex = res.notams.excluded || [];
@@ -321,9 +323,11 @@
     rows.push(["סגירות אוויריות בנוטמים (עד " + C.fmtDist(th.notam_near_m) + " מקצה הסגירה) ומכשולים שפורסמו", "נוטמים שנמשכו " + fetched,
       numbered((nh.length ? nh.map(n => line(n)) : ["אין סגירה אווירית בתוקף בחלון הפעילות במרחק עד " + C.fmtDist(th.notam_near_m) + " מקצה הסגירה."])
         .concat(nob.length ? nob.map(n => line(n, "מכשול שפורסם בנוטם")) : ["מכשולים שפורסמו בנוטם עד " + C.fmtDist(th.site_near_m) + " מקצה הסגירה: אין."],
-          exParts.length ? [muted("לא נכללו (אינם סגירה אווירית בטווח): " + E(exParts.join(" · ")) + ".")] : []))]);
+          exParts.length ? [muted("לא נכללו (אינם סגירה אווירית בטווח): " + E(exParts.join(" · ")) + ".")] : [])), nh.length + nob.length > 0]);
     return rows;
   }
+  // buildChecks: שלושה איברים לשורה, כמו תמיד (הבדיקות והמודל המלא לא רואים את דגל החריג); buildChecksX: אותן שורות עם הדגל כאיבר רביעי — רק docxModel עם exceptionsOnly משתמש בו
+  const buildChecks = (res, data, cfg) => buildChecksX(res, data, cfg).map(r => r.slice(0, 3));
 
   /* ---------- דוח כיסוי: מה נסרק ומה נמצא (מצאי מלא), כולל מה שלא נכנס לטופס ---------- */
   function buildCoverage(res, data, cfg) {
@@ -457,7 +461,7 @@
       includeChecks: !!o.includeChecks,
       checkPoint: C.dmsLat(inp.lat) + " " + C.dmsLon(inp.lon) + " · ירוק: " + res.R + " מ׳ · כתום: עד " + 2 * res.R + " מ׳ · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)",
       visitNote: visitNoteHtml(res),
-      checks: buildChecks(res, data, cfg).map(r => [r[0], r[1], r[2]]).concat(advisoryRows(o, cfg, data)),
+      checks: (o.exceptionsOnly ? buildChecksX(res, data, cfg).filter(r => r[3]) : buildChecks(res, data, cfg)).map(r => [r[0], r[1], r[2]]).concat(advisoryRows(o, cfg, data), o.exceptionsOnly && Array.isArray(o.soraRows) ? o.soraRows.map(r => [r[0], r[1], r[2]]) : []),   // exceptionsOnly: רק שורות מסומנות כחריג (איבר רביעי true ב-buildChecks) + הודעות + חריג SORA
       coverage: (function () { const c = buildCoverage(res, data, cfg); return { groups: c.groups, censusOnly: c.censusOnly.map(i => ({ title: i.title, dist: dLabel(i.d) })), censusMore: c.censusMore }; })(),
       dayNightHead: ["תאריך", "זריחה", "שקיעה", "שעות יום בחלון", "שעות לילה בחלון"],
       dayNight: res.sun.map(r => ["יום " + r.dayName + " " + C.ddmmyyyy(r.date), r.sunrise, r.sunset, C.fmtHM(r.dayMin), C.fmtHM(r.nightMin)]),
@@ -471,6 +475,12 @@
       // שלוש שורות (\n; docx.js מפצל לפסקאות): סיכום בעברית, ואז התחלה וסוף — כל אחת מסתיימת בגוש לטיני אחד (P1/P5 ונ.צ.) בלי סוגריים ובלי מפריד אחריו, כי ב-Word מפריד או סוגר שאחרי ריצה לטינית נכנס לתוכה והשורה מתהפכת
       model.checkPoint = "נתיב: " + a.pts.length + " נקודות · אורך " + routeKm(res) + " ק״מ · ירוק: " + res.R + " מ׳ מכל צד של הציר · כתום: עד " + 2 * res.R + " מ׳ מהציר · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)\nהתחלה: P1 " + dmsText(a.pts[0]) + "\nסוף: P" + a.pts.length + " " + dmsText(last);
       model.pointHeading = "הנתיב"; model.itemsDistHead = "מרחק מהציר";
+    }
+    // דף הבדיקות כ״חריגים בלבד״ (ui.js): בלי הנקודה, המצאי, יום/לילה וסעיף ההגשה — רק מה שדורש תשומת לב, ושורת הסתייגות כללית אחת. בלי חריגים ← checksNone: אין דף בדיקות כלל (docx.js) ובמסך שורה אחת ״אין ממצאים״
+    if (o.exceptionsOnly) {
+      model.exceptionsOnly = true; model.coverage = null; model.dayNight = []; model.summary = []; model.submission = ""; model.submissionHead = "";
+      model.checksHead = "חריגים שנמצאו"; model.checksCaveat = CHECKS_CAVEAT;
+      model.checksNone = !(model.checks.length || model.visitNote);   // ״אישור סקירה אנושית״ לבדו אינו סיבה לדף
     }
     if (o.markChecks) model.markChecks = true;   // ui.js: דף הבדיקות שב-Word מסומן בצבע ל"למחיקה לפני שליחה" + תזכורת בראש המסמך (docx.js). בלי האפשרות — המודל והקובץ כמו קודם
     // הכביש הקרוב ביותר (best-effort; נמדד כמו שאר הפריטים — מהנקודה / מציר הנתיב). נכנס למודל רק כשנמצא, כך שמודל בלי כביש זהה לקודם

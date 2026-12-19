@@ -23,7 +23,7 @@ test("index.html: מתג סוג האזור (רדיו, מעגל כברירת מח
 });
 
 test("index.html: כותרת המפה והמקרא — נוסח המעגל בדיוק כמו תמיד (עם מזהים להחלפה), פס הכלים מעל המפה מחוץ להדפסה, ו-e_route בתוך תיבת הנתיב ליד שדות הקלט", () => {
-  assert.ok(html.includes('<h2 id="mapTitle">2 · מפה — לחצו כדי לסמן את מרכז הסגירה</h2>'));
+  assert.ok(html.includes('<h2 id="mapTitle">1 · מפה — לחצו כדי לסמן את מרכז הסגירה</h2>'));
   assert.ok(html.includes('<span><i style="background:#22c55e"></i><span id="lgGreen">רדיוס הסגירה</span></span><span><i style="background:#ff9500"></i><span id="lgOrange">עד פי 2 מהרדיוס</span></span>'));
   const iBar = html.indexOf('id="routeBar"'), iMap = html.indexOf('<div id="map">'), iSum = html.indexOf('id="pointSummary"');
   assert.ok(iBar > 0 && iBar < iMap && iMap < iSum, "הפס מעל המפה"); assert.match(html, /<div id="routeBar" class="nonprint" hidden>/);

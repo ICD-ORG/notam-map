@@ -1019,7 +1019,7 @@ function pilotUser(env, email = "pilot@example.com", user = "dana.pilot") {
 const sendTo = (env, token, folderId, extra) => env.call({ action: "sendRequest", expectMode: modeOf(env), token, folderId, subject: "בקשה — נושא", body: "גוף", ...extra });
 const rcpts = v => (v === undefined || v === "" ? [] : String(v).split(","));   // רשימת נמענים כפי שנמסרה ל-MailApp
 const SELF_PREFIX = "[עותק לעצמי — לא נשלח למשרד נוטאם] ", TEST_PREFIX = "[בדיקה — לא נשלח למשרד נוטאם] ";
-const SENDER_SUFFIX = " — דרך מערכת בקשות הטיסה", ORG_NAME = "הארגון הישראלי לרב להב", FEATURES = ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord"];
+const SENDER_SUFFIX = " — דרך מערכת בקשות הטיסה", ORG_NAME = "הארגון הישראלי לרב להב", FEATURES = ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord", "clientLog"];
 
 for (const [mode, target, want] of [
   ["test", "office", { to: ["pilot@example.com"], cc: [], prefix: TEST_PREFIX }],
@@ -2930,7 +2930,7 @@ test("README של השרת: כל קבוע CFG שמוזכר בו קיים בקו�
     assert.equal(cfg[k], v, k);
     assert.ok(readme.includes("`" + k + "`"), "README מזכיר את " + k);
   }
-  assert.deepEqual(Array.from(cfg.FEATURES), ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord"]);
+  assert.deepEqual(Array.from(cfg.FEATURES), ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord", "clientLog"]);
   for (const w of ["setAdv", "advView", "bad_adv", "advExplicit", "setOrg", "fromName", "orgSplit", "totals", "kind", "copyToIsOwner", "is_admin", "bad_org", "no_owner", "הארגון/", "מטיסים/<", "htmlBody"]) assert.ok(readme.includes(w), "README מזכיר את " + w);
 });
 
@@ -5253,4 +5253,23 @@ test("חבילת הבקשה: README מתעד את סדר הפריסה (שרת ק
   assert.ok(sec.indexOf("קודם השרת") < sec.indexOf("רק אחרי זה למזג"), "השרת לפני המיזוג");
   assert.ok(!/office@icd\.org\.il/.test(sec) && !/עורך דין/.test(sec));
   assert.ok(/עד 9/.test(readme), "ספירת קבצי הבקשה בתקרה מעודכנת");
+});
+
+/* ===== יומן תקלות מהדף (clientLog): תיעוד בלבד ===== */
+test("clientLog: דיווח תקלה = שורה אחת בקובץ טקסט בתיקייה הראשית (מנוקה מירידות שורה ונחתך); בלי כניסה נדחה; חריגת קצב מתעלמת בשקט; הקובץ אינו גדל בלי גבול", () => {
+  const { env, token } = bootstrapped();
+  const read = () => { try { return vm.runInContext('DriveApp.getFolderById(CFG.ROOT_FOLDER_ID).getFilesByName(CFG.CLIENT_LOG_NAME).next().getBlob().getDataAsString("UTF-8")', env.sandbox); } catch (e) { return null; } };
+  assert.equal(env.call({ action: "clientLog", stage: "send", code: "x" }).ok, false, "בלי token");
+  assert.equal(read(), null, "לא נוצר קובץ");
+  const r = env.call({ action: "clientLog", token, stage: "draft", code: "TypeError", msg: "שורה\nחדשה\r\n" + "x".repeat(900), ua: "Mozilla/5.0 (test)" });
+  assert.deepEqual(JSON.parse(JSON.stringify(r)), { ok: true, logged: true });
+  const t1 = read(); assert.equal(t1.trim().split("\n").length, 1, "שורה אחת בלבד"); assert.ok(/ \| itzik \| draft \| TypeError \| שורה חדשה /.test(t1), t1.slice(0, 200)); assert.ok(t1.length < 700, "השדות נחתכים");
+  env.call({ action: "clientLog", token, stage: "<script>", code: "c" }); assert.ok(/ \| other \| c \| /.test(read()), "שלב לא מוכר ← other");
+  for (let i = 0; i < 40; i++) env.call({ action: "clientLog", token, stage: "send", code: "n" + i });
+  const lines = read().trim().split("\n"); assert.ok(lines.length <= 2 + 28 + 2, "מוגבל בקצב לשעה: " + lines.length);
+  const cfg = vm.runInContext("CFG", env.sandbox); assert.equal(cfg.CLIENT_LOG_NAME, "_יומן תקלות בדף.txt"); assert.equal(cfg.MAX_CLIENT_LOGS_PER_HOUR, 30);
+  env.advance(2 * 3600000); vm.runInContext("CFG.CLIENT_LOG_MAX_CHARS = 400", env.sandbox);
+  for (let i = 0; i < 12; i++) env.call({ action: "clientLog", token, stage: "zip", code: "g" + i, msg: "y".repeat(60) });
+  const t2 = read(); assert.ok(t2.length <= 400, "נחתך לגודל המרבי: " + t2.length); assert.ok(t2.includes("g11") && !t2.includes("TypeError"), "הישן נמחק והחדש נשמר");
+  assert.ok(env.call({ action: "me", token }).features.includes("clientLog"));
 });

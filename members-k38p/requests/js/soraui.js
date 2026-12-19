@@ -394,6 +394,14 @@
     if (m.blocked || !m.feasible) return { kind: "no", icon: S0.no.icon, head: S0.no.head, sub: m.blocked ? (m.uas.length ? S0.no.subBlocked : S0.no.subNoAc) : S0.no.subCont };
     return m.warnings.length ? { kind: "warn", icon: S0.warn.icon, head: S0.warn.head, sub: S0.warn.sub } : { kind: "ok", icon: S0.ok.icon, head: S0.ok.head, sub: S0.ok.sub };
   }
+  // שורת חריג לדף הבדיקות (ב-Word ובמסך): רק כשנעשתה בדיקת SORA עדכנית והתוצאה אינה ירוקה (כתום = יש אזהרות, אדום = לא עומד בנוהל). ירוק / לא נבדק / בדיקה ישנה / שגיאות בטופס ← אין שורה
+  function exceptionRows() {
+    if (!st || staleNow()) return [];
+    const vm = safe(viewModel, null); if (!vm || vm.errs.length || !vm.m) return [];
+    const m = vm.m, V = verdictOf(m); if (V.kind === "ok") return [];
+    const warns = (Array.isArray(m.warnings) ? m.warnings : []).map(w => "• " + E(w));
+    return [["ניתוח נוהל הסיכונים SORA", "ניתוח SORA (אופציונלי)", "<b>" + E(V.head) + "</b> — " + E(V.sub) + (warns.length ? "<br>" + warns.join("<br>") : "")]];
+  }
   function renderSummary(vm, changes) {
     const m = vm.m, st0 = staleNow();
     const key = JSON.stringify([pilotJson(), vm.errs, !!m, m && [m.feasible, m.blocked, m.sail, m.finalMax, m.air.effective, m.warnings], st0, changes.length]);
@@ -409,7 +417,7 @@
     setHidden(view.errs, true);
     const vt = m.blocked ? STR.blocked : m.feasible ? STR.feasible : STR.infeasible;
     if (st0) { view.verdict.appendChild(DOC().createTextNode(STR.stale)); view.verdict.appendChild(h("div", { class: "small", text: vt })); }
-    else view.verdict.appendChild(h("span", { class: "sic", "aria-hidden": "true", text: V.icon }), h("div", { class: "sbody" }, h("div", { class: "sh" }, dashJoin(V.head)), h("div", { class: "ss" }, dashJoin(V.sub))));
+    else { view.verdict.appendChild(h("span", { class: "sic", "aria-hidden": "true", text: V.icon })); view.verdict.appendChild(h("div", { class: "sbody" }, h("div", { class: "sh" }, dashJoin(V.head)), h("div", { class: "ss" }, dashJoin(V.sub)))); }   // appendChild מקבל צומת אחד בלבד
     setText(view.opline, STR.op + ": " + (m.bvlos ? "BVLOS" : "VLOS") + " · גובה מרבי " + Math.round(m.heightM) + " מ׳ AGL");
     view.chips.appendChild(chip("GRC", m.finalMax != null ? String(m.finalMax) : "—", false));
     view.chips.appendChild(chip("ARC", m.air.effective.toUpperCase(), false));
@@ -797,5 +805,5 @@
   }
   const peek = () => ({ mounted, hasRes: !!res, scanning: !!run, failed: !!(fail && !run && !st), ready: !!st, busy: isBusy(), modal: !!modal, confirmed: !!st && (confirmedPlain() || declValid()), rows: view.rows.length });
   peek.refs = () => Object.keys(view).filter(k => view[k] && typeof view[k] === "object" && view[k].nodeType === 1).length + view.rows.length + view.names.length;   // כמה הפניות לצמתי DOM / שמות של התוצאה נשמרות (אחרי reset: 0)
-  return { hook, mount, update, refresh, reset, zipFile, pkgToken, E, STR, tune, peek };
+  return { hook, mount, update, refresh, reset, zipFile, pkgToken, exceptionRows, E, STR, tune, peek };
 });

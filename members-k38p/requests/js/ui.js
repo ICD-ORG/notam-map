@@ -1553,6 +1553,10 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     } catch (e) { /* שימור מצב בלבד */ }
   }
   // אפשרויות ל-O.docxModel (מסך ו-Word, אותו אובייקט): בלי הודעות / דגל כבוי ← {} והמודל זהה לזה שבלי התוספת
+  // שורת חריג SORA לדף הבדיקות (רק כשנעשתה בדיקת SORA עדכנית והתוצאה כתומה/אדומה); ריק בכל מקרה אחר, גם כשהכרטיס לא נטען
+  const soraRows = () => { try { const U = SUI(); return (U && S.res && U.exceptionRows && U.exceptionRows()) || []; } catch (e) { return []; } };
+  // חלק מאסימון הגיבוי (bkToken): תוכן שורת ה-SORA — Word שנבנה לפני בדיקת SORA לא יישאר ״עדכני״ אחריה. ריק כשאין שורה
+  function soraTok() { const t = JSON.stringify(soraRows()); if (t === "[]") return ""; let h = 5381; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; return "s" + (h >>> 0).toString(36); }
   const advOpts = () => { try { return advOn() && S.res && Array.isArray(S.adv) && S.adv.length ? { advisories: S.adv, advisoryAck: S.advAck } : {}; } catch (e) { return {}; } };
   // חלק מאסימון הגיבוי (bkToken): תוכן ההודעות והאישורים — גם נתיב ששכח clearOutcome לא יכנס לאותו אסימון עם Word שונה. ריק כשאין הודעות
   function advTok() {
@@ -1586,7 +1590,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // אפשרויות משותפות למסך ול-Word: שם ספק הרקע בכל תמונה (לכותרות), טקסט אישור הסקירה, והאם לכלול דף בדיקות
   function modelOpts(images) {
     const pn = {}; IMGS.forEach(m => { const x = S.imgs[m.k]; pn[m.k] = x ? ((M.PROVIDERS[x.provider] || {}).name || "") : ""; });
-    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, markChecks: true, review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
+    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, markChecks: true, exceptionsOnly: true, soraRows: soraRows(), review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
     mo.base = baseName();   // כותרת המסמך ב-Word נושאת את אותו שם בסיס כמו הקובץ (מבקש - מקום - תאריך הבקשה)
     return Object.assign(mo, partiesOpts(), advOpts());   // partiesOpts: עמוד ״דיווח לגורמים נוספים״ (ריק כשהדגל כבוי); advOpts: שורות ההודעות והתזכורות בדף הבדיקות — המסך וה-Word (אותו נתוני reportData) — ריק כשאין הודעות
   }
@@ -1621,7 +1625,16 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       (cov.censusOnly.length ? "<h3>" + n + ".1 פריטים נוספים שנמצאו בקרבה ואינם בטופס</h3><p>" + cov.censusOnly.map(i => esc(i.title + " — " + i.dist)).join("; ") + (cov.censusMore ? "; ועוד " + cov.censusMore + " פריטים" : "") + ".</p>" : ""); };
     const dn = mdl.dayNight.map(r => "<tr>" + r.map(c => "<td>" + esc(c) + "</td>").join("") + "</tr>").join("");
     const rv = reviewText(), visitNote = O.visitNoteHtml(res);   // הערות המבקש / ממצאי סיור: HTML מוכן (escaped) או ""
-    const p3 = "<div class='paper checks'><div class='hdr'><span>דף בדיקות</span><span>לא חלק מהטופס הרשמי</span></div>" +
+    // חריגים בלבד (mdl.exceptionsOnly): בלי הנקודה, המצאי, יום/לילה וההגשה — רק שורות החריגים, הסתייגות כללית אחת ואישור הסקירה; בלי חריגים — שורה אחת ״אין ממצאים״ (ב-Word אין דף כלל)
+    const hdr3 = "<div class='paper checks'><div class='hdr'><span>דף בדיקות</span><span>לא חלק מהטופס הרשמי</span></div>";
+    const p3ex = !mdl.exceptionsOnly ? "" : hdr3 +
+      (mdl.checksNone ? "<p><b>אין ממצאים.</b> לא נמצאו חריגים בבדיקות שהמערכת ביצעה.</p>" :
+        (visitNote ? "<p>" + visitNote + "</p>" : "") +
+        (chk ? secH(mdl.checksHead || "חריגים שנמצאו") + "<table class='t ck'><tr><th>#</th><th>בדיקה</th><th>מקור</th><th>תוצאה</th></tr>" + chk + "</table>" : "")) +
+      "<p><b>" + esc(mdl.checksCaveat || "") + "</b></p>" +
+      (!mdl.checksNone && rv ? secH("אישור סקירה אנושית") + "<p>" + esc(rv) + "</p>" : "") +
+      "<div class='foot'><span>" + esc(mdl.footer) + "</span></div></div>";
+    const p3 = mdl.exceptionsOnly ? "" : "<div class='paper checks'><div class='hdr'><span>דף בדיקות</span><span>לא חלק מהטופס הרשמי</span></div>" +
       secH(mdl.pointHeading || "הנקודה") + (res.area ? "<p>" + esc(mdl.checkPoint).replace(/\n/g, "<br>") + "</p>" : "<p><span dir='ltr'>" + esc(C.dmsLat(res.inp.lat) + " " + C.dmsLon(res.inp.lon)) + "</span> · ירוק: " + res.R + " מ׳ · כתום: עד " + 2 * res.R + " מ׳ · גובה " + C.trimNum(res.inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)</p>") +
       (visitNote ? "<p>" + visitNote + "</p>" : "") +
       secH("הבדיקות שבוצעו") + "<table class='t ck'><tr><th>#</th><th>בדיקה</th><th>מקור</th><th>תוצאה</th></tr>" + chk + "</table>" + covHtml() +
@@ -1631,7 +1644,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       "<div class='foot'><span>" + esc(mdl.footer) + "</span></div></div>";
     $("report").className = $("incChecks").checked ? "" : "nochecks";
     S.reportDraft = draft;   // הדוח נבנה עכשיו מהמצב הנוכחי: markReportDraft (בסוף refreshGate) מסיר את pendDraft
-    $("report").innerHTML = p1 + pImgs + (mdl.parties ? O.partiesHtml(mdl.parties) : "") + p3;   // עמוד ״דיווח לגורמים נוספים״ אחרי התמונות ולפני דף הבדיקות; אינו מושפע מ-nochecks
+    $("report").innerHTML = p1 + pImgs + (mdl.parties ? O.partiesHtml(mdl.parties) : "") + (mdl.exceptionsOnly ? p3ex : p3);   // עמוד ״דיווח לגורמים נוספים״ אחרי התמונות ולפני דף הבדיקות; אינו מושפע מ-nochecks
     const style = document.getElementById("nochecksStyle") || Object.assign(document.createElement("style"), { id: "nochecksStyle" });
     style.textContent = ".nochecks .paper.checks{display:none !important}"; document.head.appendChild(style);
     S.reportHtml = true;
@@ -1723,7 +1736,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   function bkReset() { if (bkInst) bkInst.reset(); bkLedger.clear(); bkBusy.clear(); bkOfferClear(); S.bk = null; S.bkMsg = ""; }
   // אסימון גרסה: ה-Word אינו דטרמיניסטי (חותמת זמן), ולכן קובץ שכבר גובה לא מועלה שוב רק כשהבקשה לא השתנתה — S.rev (כל עריכה), בניית התמונות מחדש, מוכנות, דף בדיקות ותצוגה מתקדמת (משנים את תוכן ה-Word).
   // האסימון נלקח ברגע הלחיצה, לפני שהקובץ נבנה (bkCtx), ולכן הוא קשור לתוכן: בנייה ששונתה באמצע נתפסת בבדיקת S.rev. קורא שלא לקח אותו בלחיצה (H.download של כרטיס ישן) מגובה לפי גיבוב הבייטים בפועל
-  const bkToken = () => [S.rev, S.buildSeq, S.ready ? 1 : 0, $("incChecks") && $("incChecks").checked ? 1 : 0, isAdv() ? 1 : 0, advTok()].join(".");
+  const bkToken = () => [S.rev, S.buildSeq, S.ready ? 1 : 0, $("incChecks") && $("incChecks").checked ? 1 : 0, isAdv() ? 1 : 0, advTok(), soraTok()].join(".");
   // הקשר הגיבוי של פעולה: נלקח ברגע הלחיצה / תחילת השמירה — מזהה הבקשה, שם המבקש והיום (ensureRid קובע אותם בשימוש הראשון במזהה), גרסת הבקשה, התוצאה והאסימון.
   // ההעלאה שבתור שולחת אותם כפי שנקבעו (backup.js לא קורא ל-ensureRid), ולכן בקשה שהוחלפה בינתיים לא מושכת אחריה קבצים של הקודמת ולא מטביעה מזהה חדש
   function bkCtx() {
@@ -1931,18 +1944,36 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       }
       if (out && bkOn() && !S.sending) bkShow(bkWork(), false);
       const g = await backupGate(files, c, { bound: true, abort: true });
-      if (!g.ok) { if (out) bkShow(bkLine("קובץ ה-ZIP לא הורד. ", g.message), true); return; }
+      if (!g.ok) { reportFail("backup", g.message || g.error, g.error); if (out) bkShow(bkLine("קובץ ה-ZIP לא הורד. ", g.message), true); return; }
       const blob = await zip.generateAsync({ type: "blob" }), name = baseName() + " — בקשה לסגירה אווירית.zip";
       if (S.rev !== rev0 || S.res !== res0) { if (out) { out.className = "small err"; out.textContent = "הבקשה שונתה בזמן הכנת הקובץ — לחצו שוב על ״שמור הכול במחשב״."; } return; }
       bkClear();
       if (bkOn()) bkLedger.set(bkKey(c.rid, name, blob.size), { rev: S.rev, sha: null });   // תוכן ה-ZIP גובה קודם: ה-ZIP עצמו יורד בלי גיבוי נוסף (האישור נצרך באותו רגע, בלי await באמצע)
       await download(name, "application/zip", blob);
     } catch (e) {
-      if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את קובץ ה-ZIP — נסו שוב."; }
+      reportFail("zip", e);
+      if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את קובץ ה-ZIP — " + failWhy(e); }
     } finally { S.zipping = false; if (btn) btn.disabled = !S.ready; }
   }
   // ״הכן טיוטת מייל לשליחה״: קובץ eml (O.eml) — הודעה שנפתחת כטיוטה ב-Outlook / Thunderbird, עם נמעני מודיעין טיס, הנושא, הנוסח וכל קבצי הבקשה (וכן נוהל הסיכונים כשהוכן ואושר: אותו קובץ ואותו אזכור בנוסח כמו במייל מהשרת) כבר מצורפים; המטיס רק לוחץ ״שלח״ בעצמו. עותק סמוי (Bcc) לכתובת התמיכה שבהגדרות, שאפשר להסיר.
   // לא נשלח כלום מהדף ולא מהשרת, ובלי כתובת הארגון. כמו ה-ZIP: קבצי התוכן מגובים כל אחד לחוד לפני ההורדה (נכשל סגור), והקובץ עצמו יורד בלי גיבוי נוסף. טופס התיאומים (coordFile) אינו נכלל — הוא שייך למטיס בלבד
+  // תקלה בהכנת טיוטה / שמירה / שליחה: (1) failWhy — הסבר בעברית פשוטה למה זה נכשל (הודעה שכבר בעברית נשארת כמות שהיא; שגיאת דפדפן באנגלית מתורגמת, ומה שלא מוכר מוצג בסוגריים כדי שאפשר יהיה לאתר את הסיבה),
+  // (2) reportFail — דיווח אחד לשרת (clientLog, יומן תקלות בדף בדרייב של בעל המערכת) כדי לראות את הסיבה בלי לשאול את המטיס מה הוצג לו. תיעוד בלבד: לא ממתינים לתשובה, ושום כשל בו לא משנה את מה שמוצג
+  const failWhy = e => {
+    const t = String(e && e.message != null ? e.message : e || "").trim();
+    if (/[א-ת]/.test(t)) return t;
+    if (/failed to fetch|networkerror|load failed|network request failed|timed? ?out|abort/i.test(t)) return "אין חיבור יציב לשרת (אינטרנט חלש או שהשרת עסוק) — נסו שוב בעוד רגע";
+    if (/quota|memory|allocation|too (large|big)|invalid (string|array) length|out of/i.test(t)) return "הקבצים כבדים מדי לדפדפן הזה — נסו בדפדפן אחר או במחשב";
+    return "תקלה לא צפויה" + (t ? " (" + t.slice(0, 90) + ")" : "");
+  };
+  function reportFail(stage, e, code) {
+    try {
+      const A = window.ReqAuth; if (!A || !A.loggedIn || !A.loggedIn() || !A.hasFeature || !A.hasFeature("clientLog")) return;
+      const m = String(e && e.message != null ? e.message : e || "");
+      const p = A.call("clientLog", { stage, code: String(code || (e && (e.code || e.name)) || "").slice(0, 60), msg: m.slice(0, 300), ua: String(navigator.userAgent || "").slice(0, 160) });
+      if (p && typeof p.catch === "function") p.catch(() => {});
+    } catch (x) { /* תיעוד בלבד */ }
+  }
   const DRAFT_DONE = "✔ טיוטת המייל הורדה. פתחו את הקובץ ב-Outlook (או Thunderbird): תיפתח הודעה מוכנה — הנמענים, הנושא, הנוסח והקבצים כבר בפנים — ונשאר ללחוץ ״שלח״. לא נשלח כלום עד אז. עותק סמוי (Bcc) לארגון מוגדר מראש ואפשר להסיר. ב-Gmail אי אפשר לפתוח טיוטה מקובץ — שם השתמשו ב״שלח רק לעצמי״ והעבירו את ההודעה.";
   async function downloadDraft() {
     if (!authed() || !S.res || !S.ready || S.zipping) return;
@@ -1958,7 +1989,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
         const files = list.map(f => bkEntry(f, sf, tok));
         if (out && !S.sending) bkShow(bkWork(), false);
         const g = await backupGate(files, c, { bound: true, abort: true });
-        if (!g.ok) { if (out) bkShow(bkLine("טיוטת המייל לא הורדה. ", g.message), true); return; }
+        if (!g.ok) { reportFail("backup", g.message || g.error, g.error); if (out) bkShow(bkLine("טיוטת המייל לא הורדה. ", g.message), true); return; }
       }
       const m = O.mail(S.res, S.cfg, withUpdate(mailOpts(!!sf)));   // sora = הקובץ שבטיוטה: הנוסח מזכיר אותו רק כשהוא מצורף
       const text = O.eml(m, list, { bcc: S.cfg.support_email ? [S.cfg.support_email] : [] }), blob = new Blob([text], { type: "message/rfc822" }), name = baseName() + " — טיוטת מייל.eml";
@@ -1967,7 +1998,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       if (bkOn()) bkLedger.set(bkKey(c.rid, name, blob.size), { rev: S.rev, sha: null });   // התוכן גובה קודם: הטיוטה עצמה יורדת בלי גיבוי נוסף
       if (await download(name, "message/rfc822", blob) && out) { out.className = "small ok"; out.textContent = DRAFT_DONE; }
     } catch (e) {
-      if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את טיוטת המייל — נסו שוב."; }
+      reportFail("draft", e);
+      if (out) { out.className = "small err"; out.textContent = "לא ניתן היה להכין את טיוטת המייל — " + failWhy(e); }
     } finally { S.zipping = false; if (btn) btn.disabled = !S.ready; }
   }
   // שומר את כל קבצי הבקשה בתיקייה בדרייב ומחזיר {folderId,url,name,count}; זורק שגיאה בכשל.
@@ -2079,7 +2111,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
         : isAdmin() ? "✔ נשמרו " + r.count + " קבצים בדרייב, בתיקייה <b>" + esc(r.name) + "</b>" + link : "✔ נשמרו " + r.count + " קבצים בדרייב (" + hhmm() + ")";
     } catch (e) {
       if (auto && e && e.code === "request_changed") { out.className = "small"; out.textContent = ""; }
-      else { out.className = "small err"; out.textContent = (auto ? "השמירה האוטומטית בדרייב נכשלה: " : "השמירה בדרייב נכשלה: ") + (e && e.message ? e.message : e); }
+      else { reportFail("save", e); out.className = "small err"; out.textContent = (auto ? "השמירה האוטומטית בדרייב נכשלה: " : "השמירה בדרייב נכשלה: ") + failWhy(e); }
     } finally { S.sending = false; if (!auto) A.setBusy(false); btn.disabled = !S.ready; refreshGate(); }
   }
 
@@ -2249,7 +2281,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
         document.getElementById("sendAgain").onclick = () => guarded(async () => { await preflight(); prog.textContent = "שולח…"; await doSend("office", true); });
         setGo(true); return;
       }
-      if (!r.ok) throw new Error(A.msg(r));
+      if (!r.ok) { const e = new Error(A.msg(r)); e.code = "srv:" + String(r.error || ""); throw e; }
       // הבקשה שונתה בזמן ש-sendRequest היה באוויר: המייל כן יצא (הגרסה שאושרה בחלון), ולכן לא מסתירים אותו — אבל לא מסמנים S.sent, לא מציגים ✔ ולא קישור לתיקייה, ונועלים את החלון. שליחה נוספת תשמור ותשלח את הגרסה העדכנית
       if (S.rev !== rev0 || pkgNow() !== pkg0) {
         const what = newSrv && r.target === "self" ? "הגרסה שאושרה בחלון נשלחה אליך (לא למשרד נוטאם)" : r.mode === "live" ? "הגרסה שאושרה בחלון נשלחה למשרד נוטאם" : "הגרסה שאושרה בחלון נשלחה במצב בדיקה (לא למשרד נוטאם)";
@@ -2270,7 +2302,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       // שליחה לעצמי אינה סוגרת את האפשרות לשלוח אחר כך למשרד: האישור מתאפס וצריך לסמן אותו שוב; כל שליחה אחרת נועלת את החלון
       if (newSrv && r.target === "self") { ok.checked = false; ok.disabled = false; setGo(true); } else { setGo(true); ok.disabled = true; }
     };
-    const fail = e => { prog.className = "small err"; prog.textContent = "השליחה נכשלה: " + (e && e.message ? e.message : e); setGo(!ok.checked); ok.disabled = false; };
+    const fail = e => { reportFail("send", e); prog.className = "small err"; prog.textContent = "השליחה נכשלה: " + failWhy(e); setGo(!ok.checked); ok.disabled = false; };
     // זרימה אחת בכל רגע: בזמן שמירה/שליחה אי אפשר לסגור את החלון, לפתוח חלון אחר או להתחיל זרימה שנייה
     const guarded = async fn => {
       if (S.sending) { prog.className = "small"; prog.textContent = "שמירה בדרייב בעיצומה — יש להמתין לסיומה וללחוץ שוב."; return; }

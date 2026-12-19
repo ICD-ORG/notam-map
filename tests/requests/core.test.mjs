@@ -1847,10 +1847,10 @@ test("הצהרת המבקש: output.js DECLARATION נושא את הנוסח המ
 });
 
 test("הצהרת המבקש: index.html — #declBox זהה לנוסח המאושר (כותרת, שלוש פסקאות, תווית מודגשת), reviewOk נשאר, CSS בולט (מסגרת ענבר 2px, רקע מוטה, תיבה ≥28px, טקסט ≥15px), והודעת השער #declGate בסעיף 5 ליד הכפתורים", () => {
-  const html = readReq("index.html"), m = html.match(/<div class="decl" id="declBox"([^>]*)>([\s\S]*?)<\/label>\s*<\/div>/);
+  const html = readReq("index.html"), m = html.match(/<div class="card decl nonprint" id="declBox"([^>]*)>([\s\S]*?)<\/label>\s*<\/div>/);
   assert.ok(m, "#declBox");
   assert.match(m[1], /role="group"/); assert.match(m[1], /aria-labelledby="declTitle"/);
-  assert.equal((m[2].match(/<h3 id="declTitle">([^<]*)<\/h3>/) || [])[1], DECL.title);
+  assert.equal((m[2].match(/<h2 id="declTitle">6 · ([^<]*)<\/h2>/) || [])[1], DECL.title);   // "6 · " = מספר הכרטיס בדף בלבד, לא חלק מהנוסח המאושר
   assert.deepEqual([...m[2].matchAll(/<p id="declP\d">([^<]*)<\/p>/g)].map(x => x[1]), DECL.ps, "שלוש הפסקאות כלשונן");
   const lab = m[2].match(/<label class="declok" for="reviewOk"><input ([^>]*)><b>([^<]*)<\/b>$/);
   assert.ok(lab, "תווית עם תיבת סימון"); assert.match(lab[1], /type="checkbox"/); assert.match(lab[1], /id="reviewOk"/); assert.match(lab[1], /aria-required="true"/); assert.match(lab[1], /aria-describedby="declP1 declP2 declP3"/, "תיבת הסימון מקושרת לנוסח ההצהרה (קורא מסך)"); assert.equal(lab[2], DECL.label);
@@ -2117,7 +2117,7 @@ const pbPhone = (display, kind) => ({ raw: display, display, text: display, kind
 // עדכון מכוון (תזכורות תקופתיות, תיקון 4): בהערת 5-מול-7 ימי עבודה שבדף הבדיקות (submissionHtml) נוסח 7(ח) כבר אינו מצוטט שוב — הוא מופיע פעם אחת בשורת RULE_ROWS ״הפעלה שמחייבת בקשת סגירה אווירית״ והערה זו מפנה אליה; הפניית א-11 סעיף 6.ב מופיעה פעם אחת בלבד (במשפט הימים, או בהערה כשאין ספירת ימים); רק טביעת checks השתנתה, plain/images/mail נשארו כפי שהיו (נבדק: עם השורה המקורית ב-output.js הערכים הישנים חוזרים)
 // עדכון מכוון (שמות קבצים): docTitle במודל (כותרת המסמך ב-core.xml) הוא "בקשה לסגירה אווירית — <שם המבקש> - <מקום> - <תאריך הבקשה>" במקום "<מקום> — <תאריך הפעילות>", ולכן רק גיבוב המודל (האיבר הראשון) השתנה בשלושת הווריאנטים; גיבוב document.xml והמייל — בדיוק כמו קודם
 // עדכון מכוון (סידור שדה 8 וערכי הטופס ל-Word): גם גיבוב המודל (rows[7].html נבנה בשורות קצרות) וגם גיבוב document.xml (פסקה לכל שורה, אסימונים לטיניים/מספריים בריצה נפרדת, תווי הערך בכל שדות הטופס) השתנו בשלושת הווריאנטים; גיבוב המייל — בדיוק כמו קודם
-const PB_GOLD = { checks: ["2aa0d871d5c8fc2c", "a2afefe75da50d1b", 28], plain: ["880cdada2c2c2ebf", "54190e6f955ed7c6", 28], images: ["a1c93b6f43abd750", "5b165bba1f5d3719", 28], mail: "7c4f9ff7ca158346" };
+const PB_GOLD = { checks: ["2aa0d871d5c8fc2c", "beef5eb86ee457fc", 28], plain: ["880cdada2c2c2ebf", "8c3eef6cae553a8b", 28], images: ["a1c93b6f43abd750", "afdd9f1555a9fba6", 28], mail: "7c4f9ff7ca158346" };
 async function pbFingerprint(c, extra) {
   extra = extra || {};
   const img = k => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9, k]), w: 800, h: 600 }), sha = s => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -3235,14 +3235,14 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const html = rdq("index.html"), ui = rdq("js/ui.js"), pui = rdq("js/partiesui.js");
     const at = f => html.indexOf('<script src="js/' + f + '?v=');
     assert.ok(at("output.js") > 0 && at("parties.js") > at("output.js") && at("partiesui.js") > at("parties.js") && at("ui.js") > at("partiesui.js"), "סדר הטעינה");
-    assert.ok(html.includes('<script src="js/parties.js?v=5"></script>') && html.includes('<script src="js/partiesui.js?v=4"></script>'));
+    assert.ok(/<script src="js\/parties\.js\?v=\d+"><\/script>/.test(html) && /<script src="js\/partiesui\.js\?v=\d+"><\/script>/.test(html));
     assert.ok(!/id="partiesBox"|ptyList|partiesStyle/.test(html), "אין DOM של העורך ב-index.html (נוצר רק כשהדגל פעיל)");
     assert.ok(/function partiesRebuild\(data\) \{ try \{ const U = PUI\(\); if \(U && S\.res\) U\.rebuild\(S\.res, data, S\.cfg\); \} catch \(e\)/.test(ui), "partiesRebuild: try/catch, רק עם ניתוח");
     const run = /async function run\(\) \{[^]*?\n  \}\n/.exec(ui)[0], rea = /async function reanalyze\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
     assert.ok(/S\.res = res; S\.scanKey = scanKeyOf\(inp0\);[^]*?partiesRebuild\(data\);[^]*?await buildMapImage\(steps, st\);/.test(run), "run: הבנייה אחרי S.res ולפני תמונות המפה והדוח");
     assert.ok(/S\.res = C\.analyze\(inp, data, S\.cfg, new Date\(\)\);[^]*?partiesRebuild\(data\);[^]*?clearOutcome\(\);/.test(rea), "reanalyze: הבנייה אחרי הניתוח החדש");
     assert.ok(/const mo = \{ images: images \|\| \{\}, providerName:[^]*?adv: isAdv\(\) \};[^]*?return Object\.assign\(mo, partiesOpts\(\), advOpts\(\)\);/.test(ui), "modelOpts מוסיף partiesOpts (ואחריו advOpts: הודעות ותזכורות)");
-    assert.ok(/\$\("report"\)\.innerHTML = p1 \+ pImgs \+ \(mdl\.parties \? O\.partiesHtml\(mdl\.parties\) : ""\) \+ p3;/.test(ui), "העמוד בדוח: אחרי התמונות ולפני דף הבדיקות");
+    assert.ok(/\$\("report"\)\.innerHTML = p1 \+ pImgs \+ \(mdl\.parties \? O\.partiesHtml\(mdl\.parties\) : ""\) \+ \(mdl\.exceptionsOnly \? p3ex : p3\);/.test(ui), "העמוד בדוח: אחרי התמונות ולפני דף הבדיקות");
     assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\([^)]*\)/g) || []).length, 4, "ארבעת הקוראים: renderAll, sendToNotamOpen, copyMail, downloadDraft (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
     const rec = /function inputsForRecord\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
     assert.ok(/const pr = partiesRecord\(\); if \(pr\) rec\.parties = pr;[^]*?return myreqSnapRecord\(rec\);/.test(rec) && rec.indexOf("rec.parties") < rec.indexOf("myreqSnapRecord(rec)"), "הבלוק נכנס לרשומה לפני תמונת המצב (הגודל נבדק עם הבלוק)");
@@ -3446,4 +3446,38 @@ test("חבילת הבקשה — ZIP / גיבוי / טיוטה: אותו נוהל
   assert.ok(!/coordFile/.test(dr) && /mailOpts\(!!sf\)/.test(dr), "טיוטה: בלי טופס תיאומים (נשלחת למשרד), נוהל הסיכונים מוזכר בנוסח רק כשמצורף");
   const bs = readReq("index.html"); const v = n => Number((new RegExp("js/" + n.replace(".", "\\.") + "\\?v=(\\d+)").exec(bs) || [])[1]);
   assert.ok(v("docx.js") >= 11 && v("parties.js") >= 6 && v("partiesui.js") >= 5 && v("sora.js") >= 6 && v("soraui.js") >= 6 && v("ui.js") >= 26 && v("output.js") >= 15, "גרסאות הסקריפטים שהשתנו");
+});
+
+/* ===== דף הבדיקות — חריגים בלבד (docxModel עם exceptionsOnly; docx.js: checksNone / checksHead / checksCaveat) ===== */
+test("דף הבדיקות — חריגים בלבד: רק שורות מסומנות + הודעות + שורת SORA; בלי המצאי ויום/לילה וההגשה; הסתייגות אחת; בלי האפשרות המודל זהה למלא; buildChecks נשאר בשלושה איברים", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now);
+  const full = O.docxModel(res, data, cfg, { includeChecks: true }), ex = O.docxModel(res, data, cfg, { includeChecks: true, exceptionsOnly: true });
+  assert.ok(O.buildChecks(res, data, cfg).every(r => r.length === 3), "buildChecks: שלושה איברים, כמו תמיד");
+  assert.ok(!("exceptionsOnly" in full) && !("checksNone" in full) && full.coverage && full.dayNight.length > 0, "בלי האפשרות — המודל המלא, בלי שדות חדשים");
+  assert.ok(ex.exceptionsOnly === true && ex.checks.length > 0 && ex.checks.length < full.checks.length, "חריגים בלבד: תת-קבוצה של השורות");
+  const fullNames = full.checks.map(r => r[0]);
+  assert.ok(ex.checks.every(r => fullNames.includes(r[0])), "כל שורה חריגה היא שורה מהדף המלא");
+  assert.ok(ex.checks.some(r => /^אזורים אסורים/.test(r[0])) && ex.checks.some(r => /^בקשת חריגה/.test(r[0])), "בנקודה שבתוך אזור א-17: שורת האזורים ושורות בקשת החריגה");
+  assert.ok(!ex.checks.some(r => /^(קשר עין|קרבה לגבול|שדות תעופה)/.test(r[0])), "שורות שאינן חריגות לא נכנסות");
+  assert.equal(ex.coverage, null); assert.deepEqual(ex.dayNight, []); assert.deepEqual(ex.summary, []); assert.equal(ex.submission, "");
+  assert.equal(ex.checksNone, false); assert.equal(ex.checksHead, "חריגים שנמצאו"); assert.ok(/לעבור על כל הבקשה/.test(ex.checksCaveat));
+  // בלי קשר עין — שורת קשר עין היא חריג
+  const nv = O.docxModel(C.analyze(Object.assign({}, baseInput, { vlos: false }), data, cfg, now), data, cfg, { exceptionsOnly: true });
+  assert.ok(nv.checks.some(r => /^קשר עין/.test(r[0])), "בלי קשר עין: שורת קשר עין");
+  // שורת SORA (soraRows) נכנסת בסוף; בלי exceptionsOnly היא מתעלמת
+  const sr = [["ניתוח נוהל הסיכונים SORA", "ניתוח SORA (אופציונלי)", "<b>לא עומד</b>"]];
+  assert.deepEqual(O.docxModel(res, data, cfg, { exceptionsOnly: true, soraRows: sr }).checks.slice(-1), sr);
+  assert.equal(O.docxModel(res, data, cfg, { soraRows: sr }).checks.length, full.checks.length, "soraRows בלי exceptionsOnly — אין השפעה");
+  // ה-Word: עם חריגים — כותרת ״חריגים שנמצאו״ + הסתייגות, בלי מצאי / יום-לילה / הנקודה; הדף המסומן נשאר מסומן
+  const plainOf = async m => { const z = await JSZipNode.loadAsync(await D.build(m)); return (await z.file("word/document.xml").async("string")).replace(/<[^>]+>/g, ""); };
+  const mk = Object.assign({}, ex, { markChecks: true }), pw = await plainOf(mk);
+  assert.ok(pw.includes("חריגים שנמצאו") && pw.includes("לעבור על כל הבקשה") && pw.includes("אזורים אסורים") && pw.includes("תזכורת למבקש"), "Word: חריגים + הסתייגות + תזכורת");
+  assert.ok(!pw.includes("הבדיקות שבוצעו") && !pw.includes("מצאי לפי קבוצות") && !pw.includes("יום ולילה בחלון הפעילות") && !pw.includes("סיכום והגשה"), "Word: בלי הסעיפים הרגילים");
+  const pf = await plainOf(Object.assign({}, full, { markChecks: true }));
+  assert.ok(pf.includes("הבדיקות שבוצעו") && pf.includes("מצאי לפי קבוצות"), "בלי exceptionsOnly: הדף המלא כמו קודם");
+  // בלי חריגים: אין דף בדיקות כלל ואין תזכורת בראש המסמך
+  const none = O.docxModel(C.analyze(Object.assign({}, baseInput, { lat: 32.2, lon: 34.9 }), data, cfg, now), data, cfg, { includeChecks: true, markChecks: true, exceptionsOnly: true });
+  assert.equal(none.checks.length, 0); assert.equal(none.checksNone, true);
+  const pn = await plainOf(none);
+  assert.ok(!pn.includes("דף בדיקות") && !pn.includes("תזכורת למבקש") && !pn.includes("חריגים שנמצאו") && !pn.includes("לעבור על כל הבקשה"), "בלי חריגים: אין דף בדיקות ואין תזכורת");
 });

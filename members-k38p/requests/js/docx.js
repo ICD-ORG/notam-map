@@ -230,7 +230,7 @@
   async function build(m) {
     const body = [];
     // תזכורת בראש המסמך כשדף הבדיקות כלול (נמחקת יחד איתו לפני השליחה)
-    if (m.includeChecks && m.markChecks) body.push(textParaS(m.checksRemind || CHECKS_REMIND, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 120 }));
+    if (m.includeChecks && m.markChecks && !m.checksNone) body.push(textParaS(m.checksRemind || CHECKS_REMIND, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 120 }));
     // ----- עמוד 1: הטופס -----
     if (m.draftText) body.push(textPara(m.draftText, { bold: true, color: "8A1010", shade: "FFE3E3", after: 100 }));
     body.push(tableXml([CONTENT_W * 0.55 | 0, CONTENT_W - (CONTENT_W * 0.55 | 0)], [{ cells: [
@@ -272,7 +272,7 @@
     // ----- דיווח לגורמים נוספים (שלב ב׳, features.parties): עמוד נלווה אחרי הטופס והתמונות ולפני דף הבדיקות; נכלל תמיד כשיש מודל (גם כש-includeChecks כבוי) -----
     if (m.parties) partiesBody(m.parties).forEach(x => body.push(x));
     // ----- דף בדיקות -----
-    if (m.includeChecks) checksPages(body, m);
+    if (m.includeChecks && !m.checksNone) checksPages(body, m);   // checksNone (חריגים בלבד ואין חריגים): אין דף בדיקות
     body.push(textPara(m.footer || "", { size: 16, color: "555555", before: 120 }));
 
     return pack(body, imgs, m);
@@ -292,14 +292,16 @@
       body.push(textParaS(m.checksTitle || "דף בדיקות — לא חלק מהטופס הרשמי", { bold: true, size: 26, pageBreakBefore: true, after: 0, color: NOTE_HEAD, shade: NOTE_FILL, box: NOTE_BOX, keepNext: true }));
       body.push(textParaS(m.checksMark || CHECKS_MARK, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 80 }));
     } else body.push(tp(m.checksTitle || "דף בדיקות — לא חלק מהטופס הרשמי", { bold: true, size: 26, pageBreakBefore: true, after: 80 }));
-    body.push(secHeading(m.pointHeading || "הנקודה"));
-    String(m.checkPoint || "").split("\n").forEach(ln => body.push(tp(ln, { size: 20 })));   // נתיב: checkPoint בכמה שורות (סיכום / התחלה / סוף), פסקה לכל שורה; במעגל שורה אחת — כמו תמיד
+    if (!m.exceptionsOnly) { body.push(secHeading(m.pointHeading || "הנקודה"));
+    String(m.checkPoint || "").split("\n").forEach(ln => body.push(tp(ln, { size: 20 }))); }   // נתיב: checkPoint בכמה שורות (סיכום / התחלה / סוף), פסקה לכל שורה; במעגל שורה אחת — כמו תמיד
     if (m.visitNote) body.push(hp(m.visitNote, { size: 20 }));
-    body.push(secHeading("הבדיקות שבוצעו"));
+    const showTable = !m.exceptionsOnly || (m.checks || []).length > 0;   // חריגים בלבד ובלי שורות (רק הערת סיור) ← בלי טבלה ריקה
+    if (showTable) body.push(secHeading(m.checksHead || "הבדיקות שבוצעו"));   // חריגים בלבד: ״חריגים שנמצאו״
     // עמודה ראשונה צרה "#" = מספר השורה; שאר העמודות: בדיקה / מקור / תוצאה
     const nw = 560, cw = [nw, CONTENT_W * 0.20 | 0, CONTENT_W * 0.16 | 0, CONTENT_W - nw - (CONTENT_W * 0.20 | 0) - (CONTENT_W * 0.16 | 0)];
-    body.push(tb(cw, [{ header: true, cells: ["#", "בדיקה", "מקור", "תוצאה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), cw[i], { fill: headFill })) }]
+    if (showTable) body.push(tb(cw, [{ header: true, cells: ["#", "בדיקה", "מקור", "תוצאה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), cw[i], { fill: headFill })) }]
       .concat((m.checks || []).map((r, k) => ({ cells: [cell(tp(String(k + 1), { size: 19, after: 0 }), cw[0], cellO({ valign: "top" })), cell(tp(r[0], { size: 19, after: 0 }), cw[1], cellO({ valign: "top" })), cell(tp(r[1], { size: 17, after: 0 }), cw[2], cellO({ valign: "top" })), cell(hp(r[2], { size: 19, after: 0 }), cw[3], cellO({ valign: "top" }))] })))));
+    if (m.checksCaveat) body.push(tp(m.checksCaveat, { size: 19, bold: true, before: 120 }));   // חריגים בלבד: שורת הסתייגות כללית אחת
     if (m.coverage) {
       body.push(secHeading("מצאי לפי קבוצות"));
       const gw = [CONTENT_W * 0.40 | 0, 1200, 1400, 1400, CONTENT_W - (CONTENT_W * 0.40 | 0) - 4000];
