@@ -794,7 +794,12 @@
       let d; try { d = describe(r); } catch (e) { d = { none: true, cue: "", blocks: [], more: 0 }; }
       const ct = coordContacts(r, d), mail = ct.emails.length ? coordMail(r, ctx) : null;
       const title = (i + 1) + ". " + txt(r.title, 120) + (r.status === "done" ? " — " + COORD.done : "");
-      const kv = [["סוג", [TYPE_LABEL[r.type] || "", txt(r.tag, 60), txt(r.party, 80)].filter(Boolean).join(" · ")], ["פרטי קשר (כלשונם מהמקור)", coordContactLines(r, d).join("\n")]];
+      const kv = [["סוג", [TYPE_LABEL[r.type] || "", txt(r.tag, 60), txt(r.party, 80)].filter(Boolean).join(" · ")]];
+      // פרטי הקשר כלשונם — בלי קטיעה: רשימה ארוכה מתפצלת לכמה שורות טבלה (בונה ה-Word חותך תא ארוך מ-3000 תווים)
+      let cur = [], cn = 0; const chunks = [];
+      coordContactLines(r, d).forEach(l => { if (cn + l.length > 2400 && cur.length) { chunks.push(cur); cur = []; cn = 0; } cur.push(l); cn += l.length + 1; });
+      if (cur.length) chunks.push(cur);
+      chunks.forEach((c, k) => kv.push([k ? "פרטי קשר (המשך)" : "פרטי קשר (כלשונם מהמקור)", c.join("\n")]));
       if (r.note) kv.push(["הערה שלך בבקשה", txt(r.note, 300)]);
       if (ct.phones.length) kv.push([COORD.callHead, COORD.callBoxes + "\n" + COORD.who]);
       if (mail) { kv.push([COORD.mailHead, "אל: " + ct.emails.map(e => txt(e, 120)).join(", ") + "\nנושא: " + mail.subject + "\n\n" + mail.lines.join("\n")]); kv.push([COORD.mailSent, COORD.sent]); }

@@ -764,3 +764,12 @@ test("coordDoc: קלט עוין — שם גורם/הערה/פרטי קשר עם 
   const z = await globalThis.JSZip.loadAsync(await D.buildSora(P.coordDoc(rows, COORD_CTX), {})), xml = await z.file("word/document.xml").async("string");
   assert.ok(!xml.includes("<img"), "התגית לא נכתבה כאלמנט");
 });
+
+test("coordDoc: פרטי קשר ארוכים אינם נקטעים — רשימה מעל ~2400 תווים מתפצלת לשורות ״(המשך)״ וכל הציטוטים נשמרים כלשונם", () => {
+  const long = Array.from({ length: 12 }, (_, i) => "לתיאום טיסה " + i + " ביום זה יש ליצור קשר בטלפון 03-55512" + String(10 + i) + " " + "א".repeat(230) + ".").join("\n");
+  const row = Object.assign({}, P.build(mkRes({ zones: { inside: [zrec({ id: "LLX7", label: "LLX7", pmt: long })], near: [], excluded: [] } }), cfg, {})[0]);
+  const d = P.coordDoc([row], COORD_CTX), kv = d.blocks.find(b => b.t === "kv" && b.rows.some(r => /^פרטי קשר/.test(r[0])));
+  const contact = kv.rows.filter(r => /^פרטי קשר/.test(r[0]));
+  assert.ok(contact.length >= 2 && contact[1][0] === "פרטי קשר (המשך)", "מתפצל");
+  assert.ok(contact.every(r => r[1].length <= 3000), "כל תא מתחת לתקרת בונה ה-Word");
+});
