@@ -889,7 +889,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if ($("akRoute")) { $("akRoute").checked = route; $("akCircle").checked = !route; }
     ["coordBox", "radiusBox"].forEach(id => { $(id).hidden = route; });
     ["hwBox", "routeBox", "routeBar"].forEach(id => { $(id).hidden = !route; });
-    $("mapTitle").textContent = route ? "2 · מפה — לחצו כדי להוסיף נקודות לנתיב (עד " + routeLim().maxPts + ")" : "2 · מפה — לחצו כדי לסמן את מרכז הסגירה";
+    $("mapTitle").textContent = route ? "1 · מפה — לחצו כדי להוסיף נקודות לנתיב (עד " + routeLim().maxPts + ")" : "1 · מפה — לחצו כדי לסמן את מרכז הסגירה";
     $("lgGreen").textContent = route ? "רוחב הנתיב מכל צד" : "רדיוס הסגירה"; $("lgOrange").textContent = route ? "עד פי 2 מהרוחב" : "עד פי 2 מהרדיוס";
     if ($("visitSec")) $("visitSec").textContent = route ? '"הנתיב"' : '"הנקודה"';   // רמז הערות המבקש: שם הסעיף הראשון בדף הבדיקות
     if (m) {
@@ -1105,14 +1105,14 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // opts.quiet: קריאה מהקלדה בשדה רך. נועלת את הלחצנים מיד (S.ready), אבל לא מרנדרת את הדוח ולא מחליפה את אזור השער אם לא השתנה — אחרת הפריסה מעל תיבת ההקלדה "קופצת" בכל תו
   function refreshGate(opts) {
     const box = $("gate"); if (!box || S.resetting) return;
-    const toReview = $("toReview"); if (toReview) toReview.hidden = !S.res;   // קישור קפיצה לסעיף 4 (סקירה, תאריך סיור והערות המבקש) — אחרי הרצה בלבד; בטלפון הסעיף רחוק מתחת לשער ולאזהרות
+    const toReview = $("toReview"); if (toReview) toReview.hidden = !S.res;   // קישור קפיצה לכרטיס 4 (סקירה, תאריך סיור והערות המבקש) — אחרי הרצה בלבד; בטלפון הסעיף רחוק מתחת לשער ולאזהרות
     if (!S.res) { $("resultsSec").style.display = "none"; return; }
     $("resultsSec").style.display = "block";
     syncPending();
     const g = C.gate(S.statuses);
     S.ready = g.ready && !S.stale && !S.pending; soraRefresh();     // pending = הדמיות המפה נבנות מחדש אחרי עריכה — עד שהסתיימו אסור לשמור או לשלוח (התמונות עדיין של הגרסה הקודמת)
     // באנר ״מעדכן את ההדמיות״ רק כשההמתנה היא להדמיות (שם האתר שונה או בנייה רצה); עריכה רכה אחרת שממתינה לרינדור נועלת את הלחצנים בלבד, והבאנר נשאר כפי שהיה
-    // הודעת השער ליד כפתורי ההפקה (#declGate, סעיף 5) כל עוד ההצהרה לא אושרה; נגזרת מסטטוס "review" (נכשל סגור: בלי סטטוס — מוצגת). textContent רק כשהשתנה, כדי שקורא מסך לא יקריא שוב בכל רינדור
+    // הודעת השער ליד כפתורי ההפקה (#declGate, כרטיס 8 ״הפקות״) כל עוד ההצהרה לא אושרה; נגזרת מסטטוס "review" (נכשל סגור: בלי סטטוס — מוצגת). textContent רק כשהשתנה, כדי שקורא מסך לא יקריא שוב בכל רינדור
     { const dg = $("declGate"), rv = S.statuses.review, t = rv && rv.ok ? "" : O.DECLARATION.gate; if (dg && dg.textContent !== t) dg.textContent = t; }
     const imgWait = S.pending && !S.stale && (S.building || (S.imgSite != null && S.imgSite !== ($("siteName").value || "").trim()));
     const showReady = S.ready || (S.pending && !imgWait && g.ready && !S.stale);
@@ -1515,8 +1515,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       S.advAck = A.pruneAck(list, ack); S.adv = list; S.advKey = ridKeyOf(S.res.inp);
     } catch (e) { S.adv = []; S.advAck = {}; S.advKey = ""; }
   }
-  // #advBox מיד לפני ההצהרה (#declBox): העורך של ״דיווח לגורמים נוספים״ (partiesui.js mount) מתווסף לפני #declBox בזמן האתחול והיה נכנס ביניהם; משפט האחריות חייב לשבת ליד ההצהרה
-  function advPlace() { try { const b = $("advBox"), d = $("declBox"); if (b && d && d.parentNode && b.nextElementSibling !== d) d.parentNode.insertBefore(b, d); } catch (e) { /* סידור בלבד */ } }
+  // #advBox בתוך כרטיס 5 (#advCard, index.html), מיד לפני כרטיס 6 (#declBox, ההצהרה): הסדר קבוע ב-HTML, ושום עורך אחר אינו מוסיף צמתים ביניהם (עורך ״דיווח לגורמים נוספים״ — כרטיס 9, אחרי ״הפקות״)
   const advClear = () => { S.adv = []; S.advAck = {}; S.advKey = ""; advRender(); };
   const advReset = () => { advClear(); const b = $("advBox"); if (b) { b.innerHTML = ""; b._k = ""; b.hidden = true; } };
   function advStyle() {
@@ -2388,7 +2387,6 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     try { if (window.ReqRecheckUI) window.ReqRecheckUI.hook({ analyze: recheckAnalyze, loadUpdate: recheckLoadUpdate, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״בדיקה חוזרת״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     // ״דיווח לגורמים נוספים״ (js/partiesui.js): דגל features.parties כבוי / מודול לא נטען ← לא נוצר דבר בדף. changed = onSoftInputChange (אותו תזמון של כל שדה רך), store = אחסון לפי המשתמש
     try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); U.onCoord(downloadCoord); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
-    advPlace();   // אחרי ש-partiesui הוסיף את העורך שלו לפני ההצהרה
     try { const U = SUI(); if (U && okCfg) { U.hook({ info: soraInfo, base: baseName, download, authed, rev: () => S.rev, stale: () => !!S.stale, backup: soraBackup, pkg: onSoraPkg }); U.mount(S.cfg); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }
     window.ReqAuth.init(S.cfg);
     ["radius", "height", "dateFrom", "dateTo", "timeFrom", "timeTo"].forEach(id => $(id).addEventListener("input", () => { if (id === "radius") drawCircles(); onScanInputChange(); }));
