@@ -1919,7 +1919,8 @@ test("טופס שדה 8: כותרת מודגשת לכל קבוצה ופריט ב
   assert.ok(!/\): \d+\. |מ׳; \d+\. |; ועוד/.test(f.text), "לא פסקה רצופה עם ״; ״");
   assert.equal(lines.find(l => /^1\. /.test(l)), "1. קו מתח עליון 161 ק״ו — 109 מ׳"); assert.ok(lines.includes("12. מתקן שעשועים — 312 מ׳ · גובה 11 מ׳"), "גובה אחרי המרחק, כמו ב-itemText");
   // HTML: כותרת מודגשת לכל קבוצה, שורת פריט (fl) לכל פריט עם שם (fn), מפריד (fs) ומרחק (fd) — ללא טבלה
-  assert.deepEqual([...f.html.matchAll(/<b>([^<]*):<\/b>/g)].map(x => x[1] + ":"), groups.map(g => g[0]));
+  // (כותרת ״תשתית אווירית מושפעת:״ מודגשת אף היא: אחריה בלוק לכל אזור — ראו הבדיקה על בלוקי התשתית האווירית)
+  assert.deepEqual([...f.html.matchAll(/<b>([^<]*):<\/b>/g)].map(x => x[1] + ":"), ["תשתית אווירית מושפעת:"].concat(groups.map(g => g[0])));
   assert.equal((f.html.match(/<span class='fl'>/g) || []).length, groups.reduce((a, g) => a + g[1].length, 0));
   assert.ok(f.html.includes("<b>מכשולים ותשתיות בתוך האזור (עד 200 מ׳):</b><br><span class='fl'><span class='fn'>1. קו מתח עליון 161 ק״ו</span><span class='fs'> — </span><span class='fd'>109 מ׳</span></span><br><span class='fl'><span class='fn'>2. עמוד חשמל 1491</span>"));
   assert.ok(f.html.includes("<span class='fn'>12. מתקן שעשועים</span><span class='fs'> — </span><span class='fd'>312 מ׳ · גובה 11 מ׳</span>"));
@@ -1948,34 +1949,101 @@ test("טופס שדה 8: תקרת הרשימה (25 פריטים לקבוצה) נ
   assert.equal((f.html.match(/<span class='fl'>/g) || []).length, 25 + Math.min(25, ns.ring.length) + Math.min(25, ns.near.length));
 });
 
-test("Word שדה 8: כל פריט בפסקה אחת עם טאב ימני וקו מנחה בקצה התא (טאב אחד לכל פריט), כותרות מודגשות, בלי טבלה בתוך התא, ה-XML תקין והטקסט כפי שבמסך", async () => {
+/* ===== שדה 8 ב-Word: סידור הטקסט לבודק — שורה (פסקה) לכל פרט, וכיוון מפורש לכל אסימון לטיני/מספרי (docx.js robustParas / ltrSplit) ===== */
+const SKEL_PIN = ["3c5e074ac795077e", "07657476099dcd44"];   // [שלד טבלת הטופס מוסווה, כל מה שמחוץ לטבלה] — חושב מהעץ שלפני השינוי ויצא זהה גם אחריו
+const f8Cell = xml => { const c = xml.split("<w:tc>").find(x => x.includes("קו רוחב:") || x.includes("נתיב") && x.includes("פינות") || x.includes("מכשולים ותשתיות בתוך האזור")); assert.ok(c, "תא שדה 8"); return c.split("</w:tc>")[0]; };
+const paras = cellX => cellX.split("<w:p>").slice(1).map(p => ({ xml: p, text: p.replace(/<[^>]+>/g, "").replace(BIDI_MARKS, "").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"),
+  runs: [...p.matchAll(/<w:r>(.*?)<\/w:r>/gs)].map(m => ({ rtl: /<w:rtl\/>/.test(m[1]), bold: /<w:b\/>/.test(m[1]), t: (m[1].match(/<w:t[^>]*>(.*?)<\/w:t>/s) || [, ""])[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") })) }));
+const LRE_ = fcc(0x202a), PDF_ = fcc(0x202c), RLM_ = fcc(0x200f), HEBL = /[֐-׿]/, LATD = /[A-Za-z0-9]/;
+// הטענה המרכזית: אף ריצה לא מערבבת כיוונים — ריצה עם עברית היא RTL ואין בה אות/ספרה לטינית; ריצה עם אות/ספרה לטינית היא בלי w:rtl ואין בה עברית; סוגריים בריצה לטינית מאוזנים
+const noMixedRuns = (ps, what) => ps.forEach(p => p.runs.forEach(r => {
+  const body = r.t.replace(BIDI_MARKS, "");
+  assert.ok(!(HEBL.test(body) && LATD.test(body)), what + ": ריצה מערבבת עברית ולטינית/ספרות: " + JSON.stringify(r.t));
+  if (HEBL.test(body)) assert.ok(r.rtl, what + ": ריצה עם עברית בלי w:rtl: " + JSON.stringify(r.t));
+  if (LATD.test(body)) { assert.ok(!r.rtl, what + ": ריצה לטינית/מספרית עם w:rtl: " + JSON.stringify(r.t)); assert.equal((body.match(/\(/g) || []).length, (body.match(/\)/g) || []).length, what + ": סוגריים לא מאוזנים בריצה לטינית: " + JSON.stringify(r.t)); }
+}));
+
+test("Word שדה 8: פסקה לכל שורה (בלי טאב ובלי קו מנחה), כותרות מודגשות, בלי טבלה בתוך התא, ה-XML תקין והטקסט כפי שבמסך", async () => {
   const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), ns = res.nearScan, items = [].concat(ns.inside, ns.ring, ns.near);
   const z = await JSZipNode.loadAsync(await D.build(O.docxModel(res, data, cfg, { includeChecks: false }))), xml = await z.file("word/document.xml").async("string");
   assert.ok(wellFormed(xml)); const lint = xmllint(xml); if (lint !== null) assert.equal(lint, "", "xmllint: " + lint);
-  const cellX = xml.split("<w:tc>").find(c => c.includes("מכשולים ותשתיות בתוך האזור")), plain = cellX.replace(/<[^>]+>/g, "").replace(BIDI_MARKS, "");
-  assert.ok(cellX, "תא שדה 8");
-  assert.match(cellX, /<w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="(\d+)"\/><\/w:tabs><w:bidi\/>/, "טאב ימני עם קו מנחה לפני bidi (סדר הסכמה)");
-  const pos = +cellX.match(/w:pos="(\d+)"/)[1], wv = D.helpers.CONTENT_W - ((D.helpers.CONTENT_W * 0.40) | 0);
-  assert.ok(pos < wv - 180 && pos > wv - 400, "הטאב בקצה התא (רוחב התא פחות שולי התא): " + pos + " מתוך " + wv);
-  assert.equal((cellX.match(/<w:tab\/>/g) || []).length, items.length, "טאב אחד לכל פריט"); assert.equal((xml.match(/<w:tab\/>/g) || []).length, items.length, "אין טאבים במקום אחר בטופס");
+  const cellX = f8Cell(xml), ps = paras(cellX), f8 = O.buildForm(res, cfg)[7], lines = f8.text.split("\n");
   assert.ok(!/<w:tbl>/.test(cellX), "בלי טבלה מקוננת");
-  for (const h of ["מכשולים ותשתיות בתוך האזור (עד", "בקרבת האזור (עד", "אתרים ותשתיות נוספים בקרבת האזור (עד"]) { const run = cellX.split("</w:r>").find(r => r.replace(/<[^>]+>/g, "").includes(h)); assert.ok(run && /<w:b\/>/.test(run), "כותרת מודגשת: " + h); }
-  let at = 0; for (const it of items) { const p = O.itemText(it).split(" — "), i = plain.indexOf(p[0] + p.slice(1).join(" — "), at); assert.ok(i >= 0, "פריט חסר או שלא לפי הסדר ב-Word: " + O.itemText(it)); at = i + 1; }
-  assert.ok(!plain.includes(" — 109 מ׳"), "המפריד ״ — ״ אינו נכתב ב-Word (במקומו הטאב)");
-  // פסקאות אחרות בטופס — בלי טאבים: tabEnd רק כשיש שורת פריט
-  assert.ok(!/<w:tabs>/.test(xml.replace(cellX, "")), "tabs רק בתא שדה 8");
-  // htmlRuns: מפריד fs => טאב בלי הטקסט שבו; para: tabEnd
-  const r = D.htmlRuns("<span class='fl'><span class='fn'>1. א</span><span class='fs'> — </span><span class='fd'>9 מ׳</span></span>");
-  assert.equal((r.match(/<w:tab\/>/g) || []).length, 1); assert.ok(!r.includes(" — ") && !r.includes("—"));
-  assert.ok(D.helpers.para("", { tabEnd: 5000 }).startsWith('<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="5000"/></w:tabs><w:bidi/>')); assert.ok(!/<w:tabs>/.test(D.helpers.para("", {})));
+  assert.ok(!/<w:tab\/>|<w:tabs>|w:leader/.test(xml), "אין טאב וקו מנחה בטופס (המרחק אחרי שם הפריט, באותה שורה)");
+  assert.equal(ps.length, lines.length, "פסקה לכל שורה של הטקסט שבמסך (בלי <w:br/>)"); assert.ok(!/<w:br\/>/.test(cellX));
+  assert.deepEqual(ps.map(p => p.text.replace(/\s+/g, " ").trim()), lines.map(l => l.replace(/\s+/g, " ").trim()), "הטקסט ב-Word שורה אחר שורה כמו הטקסט הפשוט של הטופס (המסך)");
+  assert.ok(ps.every(p => /<w:pPr><w:bidi\/><w:spacing /.test(p.xml)), "כל פסקה RTL, ובסדר אלמנטי הסכמה");
+  for (const h of ["תשתית אווירית מושפעת:", "מכשולים ותשתיות בתוך האזור (עד", "בקרבת האזור (עד", "אתרים ותשתיות נוספים בקרבת האזור (עד"]) { const p = ps.find(x => x.text.startsWith(h)); assert.ok(p && p.runs.every(r => r.bold), "כותרת מודגשת בפסקה משלה: " + h); }
+  for (const it of items) { const p = O.itemText(it).split(" — "), line = ps.find(x => x.text.startsWith(p[0] + " — ")); assert.ok(line, "פריט בפסקה משלו: " + O.itemText(it)); assert.equal(line.text, p[0] + " — " + p.slice(1).join(" — ")); }
+  noMixedRuns(ps, "שדה 8 (מעגל)");
 });
 
-// בדיקת ההצגה בפועל (כמו בדיקת LibreOffice הקיימת): בכל שורת פריט המספר והשם מימין, המרחק בקצה השמאלי, וכל המרחקים מסתיימים באותו קו. מדלג אם soffice/pdftotext לא מותקנים
-test("Word + LibreOffice: שורות הפריטים בשדה 8 — המספר והשם מימין, המרחק בקצה השמאלי של התא וכל המרחקים באותו קו (מדלג בלי soffice/pdftotext)", async t => {
+// שלד טופס נספח ג׳ (הפורמט והעיצוב של הרשות): הטבלה, הרוחבים, הגבולות, שורות (cantSplit), מילוי התוויות וכל מה שמחוץ לטבלה. המסכה מוחקת רק את תוכן התאים (הפסקאות) — אותו גיבוב חושב מהקוד שלפני סידור שדה 8 (git HEAD של אותו יום)
+test("Word: שלד טבלת הטופס (רוחבים, גבולות, cantSplit, מילוי תוויות) וכל מה שמחוץ לטבלה זהים בייט-בבייט לגרסה שלפני סידור שדה 8 — רק הטקסט שבתאים השתנה", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), sha = x => crypto.createHash("sha256").update(x).digest("hex").slice(0, 16);
+  const model = O.docxModel(res, data, cfg, { includeChecks: false, now }); model.formFooter = "פוטר"; model.footer = "פוטר";   // התאריכים תלויי אזור זמן — מנוטרלים
+  const xml = await (await JSZipNode.loadAsync(await D.build(model))).file("word/document.xml").async("string");
+  const tbls = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g), formTbl = tbls[1], mask = t => t.replace(/(<\/w:tcPr>)[\s\S]*?(<\/w:tc>)/g, "$1$2");
+  assert.equal((formTbl.match(/<w:tr>/g) || []).length, 17, "17 שדות"); assert.equal(formTbl.includes("קו רוחב:"), true);
+  assert.deepEqual([sha(mask(formTbl)), sha(xml.replace(formTbl, "<FORM/>"))], SKEL_PIN, "שלד טבלת הטופס / מה שמחוץ לטבלה");
+  // התוויות (העמודה האפורה): טקסט ותוכן זהים — רק הערות התווית עם אותיות/ספרות לטיניות עוברות לאותו מנגנון כיווניות (אותו טקסט בדיוק)
+  const labelOf = r => (r.match(/<w:tc>[\s\S]*?<\/w:tc>/)[0]).replace(/<[^>]+>/g, "").replace(BIDI_MARKS, "");
+  assert.deepEqual(formTbl.match(/<w:tr>[\s\S]*?<\/w:tr>/g).map(labelOf), O.buildForm(res, cfg).map(r => r.n + ". " + r.label + (r.sub || "")), "טקסט התוויות כלשונו");
+});
+
+test("Word שדה 8: בלוק לכל אזור — קוד ושם בשורה הראשונה, ואחריה מרחק מהנקודה, מרחק מקצה הסגירה, סוג וטווח גובה, כל פרט בפסקה משלו; בלי ״;״ ובלי סוגריים שנדבקים", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), z0 = res.zones.near[0];
+  assert.ok(z0, "תנאי הבדיקה: אזור בקרבה"); assert.ok(res.zones.near.concat(res.zones.inside).every(z => z.alt), "תנאי: לכל אזור טווח גובה");
+  const xml = await (await JSZipNode.loadAsync(await D.build(O.docxModel(res, data, cfg, { includeChecks: false })))).file("word/document.xml").async("string"), ps = paras(f8Cell(xml));
+  const heads = ps.map((p, i) => ({ p, i })).filter(x => x.p.runs.length && x.p.runs.every(r => r.bold));
+  for (const z of res.zones.near) {
+    const i = ps.findIndex(p => p.text === z.label); assert.ok(i >= 0, "שורת הקוד והשם: " + z.label); assert.ok(ps[i].runs.every(r => r.bold), "מודגשת");
+    assert.deepEqual(ps.slice(i + 1, i + 5).map(p => p.text), ["מרחק מהנקודה: " + C.fmtDist(z.d), "מרחק מקצה הסגירה המבוקשת: " + C.fmtDist(z.edge), "סוג: " + z.kind, "טווח גובה: " + z.alt], "ארבע שורות קצרות אחרי " + z.label);
+    // הקוד (LLU20) בריצה לטינית משלו עם כיוון מפורש; הטווח (GND – 1,000 ft AGL) אסימון אחד — לא מתפצל ולא מתהפך
+    const codeRun = ps[i].runs.find(r => !r.rtl); assert.equal(codeRun.t, z.id + RLM_, "הקוד בריצת LTR נפרדת (נפתח באות — בלי LRE, רק RLM אחריו)");
+    const altRun = ps[i + 4].runs.find(r => !r.rtl); assert.equal(altRun.t, z.alt + RLM_, "טווח הגובה אסימון LTR אחד");
+    const kindRuns = ps[i + 3].runs; assert.ok(kindRuns.some(r => r.rtl && /^\)/.test(r.t.replace(BIDI_MARKS, ""))) || kindRuns.some(r => r.rtl && r.t.includes(")")), "הסוגר הסוגר נשאר בריצת ה-RTL, לא בתוך הריצה הלטינית");
+  }
+  assert.ok(!ps.some(p => /; | — במרחק | — אזור אסור/.test(p.text) && /מהנקודה/.test(p.text)), "אין שורה ארוכה אחת עם כל הפרטים");
+  assert.ok(heads.length >= 1 + res.zones.near.length, "כותרת + שורת פתיחה לכל אזור");
+  noMixedRuns(ps, "בלוקי אזור");
+});
+
+test("Word שדה 8: קואורדינטות — שורה לקו רוחב ושורה לקו אורך, כל ערך בריצה לטינית נפרדת (DMS עם LRE…PDF, עשרוני כמספר נקי), בלי ריצה שמחזיקה את שניהם", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), inp = res.inp;
+  const xml = await (await JSZipNode.loadAsync(await D.build(O.docxModel(res, data, cfg, { includeChecks: false })))).file("word/document.xml").async("string"), ps = paras(f8Cell(xml));
+  const lat = ps.find(p => p.text.startsWith("קו רוחב:")), lon = ps.find(p => p.text.startsWith("קו אורך:"));
+  assert.ok(lat && lon && lat !== lon, "שתי פסקאות נפרדות");
+  assert.equal(lat.text, "קו רוחב: " + C.dmsLat(inp.lat) + " · עשרוני: " + inp.lat); assert.equal(lon.text, "קו אורך: " + C.dmsLon(inp.lon) + " · עשרוני: " + inp.lon);
+  assert.deepEqual(lat.runs.filter(r => !r.rtl).map(r => r.t), [LRE_ + C.dmsLat(inp.lat) + PDF_ + RLM_, String(inp.lat)], "בקו הרוחב רק שני אסימונים לטיניים/מספריים, כל אחד בריצה משלו");
+  assert.deepEqual(lon.runs.filter(r => !r.rtl).map(r => r.t), [LRE_ + C.dmsLon(inp.lon) + PDF_ + RLM_, String(inp.lon)]);
+  assert.ok(!lat.text.includes("E") && !lon.text.includes("N"), "אין חצי אורך בשורת הרוחב ולהפך");
+  assert.ok(ps.findIndex(p => p === lat) + 1 === ps.findIndex(p => p === lon), "קו האורך מיד אחרי קו הרוחב");
+  noMixedRuns([lat, lon], "קואורדינטות");
+});
+
+test("docx.js ltrSplit: חלוקת טקסט מעורב לאסימונים לטיניים/מספריים — טווחים וקודים כיחידה, סוגריים ופיסוק סוגר מחוץ לאסימון, סימן מינוס צמוד, בלי סוגר חתוך", () => {
+  const sp = t => D.ltrSplit(t).map(p => (p.ltr ? "[" + p.s + "]" : p.s));
+  assert.deepEqual(sp("GND – 300 ft AGL"), ["[GND – 300 ft AGL]"]);
+  assert.deepEqual(sp("אזור אסור לטיסת כטב״ם וטיסן (LLU)"), ["אזור אסור לטיסת כטב״ם וטיסן (", "[LLU]", ")"], "סוגר פותח וסוגר סוגר נשארים בעברית");
+  assert.deepEqual(sp("מרחק מהנקודה: 412 מ׳"), ["מרחק מהנקודה: ", "[412]", " מ׳"]);
+  assert.deepEqual(sp("LLU71 ״סרדין״"), ["[LLU71]", " ״סרדין״"]);
+  assert.deepEqual(sp("32.133681, 34.807019"), ["[32.133681, 34.807019]"], "זוג מספרים עם פסיק — אסימון אחד, הסדר נשמר");
+  assert.deepEqual(sp("32°08'01.25\"N"), ["[32°08'01.25\"N]"]);
+  assert.deepEqual(sp("GND – ‎(-530)‎ ft (מתחת לפני הים)"), ["[GND – (-530) ft]", " (מתחת לפני הים)"], "סוגריים מאוזנים בתוך האסימון נשארים בו; סימני כיוון מהמקור מוסרים");
+  assert.deepEqual(sp("גובה -530 רגל"), ["גובה ", "[-530]", " רגל"], "מינוס צמוד למספר נשאר איתו");
+  assert.deepEqual(sp("(ENR 5.1)"), ["(", "[ENR 5.1]", ")"]);
+  assert.deepEqual(sp("17:00–20:00"), ["[17:00–20:00]"]); assert.deepEqual(sp("45° מצפון"), ["[45°]", " מצפון"]);
+  assert.deepEqual(sp("א) LLU), GND"), ["א) ", "[LLU]", "), ", "[GND]"], "סוגר סוגר בלי פותח באותו אסימון — נחתך לפניו, לא נשאר בתוך ריצה לטינית");
+  assert.deepEqual(sp("בלי לטינית"), ["בלי לטינית"]);
+});
+
+// בדיקת ההצגה בפועל ב-LibreOffice (pdftotext -bbox): סדר הקריאה החזותי — קואורדינטות, אזור, טווח גובה ושורות הפריטים. מדלג אם soffice/pdftotext לא מותקנים
+test("Word + LibreOffice: שדה 8 מוצג בסדר הנכון — קו רוחב וקו אורך, מרחק האזור מימין למספר, טווח הגובה משמאל לימין, ושורת פריט: מספר ושם מימין והמרחק משמאל (מדלג בלי soffice/pdftotext)", async t => {
   const has = (c, a) => { const r = spawnSync(c, a, { encoding: "utf8", timeout: 20000 }); return !r.error && r.status === 0; };
   if (!has("soffice", ["--version"]) || !has("pdftotext", ["-v"])) return t.skip("soffice/pdftotext לא מותקנים");
-  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), first = res.nearScan.inside.slice(0, 4);
-  assert.equal(first.length, 4, "תנאי המבחן: ארבעה פריטים בתוך האזור");
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), first = res.nearScan.inside.slice(0, 4), z0 = res.zones.near[0], inp = res.inp;
+  assert.equal(first.length, 4, "תנאי המבחן: ארבעה פריטים בתוך האזור"); assert.ok(z0 && z0.alt === "GND – 1,000 ft AGL", "תנאי המבחן: אזור בקרבה עם טווח גובה ב-AGL");
   const bytes = await D.build(O.docxModel(res, data, cfg, { includeChecks: false })), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "reqlist-"));
   try {
     fs.writeFileSync(path.join(tmp, "r.docx"), bytes);
@@ -1983,16 +2051,25 @@ test("Word + LibreOffice: שורות הפריטים בשדה 8 — המספר ו
     if (!fs.existsSync(path.join(tmp, "r.pdf"))) return t.skip("LibreOffice לא הפיק PDF: " + (cv.error ? cv.error.message : String(cv.stderr).slice(0, 120)));
     assert.equal(spawnSync("pdftotext", ["-bbox", path.join(tmp, "r.pdf"), path.join(tmp, "r.html")], { encoding: "utf8" }).status, 0, "pdftotext");
     const html = fs.readFileSync(path.join(tmp, "r.html"), "utf8"), re = /<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g;
-    const ws = [...html.split("<page ")[1].matchAll(re)].map(m => ({ x0: +m[1], y: +m[2], x1: +m[3], t: m[4] }));
-    // שורה = כל המילים באותו גובה (±2 נק׳); נקודות הקו המנחה אינן נספרות. האסימונים: המרחק (למשל 109) והמספר 161 שבשם הפריט הראשון
-    const lineOf = tok => { const w = ws.find(v => v.t === tok); assert.ok(w, "חסר ב-PDF: " + tok); return ws.filter(v => Math.abs(v.y - w.y) < 2 && !/^\.+$/.test(v.t)).sort((a, b) => a.x0 - b.x0); };
-    const lines = first.map(it => lineOf(O.dLabel(it.d).split(" ")[0]));
-    const left = lines.map(l => l[0].x0), right = lines.map(l => l[l.length - 1].x1);
-    assert.ok(Math.max(...left) - Math.min(...left) <= 1.5, "המרחקים מסתיימים באותו קו שמאלי: " + left.join(", "));
-    assert.ok(Math.max(...right) - Math.min(...right) <= 1.5, "המספרים והשמות מתחילים באותו קו ימני: " + right.join(", "));
-    const l1 = lines[0], x = tok => { const w = l1.find(v => v.t === tok); assert.ok(w, "חסר בשורה: " + tok + " | " + l1.map(v => v.t).join(" ")); return w.x0; };
-    assert.ok(x("109") < x("161"), "המרחק משמאל לשם (בקריאה מימין לשמאל: שם ואז מרחק): " + l1.map(v => v.t).join(" "));
-    assert.ok(Math.min(...left) < Math.max(...right) - 150, "המרחק רחוק מהשם — בקצה התא, לא צמוד אליו");
+    const ws = [...html.split("<page ")[1].matchAll(re)].map(m => ({ x0: +m[1], y: +m[2], x1: +m[3], t: m[4].replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&") }));
+    // שורה = כל המילים באותו גובה (±2 נק׳), ממוינות משמאל לימין
+    const lineOf = (tok, from) => { const w = ws.find(v => v.t === tok && (from == null || v.y >= from)); assert.ok(w, "חסר ב-PDF: " + tok); return ws.filter(v => Math.abs(v.y - w.y) < 2).sort((a, b) => a.x0 - b.x0); };
+    // pdftotext מחזיר מילה עברית בסדר חזותי (הפוך); מחפשים את שתי הצורות
+    const rev = k => Array.from(k).reverse().join(""), xs = (line, tok) => { const w = line.find(v => v.t === tok || v.t === rev(tok)); assert.ok(w, "חסר בשורה: " + tok + " | " + line.map(v => v.t).join(" ")); return w.x0; };
+    // קואורדינטות: שורת הרוחב — התווית מימין, ה-DMS משמאלה, ואז ״עשרוני:״ והמספר בקצה השמאלי; כל אסימון שלם (לא מתפצל)
+    const latDms = C.dmsLat(inp.lat), lonDms = C.dmsLon(inp.lon), L1 = lineOf(latDms), L2 = lineOf(lonDms);
+    assert.ok(L1 !== L2 && L1[0].y !== L2[0].y, "קו רוחב וקו אורך בשורות נפרדות");
+    for (const [L, dms, dec] of [[L1, latDms, String(inp.lat)], [L2, lonDms, String(inp.lon)]]) assert.ok(xs(L, dec) < xs(L, "עשרוני:") && xs(L, "עשרוני:") < xs(L, dms) && xs(L, dms) < xs(L, "קו"), "סדר מימין לשמאל: קו, DMS, עשרוני, מספר: " + L.map(v => v.t).join(" "));
+    xs(L1, "רוחב:"); xs(L2, "אורך:");
+    // אזור בקרבה: ״מרחק מהנקודה: N מ׳״ — המספר משמאל לתווית (בקריאה מימין לשמאל: תווית ואז מספר)
+    const dline = lineOf(String(Math.round(z0.d))); assert.ok(xs(dline, String(Math.round(z0.d))) < xs(dline, "מהנקודה:") && xs(dline, "מהנקודה:") < xs(dline, "מרחק"), "מרחק מהנקודה: " + dline.map(v => v.t).join(" "));
+    // טווח הגובה נקרא משמאל לימין כמו באנגלית: GND – 1,000 ft AGL
+    const gl = lineOf("GND"); assert.deepEqual(["GND", "–", "1,000", "ft", "AGL"].map(k => xs(gl, k)).every((x, i, a) => i === 0 || a[i - 1] < x), true, "GND – 1,000 ft AGL משמאל לימין: " + gl.map(v => v.t).join(" "));
+    // שורות הפריטים: כל פריט בשורה משלו; מספר ושם מימין, ״—״, ואחריהם המרחק משמאל
+    const lines = first.map(it => lineOf(O.dLabel(it.d).split(" ")[0], z0 ? 0 : null));
+    assert.equal(new Set(lines.map(l => Math.round(l[0].y))).size, 4, "ארבע שורות נפרדות");
+    const l1 = lines[0]; assert.ok(xs(l1, "109") < xs(l1, "—") && xs(l1, "—") < xs(l1, "161"), "מרחק, מקף, שם (משמאל לימין): " + l1.map(v => v.t).join(" "));
+    assert.ok(l1.every(v => !/^\.{3,}$/.test(v.t)), "בלי קו מנחה מנוקד");
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
@@ -2039,7 +2116,8 @@ const pbPhone = (display, kind) => ({ raw: display, display, text: display, kind
 // ה-footer של מודל ה-Word תלוי באזור הזמן/ICU — לכן toLocale* מוחלפות זמנית בפורמט קבוע; ההשוואה לא תלויה במכונה. שינוי מכוון בפלט של שלב א׳ מחייב לעדכן את PB_GOLD (הריצה מדפיסה את הערכים החדשים)
 // עדכון מכוון (תזכורות תקופתיות, תיקון 4): בהערת 5-מול-7 ימי עבודה שבדף הבדיקות (submissionHtml) נוסח 7(ח) כבר אינו מצוטט שוב — הוא מופיע פעם אחת בשורת RULE_ROWS ״הפעלה שמחייבת בקשת סגירה אווירית״ והערה זו מפנה אליה; הפניית א-11 סעיף 6.ב מופיעה פעם אחת בלבד (במשפט הימים, או בהערה כשאין ספירת ימים); רק טביעת checks השתנתה, plain/images/mail נשארו כפי שהיו (נבדק: עם השורה המקורית ב-output.js הערכים הישנים חוזרים)
 // עדכון מכוון (שמות קבצים): docTitle במודל (כותרת המסמך ב-core.xml) הוא "בקשה לסגירה אווירית — <שם המבקש> - <מקום> - <תאריך הבקשה>" במקום "<מקום> — <תאריך הפעילות>", ולכן רק גיבוב המודל (האיבר הראשון) השתנה בשלושת הווריאנטים; גיבוב document.xml והמייל — בדיוק כמו קודם
-const PB_GOLD = { checks: ["4537a67ab5605ccf", "8204685d392699c0", 28], plain: ["f9c102b9071a177b", "83d2e90a57a58386", 28], images: ["52f778966d411cfa", "4d795955d253fd7e", 28], mail: "7c4f9ff7ca158346" };
+// עדכון מכוון (סידור שדה 8 וערכי הטופס ל-Word): גם גיבוב המודל (rows[7].html נבנה בשורות קצרות) וגם גיבוב document.xml (פסקה לכל שורה, אסימונים לטיניים/מספריים בריצה נפרדת, תווי הערך בכל שדות הטופס) השתנו בשלושת הווריאנטים; גיבוב המייל — בדיוק כמו קודם
+const PB_GOLD = { checks: ["2aa0d871d5c8fc2c", "a2afefe75da50d1b", 28], plain: ["880cdada2c2c2ebf", "54190e6f955ed7c6", 28], images: ["a1c93b6f43abd750", "5b165bba1f5d3719", 28], mail: "7c4f9ff7ca158346" };
 async function pbFingerprint(c, extra) {
   extra = extra || {};
   const img = k => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9, k]), w: 800, h: 600 }), sha = s => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);

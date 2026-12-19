@@ -23,6 +23,8 @@
   const RW = res => res.R + (isRoute(res) ? " מ׳ מכל צד של הציר" : " מ׳");        // "(R מ׳)" -> "(W מ׳ מכל צד של הציר)"
   const RW2 = res => 2 * res.R + (isRoute(res) ? " מ׳ מציר הנתיב" : " מ׳");        // "עד 2R מ׳" -> "עד 2W מ׳ מציר הנתיב"
   const dmsPair = q => "<span dir='ltr'>" + E(C.dmsLat(q[0])) + " &nbsp; " + E(C.dmsLon(q[1])) + "</span>";
+  const ltrTok = t => "<span dir='ltr'>" + E(t) + "</span>";   // אסימון שמאל-לימין מפורש (קואורדינטה): במסך span עם dir (מבודד), ב-Word ריצה נפרדת עם כיוון מפורש (docx.js robustParas)
+  const coordLine = (label, dms, dec) => "<br>" + label + ": " + ltrTok(dms) + " · עשרוני: " + ltrTok(String(dec));
   const lbl = t => "<bdi dir='ltr'>" + t + ".</bdi>";   // "P1." / "V1." כיחידה שמאל-לימין (במסך): הנקודה נשארת אחרי המספר ולא מתהפכת בפסקה מימין לשמאל; ב-Word התגית מדולגת (docx.js htmlRuns)
   const dmsText = q => C.dmsLat(q[0]) + " " + C.dmsLon(q[1]);
   // פינות פוליגון הסגירה של נתיב (C.corridorRing(area, 1) בלי הנקודה החוזרת בסגירה): [[lat,lon],...] לפי סדר ההקפה; נתיב מנוון (פחות משתי נקודות שונות) — []
@@ -66,27 +68,38 @@
     const p = itemParts(it);
     return p.name + " — " + p.dist;
   }
-  // גובה האזור כפי שהוא במפה; לאזור משורטט בקירוב אין גובה מובנה — מציגים את לשון הפמ״ת
+  // גובה האזור כפי שהוא במפה; לאזור משורטט בקירוב (LLR) אין גובה מובנה — מציגים את לשון הפמ״ת. באזור ב-09 עם גובה מזערי מעפ״י — מציינים מתי יש חפיפה אנכית
   const isB09 = z => z.src === "b09";
   const rule09 = (data, id) => ((data && data.zones && data.zones.rules09 && data.zones.rules09.rules) || []).find(r => r.id === id);
-  // גובה האזור כפי שהוא במפה; לאזור משורטט בקירוב (LLR) אין גובה מובנה — מציגים את לשון הפמ״ת. באזור ב-09 עם גובה מזערי מעפ״י — מציינים מתי יש חפיפה אנכית
-  const zoneAlt = z => (z.alt || (z.pmt ? "לפי הפמ״ת: " + z.pmt : "הגובה לפי הפמ״ת")) + (isB09(z) && z.needGroundFt > 0 ? " — אין חפיפה אנכית אלא אם גובה הקרקע באתר מעל " + C.fmtInt(z.needGroundFt) + " רגל מעפ״י" : "");
-  const approxMark = z => !z.approx ? "" : isB09(z) ? " (שרטוט בקירוב לפי מפת נספח א׳ של פרק ב-09 — אינו הגבול הרשמי; הקואורדינטות והתיאור בשורת האזור בנספח)" : " (שרטוט בקירוב לפי מפת נספח א׳ בפמ״ת — אינו הגבול הרשמי; הקואורדינטות ב-ENR 5.1)";
+  const zoneAlt0 = z => z.alt || (z.pmt ? "לפי הפמ״ת: " + z.pmt : "הגובה לפי הפמ״ת");
+  const needGroundNote = z => (isB09(z) && z.needGroundFt > 0 ? "אין חפיפה אנכית אלא אם גובה הקרקע באתר מעל " + C.fmtInt(z.needGroundFt) + " רגל מעפ״י" : "");
+  const zoneAlt = z => zoneAlt0(z) + (needGroundNote(z) ? " — " + needGroundNote(z) : "");
+  const approxText = z => !z.approx ? "" : isB09(z) ? "שרטוט בקירוב לפי מפת נספח א׳ של פרק ב-09 — אינו הגבול הרשמי; הקואורדינטות והתיאור בשורת האזור בנספח" : "שרטוט בקירוב לפי מפת נספח א׳ בפמ״ת — אינו הגבול הרשמי; הקואורדינטות ב-ENR 5.1";
+  const approxMark = z => (approxText(z) ? " (" + approxText(z) + ")" : "");
   // נוסח הערת השוליים ¹ כפי שבפמ״ת (נספח ב׳-1), כשמוצג אזור שמציין "גובה מרבי¹"
   const footnoteText = res => res.b09Footnote ? "¹ " + String(res.b09Footnote.text).replace(/^1\s*/, "") + " (" + res.b09Footnote.ref + ")" : "";
-  function airInfraLines(res, data, cfg) {
-    const th = cfg.thresholds, lines = [], R = res.R;
-    res.zones.inside.forEach(z => lines.push("חופף לאזור " + z.label + " — " + z.kind + ", " + zoneAlt(z) + approxMark(z) + "."));
-    res.zones.near.forEach(z => lines.push("בקרבת האזור: " + z.label + " — במרחק " + C.fmtDist(z.d) + " " + FROM(res) + " (" + C.fmtDist(z.edge) + " מקצה הסגירה המבוקשת) — " + z.kind + ", " + zoneAlt(z) + approxMark(z) + "."));
+  /* תשתית אווירית מושפעת — מבנה אחד לכל המדיות. בלוק לכל אזור / שדה תעופה / מנחת / גבול: head = שורה ראשונה (קוד ושם), ואחריה שורות קצרות {l: תווית, t: ערך} (או {t} בלבד), שורה לכל פרט.
+     שדה 8 במסך, בהדפסה וב-Word נבנה מאותם בלוקים (buildForm); airInfraLines הוא אותו תוכן כטקסט פשוט. בלי סוגריים ובלי נקודה בסוף שורה: כך אין סימן ניטרלי שנדבק בין עברית למספרים ולטינית (ב-Word הוא מתהפך).
+     לכל שורה פסקה משלה ב-Word (docx.js robustParas), ואסימונים לטיניים/מספריים בריצה נפרדת עם כיוון מפורש */
+  function airInfraBlocks(res, cfg) {
+    const th = cfg.thresholds, R = res.R, blocks = [], dist = "מרחק " + FROM(res);
+    const zoneRows = z => [{ l: "סוג", t: z.kind }, { l: "טווח גובה", t: zoneAlt0(z) }].concat(needGroundNote(z) ? [{ t: needGroundNote(z) }] : [], approxText(z) ? [{ l: "הערה", t: approxText(z) }] : []);
+    res.zones.inside.forEach(z => blocks.push({ head: z.label, rows: [{ t: "חופף לסגירה המבוקשת" }].concat(zoneRows(z)) }));
+    res.zones.near.forEach(z => blocks.push({ head: z.label, rows: [{ l: dist, t: C.fmtDist(z.d) }, { l: "מרחק מקצה הסגירה המבוקשת", t: C.fmtDist(z.edge) }].concat(zoneRows(z)) }));
     const have = new Set(); res.nearScan.items.forEach(i => i.ids.forEach(x => have.add(x)));
-    res.airfields.filter(a => a.d - R <= th.airfield_near_m && !have.has(a.id)).forEach(a =>
-      lines.push("בקרבת האזור: " + (a.type === "aerodrome" ? "שדה תעופה" : "מנחת מסוקים") + (a.name ? " ״" + a.name + "״" : "") + (a.icao ? " (" + a.icao + ")" : "") + " — במרחק " + C.fmtDist(a.d) + " " + FROM(res) + (a.inactive ? " (לא פעיל לפי OSM)" : "") + "."));
+    res.airfields.filter(a => a.d - R <= th.airfield_near_m && !have.has(a.id)).forEach(a => {
+      const kind = a.type === "aerodrome" ? "שדה תעופה" : "מנחת מסוקים", nm = [a.icao, a.name ? "״" + a.name + "״" : ""].filter(Boolean).join(" ");
+      blocks.push({ head: nm || kind, rows: (nm ? [{ l: "סוג", t: kind }] : []).concat([{ l: dist, t: C.fmtDist(a.d) }], a.inactive ? [{ t: "לא פעיל לפי OSM" }] : []) });   // בלי שם וקוד — הכותרת היא הסוג עצמו, ואין שורת סוג נוספת
+    });
     res.agri.filter(a => a.d - R <= (th.agri_near_m || 3000)).forEach(a =>
-      lines.push("בקרבת האזור: מנחת חקלאי ״" + a.name + "״ (" + a.ops.join(" / ") + ") — במרחק " + C.fmtDist(a.d) + " " + FROM(res) + "."));
+      blocks.push({ head: "״" + a.name + "״", rows: [{ l: "סוג", t: "מנחת חקלאי" }, { l: "פעילות", t: a.ops.join(" / ") }, { l: dist, t: C.fmtDist(a.d) }] }));
     res.borders.filter(b => b.violates).forEach(b =>
-      lines.push("קרבה לגבול " + b.name + ": הסגירה המבוקשת נמצאת " + C.fmtDist(Math.max(0, b.d - R)) + " מהגבול (פמ״ת א-17 סעיף 4: אין לטוס במרחק של פחות מ-" + b.km + " ק״מ מגבול " + b.name + ")."));
-    return lines;
+      blocks.push({ head: "קרבה לגבול " + b.name, rows: [{ l: "מרחק הסגירה המבוקשת מהגבול", t: C.fmtDist(Math.max(0, b.d - R)) }, { l: "לפי פמ״ת א-17 סעיף 4", t: "אין לטוס במרחק של פחות מ-" + b.km + " ק״מ מגבול " + b.name }] }));
+    return blocks;
   }
+  const rowText = r => (r.l ? r.l + ": " : "") + r.t;
+  const blockHtml = b => "<br><b>" + E(b.head) + "</b>" + b.rows.map(r => "<br>" + E(rowText(r))).join("");
+  const airInfraLines = (res, data, cfg) => [].concat(...airInfraBlocks(res, cfg).map(b => [b.head].concat(b.rows.map(rowText))));
   // שורת פריט בשדה 8: המספר והשם בתחילת השורה והמרחק בקצה שלה. הרכיב fs הוא המפריד — קו מנחה מקווקו במסך (index.html .fl), טאב ימני עם קו מנחה ב-Word (docx.js htmlRuns) ו-" — " בטקסט הפשוט (toText).
   // אותו HTML משמש את המסך ואת ה-Word: ללא טבלה, וללא טאב בטקסט עצמו (ב-Word הטאב מוגדר בפסקה, לא נכתב כתו)
   const itemLine = it => { const p = itemParts(it); return "<span class='fl'><span class='fn'>" + E(p.name) + "</span><span class='fs'> — </span><span class='fd'>" + E(p.dist) + "</span></span>"; };
@@ -132,12 +145,12 @@
   /* ---------- 17 שדות הטופס ---------- */
   function buildForm(res, cfg) {
     const inp = res.inp, R = res.R;
-    const air = airInfraLines(res, null, cfg);
+    const air = airInfraBlocks(res, cfg);
     const ins = res.nearScan.inside, ring = res.nearScan.ring;
     let f8;
     if (isRoute(res)) f8 = routeF8Head(res);   // נתיב: הנקודות, האורך והרוחב ופינות הפוליגון (במקום מעגל ונ.צ. מרכזי)
-    else f8 = "<b>מעגל</b> — נ.צ. מרכזי:<br><span dir='ltr'>" + E(C.dmsLat(inp.lat)) + " &nbsp; " + E(C.dmsLon(inp.lon)) + "</span> <span class='muted'>(עשרוני: " + inp.lat + ", " + inp.lon + ")</span>";
-    if (air.length) f8 += "<br>תשתית אווירית מושפעת: " + air.map(E).join(" ");
+    else f8 = "<b>מעגל</b> — נ.צ. מרכזי:" + coordLine("קו רוחב", C.dmsLat(inp.lat), inp.lat) + coordLine("קו אורך", C.dmsLon(inp.lon), inp.lon);   // שורה לכל קו, וכל ערך אסימון שמאל-לימין נפרד: הרוחב והאורך לא מתחלפים ולא מתערבבים בעברית שסביבם
+    if (air.length) f8 += "<br><b>תשתית אווירית מושפעת:</b>" + air.map(blockHtml).join("");
     if (res.b09Footnote) f8 += "<br><span class='muted'>" + E(footnoteText(res)) + "</span>";
     // מכשולים ותשתיות: כותרת מודגשת לכל קבוצה ואחריה פריט בשורה (מספר, שם, ומרחק בקצה השורה) — לא פסקה אחת רצופה
     if (ins.length) f8 += "<br><b>מכשולים ותשתיות בתוך האזור (עד " + RW(res) + "):</b>" + listLines(ins, 25);
@@ -420,6 +433,8 @@
   // o: {images:{aerial,street,overview,region} (כל אחד {bytes,w,h} או null), providerName, providerNames:{aerial,street,overview,region}, includeChecks, draft, review (טקסט), creator, adv (תצוגה מתקדמת של המבקש: true = סעיף ההגשה המלא; אחרת סיכום קצר),
   //     advisories (מערך ReqAdvisory.compute) ו-advisoryAck ({id:true}) — שורות ״הודעות ותזכורות לידיעת המבקש״ בסוף דף הבדיקות (advisoryRows),
   //     parties (שלב ב׳: מערך שורות ReqParties — עמוד "דיווח לגורמים נוספים" אחרי התמונות ולפני דף הבדיקות; [] = עמוד עם "לא נמצאו גורמים"), partiesDropped (מספר שורות שנחתכו בתקרה), partiesFailed (בניית הרשימה נכשלה)}
+  // שדה 8 שיש בו יותר מ-F8_SPLIT_LINES שורות (הרבה אזורים ופריטים; כל פרט בשורה משלו) לא נכנס בשארית עמוד 1 — כשהשורה "לא נשברת" היא נדחית כולה לעמוד 2 ועמוד 1 נשאר ריק למחצה. לכן שורה ארוכה מותר לה להישבר בין עמודים (כמו בנתיב); קצרה — נשארת שלמה כמו תמיד
+  const F8_SPLIT_LINES = 40;
   function docxModel(res, data, cfg, o) {
     o = o || {};
     const inp = res.inp, now = o.now || new Date(), pn = o.providerNames || {}, sub = submissionSection(res, cfg, data, o.adv);
@@ -428,7 +443,7 @@
       docTitle: "בקשה לסגירה אווירית — " + ((typeof o.base === "string" && safeName(o.base, 120)) || fileBase(res, o)), creator: o.creator || orgName(inp),   // o.base: שם הבסיס שנקבע בדף (ui.js baseName) — אותו שם כמו הקובץ; בלעדיו שם לפי הבקשה (ובדיקות)
       title: "פמ״ת פנים ארצי א-11 — נספח ג׳", subtitle: "טופס בקשה לסגירה אווירית",
       draftText: o.draft ? "טיוטה — לא מוכן לשליחה: " + o.draft : "",
-      rows: buildForm(res, cfg).map(r => (isRoute(res) && r.n === 8 ? { n: r.n, label: r.label, sub: r.sub, html: r.html, split: true, cls: "f8route" } : { n: r.n, label: r.label, sub: r.sub, html: r.html })),   // נתיב: שורת שדה 8 ארוכה ולכן מותר לה להישבר בין עמודים (split: Word) ומקבלת class ‏f8route (מסך/הדפסה); במעגל השורה כמו תמיד
+      rows: buildForm(res, cfg).map(r => (isRoute(res) && r.n === 8 ? { n: r.n, label: r.label, sub: r.sub, html: r.html, split: true, cls: "f8route" } : r.n === 8 && r.html.split("<br>").length > F8_SPLIT_LINES ? { n: r.n, label: r.label, sub: r.sub, html: r.html, split: true } : { n: r.n, label: r.label, sub: r.sub, html: r.html })),   // נתיב: שורת שדה 8 ארוכה ולכן מותר לה להישבר בין עמודים (split: Word) ומקבלת class ‏f8route (מסך/הדפסה)
       attachLine: attachmentsLine(),
       mailLine: "*את הבקשה יש להגיש לכתובות המייל: " + cfg.mail.to.join(", "),
       formFooter: cfg.form + " · הופק " + now.toLocaleDateString("he-IL"),
