@@ -3932,7 +3932,9 @@ test("myRequests: עובד ארגון שני עם אותו מקום ותאריך
 
 /* ===== גיבוי מלא (backupFile): עץ גיבוי נפרד לצד תיקיית הבקשות, גרסאות, גיבוב, תקרות, בידוד ואי-חשיפה (הכותרות כולן בקידומת "גיבוי מלא") ===== */
 const sha = buf => crypto.createHash("sha256").update(buf).digest("hex");
-const ddmmyyyy = day => day.slice(8) + "." + day.slice(5, 7) + "." + day.slice(0, 4);
+const ddmmyy = day => day.slice(8) + "." + day.slice(5, 7) + "." + day.slice(2, 4);
+// שם תיקיית הבקשה בעץ הגיבוי: "<שם המבקש> - <מקום> - <dd.mm.yy>" (בלי מקום: "<שם המבקש> - <dd.mm.yy>")
+const bkName = (who, day, place) => [who, place, ddmmyy(day)].filter(Boolean).join(" - ");
 // יום לוח בשעון ישראל, מחושב כאן בלי הקוד הנבדק (שעון המדמה + offsetDays)
 const ilDay = (env, offsetDays = 0) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date(env.now() + offsetDays * 86400000));
 const BK_ROOT = "גיבוי 01012027", BK_REG = "רישום בקשות טיסה", BK_PASS = "pass-12345678";
@@ -3971,11 +3973,11 @@ const bkMidday = env => { const t = new Date(env.now()), at = Date.UTC(t.getUTCF
 test("גיבוי מלא — מבנה העץ, תוכן הקובץ, גיבוב בתיאור ותיאור התיקייה; הסוג נקבע בשרת; התשובה בלי מזהים", () => {
   const w = bkWorld(), { env } = w, bytes = Buffer.from("תוכן Word ראשון");
   const r = w.req(w.dave, { b64: bytes.toString("base64"), mime: "text/html" });
-  assert.deepEqual(r, { ok: true, status: "created", name: "בקשה.docx", folder: "דני כהן — " + ddmmyyyy(w.day) });
+  assert.deepEqual(r, { ok: true, status: "created", name: "בקשה.docx", folder: bkName("דני כהן", w.day) });
   const t = bkTree(env);
   assert.equal(t.roots.length, 1); assert.equal(t.regs.length, 1); assert.equal(t.reqs.length, 1);
   assert.equal(t.roots[0].parent, "MYDRIVE", "ל-ROOT אין הורה ← שורש הדרייב");
-  assert.equal(t.regs[0].parent, t.roots[0].id); assert.equal(t.reqs[0].name, "דני כהן — " + ddmmyyyy(w.day));
+  assert.equal(t.regs[0].parent, t.roots[0].id); assert.equal(t.reqs[0].name, bkName("דני כהן", w.day));
   const f = liveFiles(t.reqs[0]); assert.equal(f.length, 1);
   assert.ok(f[0].bytes.equals(bytes), "הבייטים נשמרו כפי שהם"); assert.equal(f[0].name, "בקשה.docx");
   assert.equal(f[0].description, "sha256:" + sha(bytes)); assert.equal(f[0].mime, BK_DOCX, "הסוג לפי הסיומת, לא ה-mime של הלקוח");
@@ -4016,7 +4018,7 @@ test("גיבוי מלא — rid: אותו ביטוי כמו saveBegin (16-64 ת�
 
 test("גיבוי מלא — day: תאריך לוח אמיתי בלבד, בטווח [היום-3, היום+1] לפי שעון ישראל (לא UTC); אחרת bad_day", () => {
   const w = bkWorld(), { env } = w;
-  for (const off of [-3, -2, -1, 0, 1]) { const d = ilDay(env, off), r = w.req(w.dave, { rid: newRid(), day: d }); assert.ok(r.ok, d); assert.ok(r.folder.endsWith(" — " + ddmmyyyy(d)), "השם מ-day: " + r.folder); }
+  for (const off of [-3, -2, -1, 0, 1]) { const d = ilDay(env, off), r = w.req(w.dave, { rid: newRid(), day: d }); assert.ok(r.ok, d); assert.ok(r.folder.endsWith(" - " + ddmmyy(d)), "השם מ-day: " + r.folder); }
   for (const off of [-4, 2, 30, -400]) assert.equal(w.req(w.dave, { rid: newRid(), day: ilDay(env, off) }).error, "bad_day", "offset " + off);
   for (const day of [undefined, null, "", 20261217, "2026-1-5", "17.12.2026", "2026-12-17T00:00:00Z", " " + w.day, w.day + "\n", w.day + " ", [w.day], { d: w.day }, "2026-13-01", "2026-00-10", "2026-12-00", "2026-12-32"])
     assert.equal(w.req(w.dave, { rid: newRid(), day }).error, "bad_day", JSON.stringify(day));
@@ -4033,7 +4035,7 @@ test("גיבוי מלא — day: תאריך לוח אמיתי בלבד, בטוו
 });
 
 test("גיבוי מלא — who: ריק/חסר/לא-טקסט/בלתי נראה → שם החשבון; ללא מפרידי נתיב ובלתי נראים/כיווניות; עד 60 תווים בלי חצי זוג חלופי", () => {
-  const w = bkWorld(), { env } = w, suffix = " — " + ddmmyyyy(w.day);
+  const w = bkWorld(), { env } = w, suffix = " - " + ddmmyy(w.day);
   const who = who => { const r = w.req(w.dave, { rid: newRid(), who }); assert.ok(r.ok, JSON.stringify(who) + JSON.stringify(r)); assert.ok(r.folder.endsWith(suffix)); return r.folder.slice(0, -suffix.length); };
   for (const v of [undefined, null, "", "   ", "\u200f\u202e\u2066\u0000\u00ad\u2060", [], {}, 5, true]) assert.equal(who(v), "dave", "fallback: " + JSON.stringify(v));
   assert.equal(who("דני כהן"), "דני כהן");
@@ -4075,7 +4077,7 @@ test("גיבוי מלא — אותם בייטים פעמיים: 'same' בלי כ
   const w = bkWorld(), { env } = w, uh = sha("dave").slice(0, 16);
   assert.equal(w.req(w.dave).status, "created");
   const creates = env.driveCalls.by.createFile, budget = env.props["BK:" + uh], fdesc = bkTree(env).reqs[0].description;
-  for (let i = 0; i < 3; i++) { const r = w.req(w.dave); assert.deepEqual(r, { ok: true, status: "same", name: "בקשה.docx", folder: "דני כהן — " + ddmmyyyy(w.day) }); }
+  for (let i = 0; i < 3; i++) { const r = w.req(w.dave); assert.deepEqual(r, { ok: true, status: "same", name: "בקשה.docx", folder: bkName("דני כהן", w.day) }); }
   assert.equal(env.driveCalls.by.createFile, creates, "לא נכתב קובץ"); assert.equal(env.driveCalls.by.setFileName, undefined, "לא שונה שם");
   assert.equal(env.props["BK:" + uh], budget); assert.equal(bkTree(env).reqs[0].description, fdesc, "המונים לא השתנו");
   assert.equal(liveFiles(bkTree(env).reqs[0]).length, 1);
@@ -4334,7 +4336,7 @@ test("גיבוי מלא — מחיקת משתמש מנקה את מוני הגי�
 });
 
 test("גיבוי מלא — התנגשות שמות: אותו who ויום ← 'שם', 'שם (2)', 'שם (3)'; כל בקשה מוצאת את התיקייה שלה לפי ה-rid; מטיס לא רואה סיומת (2); מנהל כן; עד BACKUP_MAX_CANDIDATES", () => {
-  const w = bkWorld(), { env } = w, [rA, rB, rC] = [newRid(), newRid(), newRid()], base = "דני כהן — " + ddmmyyyy(w.day);
+  const w = bkWorld(), { env } = w, [rA, rB, rC] = [newRid(), newRid(), newRid()], base = bkName("דני כהן", w.day);
   const a = w.req(w.dave, { rid: rA }), b = w.req(w.eve, { rid: rB }), c = w.req(w.dave, { rid: rC });
   for (const r of [a, b, c]) assert.equal(r.folder, base, "המטיס לא מקבל את הסיומת (2) — היא הייתה מגלה בקשה של מישהו אחר");
   const t = bkTree(env); assert.deepEqual(t.reqs.map(f => f.name).sort(), [base, base + " (2)", base + " (3)"].sort());
@@ -4357,7 +4359,7 @@ test("גיבוי מלא — התנגשות שמות: אותו who ויום ← '
   const othDay = w.req(w.dave, { rid: rA, day: ilDay(env, -1), name: "יום אחר.txt" }); assert.equal(othDay.status, "created"); assert.equal(othDay.folder, base, "השם שהמטיס מקבל הוא שם התיקייה האמיתית, לא התאריך החדש"); assert.equal(bkTree(env).reqs.length, 4);
   assert.equal(liveFiles(t.reqs.find(f => rid(f) === rA)).length, 3, "הקובץ נכנס לתיקיית הבקשה");
   // בלי זיכרון (חיפוש לפי שם) השם נגזר מהיום ← תיקייה אחרת, ולא נוגעים בקיימת
-  bkForgetMemo(env, rA); const othDay2 = w.req(w.dave, { rid: rA, day: ilDay(env, -1), name: "יום אחר 2.txt" }); assert.equal(othDay2.status, "created"); assert.equal(othDay2.folder, "דני כהן — " + ddmmyyyy(ilDay(env, -1))); assert.equal(bkTree(env).reqs.length, 5);
+  bkForgetMemo(env, rA); const othDay2 = w.req(w.dave, { rid: rA, day: ilDay(env, -1), name: "יום אחר 2.txt" }); assert.equal(othDay2.status, "created"); assert.equal(othDay2.folder, bkName("דני כהן", ilDay(env, -1))); assert.equal(bkTree(env).reqs.length, 5);
   assert.equal(liveFiles(t.reqs.find(f => rid(f) === rA)).length, 3, "התיקייה של היום המקורי לא נגעה");
 });
 
@@ -4428,7 +4430,7 @@ test("גיבוי מלא — קובץ גדול (כ-6MB) נכתב ונקרא כמ�
 test("גיבוי מלא — מנהל ומשתמש ארגוני: ארגוני לא-מנהל כמטיס (בלי url ובלי כתיבה לבקשת אחרים); מנהל מקבל url ושם תיקייה אמיתי, ופטור מתקרות הקצב בלבד", () => {
   const w = bkWorld(), { env } = w;
   const o = w.req(w.orgu, { rid: newRid() }); assert.ok(o.ok); assert.equal(o.url, undefined);
-  const a = w.req(w.admin, { rid: newRid(), who: "" }); assert.ok(a.ok); assert.ok(a.url.startsWith("https://drive/")); assert.ok(a.folder.startsWith("itzik — "), "who ריק ← שם המנהל: " + a.folder);
+  const a = w.req(w.admin, { rid: newRid(), who: "" }); assert.ok(a.ok); assert.ok(a.url.startsWith("https://drive/")); assert.ok(a.folder.startsWith("itzik - "), "who ריק ← שם המנהל: " + a.folder);
   assert.equal(JSON.parse(bkTree(env).reqs.find(f => f.name.startsWith("itzik")).description).acct, "itzik");
   assert.equal(w.req(w.dave, { rid: JSON.parse(bkTree(env).reqs.find(f => f.name.startsWith("itzik")).description).rid, who: "itzik" }).error, "forbidden", "מטיס לא כותב לתיקייה שנפתחה בידי מנהל");
 });
@@ -4521,7 +4523,7 @@ test("גיבוי מלא — זיכרון rid ← תיקייה: בקשה זכור
   for (const rid of rids) { const by = lookups(rid, 2); assert.equal(by.getFoldersByName, undefined, "אחרי פקיעת המטמון: אפס חיפושי שם (הזיכרון המתמיד)"); }
   assert.equal(bkTree(env).reqs.length, 3, "אין תיקיות מיותרות");
   // ה-rid הוא הזהות: אותו חשבון, who ו-day אחרים ← אותה תיקייה, והשם שמוחזר הוא של התיקייה האמיתית
-  const od = w.req(bkRelog(env, "dave"), { rid: rids[0], who: "שם שונה לגמרי", day: ilDay(env, -1), name: "אחר.txt" }); assert.equal(od.status, "created"); assert.equal(od.folder, "דני כהן — " + ddmmyyyy(w.day)); assert.equal(bkTree(env).reqs.length, 3);
+  const od = w.req(bkRelog(env, "dave"), { rid: rids[0], who: "שם שונה לגמרי", day: ilDay(env, -1), name: "אחר.txt" }); assert.equal(od.status, "created"); assert.equal(od.folder, bkName("דני כהן", w.day)); assert.equal(bkTree(env).reqs.length, 3);
   // אימות הזיכרון מול הדרייב: כל מזהה שגוי נדחה ← חיפוש לפי שם ← התיקייה הנכונה; הזיכרון מתוקן; שום דבר לא נכתב למקום הלא נכון
   const fresh = bkWorld(), { env: e2 } = fresh, a = newRid(), b = newRid(); assert.ok(fresh.req(fresh.dave, { rid: a }).ok); assert.ok(fresh.req(fresh.dave, { rid: b, name: "של-ב.txt" }).ok);
   const dA = bkTree(e2).reqs.find(f => JSON.parse(f.description).rid === a), dB = bkTree(e2).reqs.find(f => JSON.parse(f.description).rid === b), snapB = JSON.stringify([dB.description, dB.files.map(x => x.name)]);
@@ -4595,7 +4597,7 @@ test("גיבוי מלא — אינדקס חיפוש מתעכב של דרייב (
 
 test("גיבוי מלא — חיפוש השם אינו נעצר בפער של תיקייה שבפח (ההדגמה מהסקירה): X, X (2), X (3), X (4) ← X (3) נזרקה לפח ← הבקשה של X (4) נמצאת ואינה משוכפלת; הפער חסום (BACKUP_GAP_TOLERANCE)", () => {
   for (const showTrashed of [false, true]) {
-    const w = bkWorld(), { env } = w; env.hooks.showTrashed = showTrashed; const base = "דני כהן — " + ddmmyyyy(w.day), rids = [newRid(), newRid(), newRid(), newRid()];
+    const w = bkWorld(), { env } = w; env.hooks.showTrashed = showTrashed; const base = bkName("דני כהן", w.day), rids = [newRid(), newRid(), newRid(), newRid()];
     rids.forEach((rid, i) => assert.ok(w.req(i % 2 ? w.eve : w.dave, { rid }).ok));
     const byName = n => Object.values(env.folders).find(f => f.name === n && f.parent === bkTree(env).regs[0].id);
     assert.deepEqual(bkTree(env).reqs.map(f => f.name).sort(), [base, base + " (2)", base + " (3)", base + " (4)"].sort());
@@ -4611,7 +4613,7 @@ test("גיבוי מלא — חיפוש השם אינו נעצר בפער של ת
     env.driveCalls.reset(); assert.ok(w.req(w.dave, { rid: newRid(), who: "ייחודי" }).ok); assert.equal(env.driveCalls.by.getFoldersByName, 1 + 2, "בקשה חדשה בשם ייחודי: שם ראשון + שני שמות פער");
   }
   // פער גדול מהסבולת (3 תיקיות בפח ברצף): חסום — בלי זיכרון נפתחת תיקייה חדשה בפער הראשון (המקור נשאר שלם); עם זיכרון — נמצאת לפי המזהה
-  const g = bkWorld(), { env } = g, base = "דני כהן — " + ddmmyyyy(g.day), rs = [1, 2, 3, 4, 5].map(() => newRid()); rs.forEach(rid => assert.ok(g.req(g.dave, { rid }).ok));
+  const g = bkWorld(), { env } = g, base = bkName("דני כהן", g.day), rs = [1, 2, 3, 4, 5].map(() => newRid()); rs.forEach(rid => assert.ok(g.req(g.dave, { rid }).ok));
   const reg = bkTree(env).regs[0].id, at = n => Object.values(env.folders).find(f => f.parent === reg && f.name === n); [2, 3, 4].forEach(i => { at(base + " (" + i + ")").trashed = true; });
   const last = at(base + " (5)"); assert.equal(JSON.parse(last.description).rid, rs[4]);
   assert.equal(g.req(g.dave, { rid: rs[4], name: "מזיכרון.txt", b64: b64("1") }).status, "created"); assert.ok(liveFiles(last).some(f => f.name === "מזיכרון.txt"), "עם זיכרון נמצאת מעבר לכל פער");
@@ -4642,7 +4644,7 @@ test("גיבוי מלא — CFG.BACKUP_PARENT_FOLDER_ID: ריק = ההורה ה�
 });
 
 test("גיבוי מלא — חסם עלות הדרייב לבקשה בחיפוש הגרוע ביותר: כל המועמדים תפוסים ולכל שם כמה תיקיות ← לכל היותר (BACKUP_MAX_CANDIDATES+1)*(1+BACKUP_MAX_SAME_NAME)+15 קריאות, ואז שם הגלישה / backup_full", () => {
-  const w = bkWorld(), { env } = w, cfg = vm.runInContext("CFG", env.sandbox), CAND = cfg.BACKUP_MAX_CANDIDATES, SAME = cfg.BACKUP_MAX_SAME_NAME, base = "קורבן — " + ddmmyyyy(w.day), BOUND = (CAND + 1) * (1 + SAME) + 15;
+  const w = bkWorld(), { env } = w, cfg = vm.runInContext("CFG", env.sandbox), CAND = cfg.BACKUP_MAX_CANDIDATES, SAME = cfg.BACKUP_MAX_SAME_NAME, base = bkName("קורבן", w.day), BOUND = (CAND + 1) * (1 + SAME) + 15;
   assert.equal(CAND, 20); assert.equal(SAME, 3); assert.ok(w.req(w.dave, { rid: newRid(), who: "פתיחת עץ" }).ok);
   const reg = bkTree(env).regs[0]; let seq = 0;
   const put = (name, k) => { for (let j = 0; j < k; j++) { const id = "W" + (seq++); env.folders[id] = { id, name, parent: reg.id, files: [], description: JSON.stringify({ rid: "e".repeat(20) + id, acct: "zed", n: 0, b: 0 }) }; } };
@@ -4706,7 +4708,7 @@ test("גיבוי מלא — (E) בעלות המטמון נשמרת 6 שעות: �
 test("גיבוי מלא — תווים בלתי נראים: כל תו ב-U+00AD, U+034F, U+180E, U+2060-206F, U+FFF9-FFFC ותווי תגית (U+E0000-E007F) הופך לרווח בשם המבקש ובשם הקובץ; תווים שמחוץ לטווחים (U+2070, U+FFFD, U+00AC, U+034E…) נשארים", () => {
   const w = bkWorld(), { env } = w; for (const [k, v] of [["BACKUP_MAX_NEW_FOLDERS_PER_HOUR", 1000], ["BACKUP_MAX_CALLS_PER_HOUR", 1000], ["BACKUP_MAX_WRITES_PER_HOUR", 1000]]) setCfg(env, k, v);
   const cps = [0xad, 0x34f, 0x180e, ...Array.from({ length: 16 }, (_, i) => 0x2060 + i), 0xfff9, 0xfffa, 0xfffb, 0xfffc, 0xe0000, 0xe0001, 0xe0020, 0xe0041, 0xe007f], keep = [0x2070, 0xfffd, 0xac, 0xae, 0x34e, 0x350, 0x180f, 0xe0080, 0x2fff, 0xffe0];
-  const suffix = " — " + ddmmyyyy(w.day), nameRid = newRid();
+  const suffix = " - " + ddmmyy(w.day), nameRid = newRid();
   const who = ch => { const r = w.req(w.dave, { rid: newRid(), who: "a" + ch + "b" }); assert.ok(r.ok, "who U+" + (ch.codePointAt(0).toString(16)) + " " + JSON.stringify(r)); return r.folder.slice(0, -suffix.length); };
   const file = ch => { const r = w.req(w.dave, { rid: nameRid, name: "a" + ch + "b.txt", b64: b64("n" + ch.codePointAt(0)) }); assert.ok(r.ok, "name U+" + ch.codePointAt(0).toString(16) + " " + JSON.stringify(r)); return r.name; };
   for (const cp of cps) { const ch = String.fromCodePoint(cp), hex = "U+" + cp.toString(16).toUpperCase(); assert.equal(who(ch), "a b", "who " + hex); assert.equal(file(ch), "a b.txt", "name " + hex); }
@@ -4722,7 +4724,7 @@ const bkCost = (env, f) => { env.driveCalls.reset(); const r = f(); return { r, 
 let bkSeedSeq = 0;
 const bkSeed = (env, regId, name, rid, acct = "zed") => { const id = "S" + ++bkSeedSeq; env.folders[id] = { id, name, parent: regId, files: [], description: JSON.stringify({ rid, acct, n: 0, b: 0, v: 0 }) }; return env.folders[id]; };
 // ממלא את כל 20 השמות של who+יום (תיקייה אחת בכל שם): חיפוש שם מלא עולה 21 חיפושי שם + 20 קריאות תיאור (כ-41), ובקשה חדשה נוצרת בשם הגלישה
-const bkSaturate = (env, w, who) => { const reg = bkTree(env).regs[0], base = who + " — " + ddmmyyyy(w.day); for (let i = 1; i <= 20; i++) bkSeed(env, reg.id, i === 1 ? base : base + " (" + i + ")", "e".repeat(20) + (bkSeedSeq + 1)); };
+const bkSaturate = (env, w, who) => { const reg = bkTree(env).regs[0], base = bkName(who, w.day); for (let i = 1; i <= 20; i++) bkSeed(env, reg.id, i === 1 ? base : base + " (" + i + ")", "e".repeat(20) + (bkSeedSeq + 1)); };
 const bkCfg = env => vm.runInContext("CFG", env.sandbox);
 const bkAdminLogin = env => { const r = env.call({ action: "login", user: "itzik", pass: PASS }); assert.ok(r.ok, JSON.stringify(r)); return r.token; };
 const bkBound = cfg => (cfg.BACKUP_MAX_CANDIDATES + 1) * (1 + cfg.BACKUP_MAX_SAME_NAME) + 15;
@@ -4826,7 +4828,7 @@ test("גיבוי מלא — עלות כל סוג דחייה כפי שה-README �
   }
   // 7. אחרי חיפוש שם: forbidden (התיקייה של הבעלים רחוקה ברשימה, בלי זיכרון) ו-backup_full (כל השמות תפוסים, גם שם הגלישה) — חסום ב-(BACKUP_MAX_CANDIDATES+1)*(1+BACKUP_MAX_SAME_NAME)+15
   { const w = bkWorld(), { env } = w; assert.ok(w.req(w.dave, { who: "קורבן" }).ok); bkForgetMemo(env, w.rid); bkForgetOwner(env, w.rid);
-    const reg = bkTree(env).regs[0], mine = bkTree(env).reqs[0], base = "קורבן — " + ddmmyyyy(w.day); mine.name = base + " (20)"; for (let i = 1; i < 20; i++) bkSeed(env, reg.id, i === 1 ? base : base + " (" + i + ")", "c".repeat(20) + i);
+    const reg = bkTree(env).regs[0], mine = bkTree(env).reqs[0], base = bkName("קורבן", w.day); mine.name = base + " (20)"; for (let i = 1; i < 20; i++) bkSeed(env, reg.id, i === 1 ? base : base + " (" + i + ")", "c".repeat(20) + i);
     const fb = bkCost(env, () => w.req(w.eve, { who: "קורבן" })); assert.equal(fb.r.error, "forbidden"); assert.ok(fb.n > 0 && fb.n <= BOUND, "forbidden אחרי חיפוש: " + fb.n);
     const rid2 = newRid(); bkSeed(env, reg.id, base + " [" + rid2.slice(0, 8) + "]", "b".repeat(20)); const full = bkCost(env, () => w.req(w.dave, { rid: rid2, who: "קורבן" })); assert.equal(full.r.error, "backup_full"); assert.ok(full.n <= BOUND, "backup_full: " + full.n);
     assert.deepEqual(R.walk.nums, [BOUND]); }
@@ -4850,7 +4852,7 @@ test("גיבוי מלא — נעילת הבעלים (מגבלה מתועדת, נ
   assert.equal(w.req(eve, { who: "אחר", name: "עוד-של-התוקף.txt", b64: b64("עוד") }).status, "created"); assert.equal(snap(D), snapD, "התוקף לא הגיע לתיקיית הבעלים");
   assert.deepEqual(liveFiles(D).map(x => x.name), ["של-הבעלים.txt"]);
   // התיקון לבעלים: בקשה חדשה (rid חדש) עובדת כרגיל
-  const fresh = w.req(dave, { rid: newRid(), who: "דני", name: "בקשה-חדשה.txt", b64: b64("חדש") }); assert.equal(fresh.status, "created"); assert.equal(fresh.folder, "דני — " + ddmmyyyy(w.day));
+  const fresh = w.req(dave, { rid: newRid(), who: "דני", name: "בקשה-חדשה.txt", b64: b64("חדש") }); assert.equal(fresh.status, "created"); assert.equal(fresh.folder, bkName("דני", w.day));
   // הנעילה נגמרת כששתי השכבות נעלמות (הרשומה נגרעה / המטמון פג): הבעלים נמצא לפי השם, התיקייה שלו, בלי תיקייה חדשה ובלי לגעת בתיקיית התוקף
   bkForgetMemo(env, w.rid); bkForgetOwner(env, w.rid); const snapE = snap(E), n = bkTree(env).reqs.length;
   const back = w.req(dave, { who: "דני", name: "אחרי.txt", b64: b64("d2") }); assert.equal(back.status, "created", JSON.stringify(back)); assert.ok(liveFiles(D).some(x => x.name === "אחרי.txt"), "נכתב לתיקיית הבעלים"); assert.equal(snap(E), snapE); assert.equal(bkTree(env).reqs.length, n);
@@ -4858,7 +4860,7 @@ test("גיבוי מלא — נעילת הבעלים (מגבלה מתועדת, נ
 
 test("גיבוי מלא — BACKUP_GAP_TOLERANCE נספר ברצף: שם תפוס מאפס את הספירה (חסר, תפוס, חסר, תפוס, חסר ← תיקיית ה-rid בשם השישי נמצאת), ושלושה שמות חסרים ברצף עוצרים את החיפוש", () => {
   const w = bkWorld(), { env } = w, cfg = bkCfg(env); assert.equal(cfg.BACKUP_GAP_TOLERANCE, 2); assert.ok(w.req(w.admin, { rid: newRid(), who: "פתיחת עץ" }).ok);
-  const reg = bkTree(env).regs[0], base = "דני כהן — " + ddmmyyyy(w.day), nm = i => (i === 1 ? base : base + " (" + i + ")");
+  const reg = bkTree(env).regs[0], base = bkName("דני כהן", w.day), nm = i => (i === 1 ? base : base + " (" + i + ")");
   // חסר, תפוס, חסר, תפוס, חסר, [rid]: כל פער בודד קצר מהסבולת
   bkSeed(env, reg.id, nm(2), "a".repeat(20)); bkSeed(env, reg.id, nm(4), "b".repeat(20)); const mine = bkSeed(env, reg.id, nm(6), w.rid, "dave");
   const before = bkTree(env).reqs.length; env.driveCalls.reset(); const r = w.req(w.dave, { name: "בפער.txt", b64: b64("א") });
@@ -4891,7 +4893,7 @@ test("גיבוי מלא — ברירות המחדל של התקרות נעולו
   const sec = bkSection(bkReadme()), cell = s => s.startsWith("`") ? s.slice(1, -1) : s === "ריק" ? "" : /MB$/.test(s) ? parseFloat(s) * 1048576 : Number(s);
   const seen = {}; for (const m of sec.matchAll(/`(BACKUP_[A-Z0-9_]+)`\s*=\s*(`[^`]*`|ריק|\d[\d.]*(?:MB)?)/g)) (seen[m[1]] ||= []).push(cell(m[2]));
   for (const [k, vals] of Object.entries(seen)) { assert.ok(k in cfg, "README מזכיר קבוע שאינו קיים: " + k); for (const v of vals) assert.strictEqual(v, cfg[k], "README: " + k + " = " + JSON.stringify(v) + ", בקוד: " + JSON.stringify(cfg[k])); }
-  const all = Object.keys(cfg).filter(k => k.startsWith("BACKUP_")); assert.equal(all.length, 20, "כל קבועי הגיבוי: " + all.join(","));
+  const all = Object.keys(cfg).filter(k => k.startsWith("BACKUP_")); assert.equal(all.length, 21, "כל קבועי הגיבוי: " + all.join(","));
   const list = (sec.split("**קבועים (`CFG`):**")[1] || "").split("\n")[0], inList = {}; for (const m of list.matchAll(/`(BACKUP_[A-Z0-9_]+)`\s*=\s*(`[^`]*`|ריק|\d[\d.]*(?:MB)?)/g)) inList[m[1]] = cell(m[2]);
   assert.deepEqual(Object.keys(inList).sort(), all.sort(), "רשימת הקבועים ב-README = כל קבועי BACKUP_ שב-CFG"); for (const k of all) assert.strictEqual(inList[k], cfg[k], "ברשימת הקבועים: " + k);
   // הנוסחה של חסם הקריאות (README) מחושבת מהקבועים: (BACKUP_MAX_CANDIDATES + 1) × (1 + BACKUP_MAX_SAME_NAME) + 15
@@ -4919,7 +4921,7 @@ test("גיבוי מלא — README: סעיף הגיבוי, סדר הפריסה, 
   const readme = bkReadme();
   const cfg = vm.runInContext("CFG", makeEnv().sandbox), sec = bkSection(readme);
   assert.ok(sec.length > 1500, "קיים סעיף 'גיבוי מלא של כל קובץ': " + sec.length);
-  for (const w of ["backupFile", "גיבוי 01012027", "רישום בקשות טיסה", "<שם המבקש> — <dd.mm.yyyy>", "sha256", "(גרסה N)", "same", "versioned", "created", "bad_rid", "bad_day", "bad_file", "forbidden", "backup_full", "backup_failed", "backup_quota", "rate",
+  for (const w of ["backupFile", "גיבוי 01012027", "רישום בקשות טיסה", "<שם המבקש> - <מקום> - <dd.mm.yy>", "sha256", "(גרסה N)", "same", "versioned", "created", "bad_rid", "bad_day", "bad_file", "forbidden", "backup_full", "backup_failed", "backup_quota", "rate",
     "לפני שמפרסמים", "Apps Script", "עורך דין", "אינו מצורף", "מנהל", "ROOT_FOLDER_ID", "requestFolder_", "מטמון", "ללא מחיקה", "mime"]) assert.ok(sec.includes(w), "בסעיף הגיבוי: " + w);
   for (const [k, v] of [["BACKUP_FOLDER_NAME", "גיבוי 01012027"], ["BACKUP_REGISTRY_NAME", "רישום בקשות טיסה"], ["BACKUP_WHO_MAX", "60"], ["BACKUP_DAYS_BACK", "3"], ["BACKUP_DAYS_FWD", "1"], ["BACKUP_MAX_CANDIDATES", "20"], ["BACKUP_MAX_FILES", "300"],
     ["BACKUP_MAX_BYTES", "400MB"], ["BACKUP_MAX_NEW_FOLDERS_PER_HOUR", "60"], ["BACKUP_MAX_BYTES_PER_HOUR", "600MB"], ["BACKUP_MAX_BYTES_PER_DAY", "1500MB"],
@@ -5083,4 +5085,77 @@ test("README — עדכון השרת: BACKUP_PARENT_FOLDER_ID בטבלת הער�
   for (const [name, txt] of [["העדכון המלא", long], ["חמש הדקות", quick]]) for (const w of ["חוץ מהגיבוי בדרייב", "bad_action", "קודם"]) assert.ok(txt.includes(w), name + ": " + w);
   assert.ok(!readme.includes("אין סכנה אם הדף עלה"), "המשפט הישן (בשני המקומות) הוסר"); assert.ok(quick.includes("features.backup: false"), "מדריך חמש הדקות: איך מכבים זמנית את הגיבוי בדף");
   const sh = bkSection(readme).split("\n").find(l => l.startsWith("5. שינוי ההורה")); assert.ok(sh && sh.includes("בלי כוונה") && sh.includes("מאפסת"), "בדיקת השיתוף, סעיף 5: האיפוס בהדבקה והסיבה שאין חסימה בשרת");
+});
+
+/* ===== שמות קבצים ותיקיות: <שם המבקש> - <מקום> - <תאריך הבקשה> (dd.mm.yy) — שרת: place בגיבוי, twin בשמירה, שינוי שם בשמירה חוזרת ===== */
+test("שמות — גיבוי: place נכנס לשם התיקייה (<שם המבקש> - <מקום> - <dd.mm.yy>), מנוקה כמו who; בלי place / ריק / לא-טקסט — <שם המבקש> - <dd.mm.yy>; התאריך הוא תאריך הבקשה (day), שנה בשתי ספרות", () => {
+  const w = bkWorld(), { env } = w;
+  const r = w.req(w.dave, { place: "חיפה" }); assert.equal(r.ok, true); assert.equal(r.folder, bkName("דני כהן", w.day, "חיפה"));
+  assert.match(r.folder, /^דני כהן - חיפה - \d\d\.\d\d\.\d\d$/, "הצורה שביקש הבעלים: שם - מקום - dd.mm.yy");
+  assert.ok(r.folder.endsWith(w.day.slice(8) + "." + w.day.slice(5, 7) + "." + w.day.slice(2, 4)), "היום, החודש והשנה בשתי ספרות");
+  assert.equal(bkTree(env).reqs[0].name, "דני כהן - חיפה - " + ddmmyy(w.day));
+  // בלי place / ריק / רווחים / לא-טקסט — בלי המקום (לקוח ישן)
+  for (const [i, place] of [undefined, "", "   ", 5, null, {}, ["חיפה"]].entries()) { const x = w.req(w.dave, { rid: newRid(), who: "מבקש" + i, place }); assert.equal(x.folder, bkName("מבקש" + i, w.day), "place=" + JSON.stringify(place)); }
+  // ניקוי: מפרידי נתיב, בקרה, רווחים כפולים, תווים בלתי נראים; נחתך ל-BACKUP_PLACE_MAX בלי לחצות זוג חלופי
+  const dirty = w.req(w.dave, { rid: newRid(), who: "ניקוי", place: "  עין\u200b/גב\\\u0007  קיבוץ  " });
+  assert.ok(!/[\/\\\u0000-\u001f\u200b]/.test(dirty.folder), "אין תווים אסורים בשם: " + JSON.stringify(dirty.folder)); assert.equal(dirty.folder.split(" - ").length, 3); assert.ok(dirty.folder.startsWith("ניקוי - ") && dirty.folder.endsWith(" - " + ddmmyy(w.day)));
+  const long = w.req(w.dave, { rid: newRid(), who: "ארוך", place: "ב".repeat(59) + "😀😀😀" }); const mid = long.folder.split(" - ")[1];
+  assert.ok(mid.length <= 60 && mid.startsWith("ב".repeat(59)), "BACKUP_PLACE_MAX (60 תווים)"); assert.ok(!/[\ud800-\udbff]$/.test(mid), "בלי חציית זוג חלופי");
+  // ה-rid הוא הזהות: אותה בקשה עם place אחר (נערך בטופס) כותבת לאותה תיקייה
+  const again = w.req(w.dave, { place: "קיסריה", name: "שני.kml", b64: b64("2") }); assert.equal(again.folder, bkName("דני כהן", w.day, "חיפה"), "התיקייה הקיימת של ה-rid");
+  assert.equal(bkTree(env).reqs.filter(f => JSON.parse(f.description).rid === w.rid).length, 1);
+  assert.equal(env.call({ action: "backupFile", token: w.dave, rid: w.rid, who: "x", place: "חיפה", day: "17.12.2026", name: "a.docx", mime: "x", b64: b64("a") }).error, "bad_day", "פורמט היום של הלקוח (YYYY-MM-DD) לא השתנה");
+});
+
+test("שמות — גיבוי: שני מבקשים באותו מקום וביום זהים מקבלים (2); מבקש אחר או מקום אחר — שם נפרד; שם ישן (בלי place) ושם חדש לא מתנגשים", () => {
+  const w = bkWorld(), { env } = w;
+  const a = w.req(w.dave, { rid: newRid(), place: "חיפה" }), b = w.req(w.dave, { rid: newRid(), place: "חיפה" }), c = w.req(w.dave, { rid: newRid(), place: "עכו" }), d = w.req(w.dave, { rid: newRid(), who: "אחר", place: "חיפה" }), e = w.req(w.dave, { rid: newRid() });
+  assert.deepEqual([a.folder, b.folder, c.folder, d.folder, e.folder], [bkName("דני כהן", w.day, "חיפה"), bkName("דני כהן", w.day, "חיפה"), bkName("דני כהן", w.day, "עכו"), bkName("אחר", w.day, "חיפה"), bkName("דני כהן", w.day)], "מטיס רגיל מקבל בחזרה שם בלי סיומת");
+  const names = bkTree(env).reqs.map(f => f.name).sort(); assert.equal(new Set(names).size, 5, "חמש תיקיות שונות");
+  assert.ok(names.includes(bkName("דני כהן", w.day, "חיפה") + " (2)"), "הבקשה השנייה — (2) בדרייב: " + JSON.stringify(names));
+});
+
+test("שמות — saveBegin: twin (מקום + תאריכי הפעילות) נשמר ביומן; שם התיקייה החדש לא נכנס לבדיקת השליחה הכפולה: אותו twin מאותו משתמש = כפילות (גם בשמות תיקייה שונים), twin שונה = לא כפילות (גם בשם תיקייה זהה), ובלי twin (לקוח / רשומה ישנים) — לפי השם כמו קודם", () => {
+  const { env, token } = bootstrapped(); goLive(env, token);
+  const begin = (folderName, twin) => { const rid = newRid(), b = env.call({ action: "saveBegin", token, folderName, rid, ...(twin === undefined ? {} : { twin }) }); assert.ok(b.ok, JSON.stringify(b));
+    for (const [n, mime] of STD_FILES) assert.ok(env.call({ action: "saveFile", token, folderId: b.folderId, name: n, mime, b64: b64("תוכן " + n) }).ok); assert.ok(env.call({ action: "saveEnd", decl: DECL, token, folderId: b.folderId, ready: true }).ok); return b; };
+  const tw = "חיפה — 05.11.2026";
+  const first = begin("איציק בן שבת - חיפה - 25.12.26", tw);
+  assert.equal(logOf(env).find(e => e.id === first.folderId).twin, tw, "twin ביומן"); assert.equal(logOf(env).find(e => e.id === first.folderId).base, "איציק בן שבת - חיפה - 25.12.26");
+  assert.ok(env.call(sendBody(env, token, first.folderId)).ok);
+  // שם תיקייה אחר לגמרי (מבקש אחר ויום אחר) אבל אותה טיסה = כפילות
+  const dup = begin("דני כהן - חיפה - 26.12.26", tw); const rd = env.call(sendBody(env, token, dup.folderId));
+  assert.equal(rd.error, "already_sent"); assert.equal(rd.similar, true); assert.equal(env.mails.length, 1);
+  // אותו שם תיקייה בדיוק (אותו מבקש, מקום ויום בקשה) אבל תאריכי טיסה אחרים = לא כפילות
+  const other = begin("איציק בן שבת - חיפה - 25.12.26", "חיפה — 09.11.2026"); assert.equal(other.name, "איציק בן שבת - חיפה - 25.12.26 (2)");
+  assert.ok(env.call(sendBody(env, token, other.folderId)).ok, "טיסה אחרת באותו מקום וביום בקשה זהה אינה כפילות"); assert.equal(env.mails.length, 2);
+  // שליחה חוזרת מותרת עם again, ואותה טיסה עם twin זהה עדיין נחסמת
+  assert.ok(env.call(sendBody(env, token, dup.folderId, { again: true })).ok);
+  // twin לא חובה ומנוקה: לא-טקסט / ארוך מדי אינו שובר
+  const weird = begin("מבקש - מקום - 01.01.27", { x: 1 }); assert.ok(!("twin" in logOf(env).find(e => e.id === weird.folderId)), "twin לא-טקסט — לא נשמר");
+  const longTw = begin("מבקש - מקום - 02.01.27", "ש".repeat(500)); assert.ok(logOf(env).find(e => e.id === longTw.folderId).twin.length <= 120, "twin נחתך כמו שם תיקייה");
+  // רשומה ישנה (בלי twin; base בצורה הישנה "<מקום> — <תאריכים>") וחדשה עם twin זהה לה — כפילות: הלקוח החדש מרכיב את ה-twin באותה צורה בדיוק
+  const legacy = begin("אתר ישן — 07.11.2026"); assert.ok(env.call(sendBody(env, token, legacy.folderId)).ok);
+  const fresh = begin("דנה - אתר ישן - 20.12.26", "אתר ישן — 07.11.2026"); assert.equal(env.call(sendBody(env, token, fresh.folderId)).error, "already_sent", "twin חדש נפגש עם base ישן");
+  const old2 = begin("אתר ישן — 07.11.2026"); assert.equal(env.call(sendBody(env, token, old2.folderId)).error, "already_sent", "בלי twin — השם כמו קודם");
+});
+
+test("שמות — saveBegin חוזר באותו rid: אותה תיקייה, השם החדש נקבע, קבצי הבקשה הקודמים בפח, ושמירה חוזרת בלי שינוי היא אידמפוטנטית (אותו שם, בלי (2)); rid אחר באותו שם — (2)", () => {
+  const { env, token } = bootstrapped(); const rid = newRid();
+  const b1 = env.call({ action: "saveBegin", token, folderName: "איציק בן שבת - חיפה - 25.12.26", rid }); assert.ok(b1.ok);
+  assert.ok(env.call({ action: "saveFile", token, folderId: b1.folderId, name: "איציק בן שבת - חיפה - 25.12.26 — בקשה לסגירה אווירית.docx", mime: "x", b64: b64("1") }).ok);
+  const b2 = env.call({ action: "saveBegin", token, folderName: "איציק בן שבת - חיפה - 25.12.26", rid }); assert.equal(b2.folderId, b1.folderId); assert.equal(b2.name, "איציק בן שבת - חיפה - 25.12.26", "אותו שם — בלי (2)");
+  assert.equal(env.folders[b1.folderId].files.filter(f => !f.trashed).length, 0, "הקבצים הקודמים בפח");
+  assert.ok(env.call({ action: "saveFile", token, folderId: b1.folderId, name: "איציק בן שבת - חיפה - 25.12.26 — בקשה לסגירה אווירית.docx", mime: "x", b64: b64("2") }).ok);
+  // שם אחר (נערך שם המבקש / המקום) — אותה תיקייה משנה שם, לא נוצרת תיקייה נוספת
+  const b3 = env.call({ action: "saveBegin", token, folderName: "איציק בן שבת - עכו - 25.12.26", rid }); assert.equal(b3.folderId, b1.folderId); assert.equal(env.folders[b1.folderId].name, "איציק בן שבת - עכו - 25.12.26");
+  assert.equal(Object.values(env.folders).filter(f => f.name.startsWith("איציק בן שבת")).length, 1, "תיקייה אחת בלבד");
+  // בקשה אחרת (rid אחר) באותו שם — (2)
+  const c = env.call({ action: "saveBegin", token, folderName: "איציק בן שבת - עכו - 25.12.26", rid: newRid() }); assert.ok(c.ok); assert.notEqual(c.folderId, b1.folderId); assert.equal(c.name, "איציק בן שבת - עכו - 25.12.26 (2)");
+  // קובץ נתוני הבקשה בשם החדש מזוהה כרשומה (הסיומת — אותה סיומת כמו קודם) ונקרא חזרה
+  assert.ok(env.call({ action: "saveFile", token, folderId: b1.folderId, name: "איציק בן שבת - עכו - 25.12.26 — נתוני הבקשה.json", mime: "application/json", b64: b64(JSON.stringify({ v: 1, site: "עכו" })) }).ok);
+  assert.ok(env.call({ action: "saveFile", token, folderId: b1.folderId, name: "איציק בן שבת - עכו - 25.12.26 — בקשה לסגירה אווירית.docx", mime: "x", b64: b64("w") }).ok);
+  assert.ok(env.call({ action: "saveFile", token, folderId: b1.folderId, name: "איציק בן שבת - עכו - 25.12.26 — תצ״א תקריב.png", mime: "image/png", b64: b64("p") }).ok);
+  assert.ok(env.call({ action: "saveEnd", decl: DECL, token, folderId: b1.folderId, ready: true }).ok);
+  const got = env.call({ action: "getRequest", token, folderId: b1.folderId }); assert.ok(got.ok, JSON.stringify(got)); assert.ok(JSON.stringify(got).includes("עכו"), "נתוני הבקשה נקראו מהקובץ בשם החדש");
 });

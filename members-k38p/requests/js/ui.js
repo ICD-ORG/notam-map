@@ -1554,6 +1554,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   function modelOpts(images) {
     const pn = {}; IMGS.forEach(m => { const x = S.imgs[m.k]; pn[m.k] = x ? ((M.PROVIDERS[x.provider] || {}).name || "") : ""; });
     const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, markChecks: true, review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
+    mo.base = baseName();   // כותרת המסמך ב-Word נושאת את אותו שם בסיס כמו הקובץ (מבקש - מקום - תאריך הבקשה)
     return Object.assign(mo, partiesOpts(), advOpts());   // partiesOpts: עמוד ״דיווח לגורמים נוספים״ (ריק כשהדגל כבוי); advOpts: שורות ההודעות והתזכורות בדף הבדיקות — המסך וה-Word (אותו נתוני reportData) — ריק כשאין הודעות
   }
   // מבנה הדוח על המסך זהה לזה שב-Word: הכול נבנה מאותו מודל (O.docxModel) — טופס, ארבעה עמודי תמונה, ודף בדיקות עם כותרות סעיף ממוספרות ברצף
@@ -1664,23 +1665,26 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const ridKeyOf = i0 => i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts]) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);
   // שם המבקש ותאריך תחילת הבקשה של תיקיית הגיבוי (S.bk) והאישורים להורדה (bkLedger) נשמרים יחד עם המזהה שאליו נקבעו: מי שמחליף את S.rid (בקשה חדשה, איפוס, התנתקות, ״כבר נשלחה״) לא צריך לאפס דבר — נקבע מחדש בשימוש הראשון במזהה החדש
   const bkKey = (rid, name, size) => rid + "|" + name + "|" + size;
-  const bkClean = t => String(t == null ? "" : t).replace(/\s+/g, " ").trim().slice(0, 60);
-  // שם המבקש לתיקיית הגיבוי: שם המבקש בטופס, ובלעדיו שם החשבון המחובר (השרת מנקה ומוסיף שוב את החשבון אם נשאר ריק)
-  function bkWho() { const f = $("reqName") ? bkClean($("reqName").value) : ""; if (f) return f; try { return bkClean(window.ReqAuth.user_()); } catch (e) { return ""; } }
+  // שם הבסיס של כל קובץ ותיקייה: "<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>" (O.fileBase). שם המבקש: השדה ״שם המבקש״ בטופס, ובלעדיו שם החשבון המחובר (בלי החלק שאחרי @), ובלעדיו ״ללא שם״.
+  // המקום: ״ישוב / אתר״ (גם בנתיב — שדה אחד). התאריך: יום עריכת הבקשה (היום בשעון ישראל), לא יום הפעילות — נקבע פעם אחת לכל מזהה בקשה (S.bk.day), ולכן שמירה חוזרת של אותה בקשה (גם למחרת) נשארת באותה תיקייה ובאותם שמות קבצים
+  const formName = () => ($("reqName") ? $("reqName").value : "");
+  const bkLogin = () => { try { return String(window.ReqAuth.user_() || ""); } catch (e) { return ""; } };
+  // החלקים לתיקיית הגיבוי של מזהה חדש: השם, המקום והיום ברגע השימוש הראשון במזהה (השרת מנקה ומוסיף שוב את החשבון אם השם נשאר ריק)
+  function bkFresh() { const day = C.ilToday(new Date()), p = O.baseParts(S.res, { who: formName(), login: bkLogin(), day }); return { who: p.who, place: p.place, day }; }
   function ensureRid() {
     const i0 = S.res && S.res.inp;
     if (!i0) return S.rid || "";
     const key = ridKeyOf(i0);
     if (!S.rid || (S.ridKey && S.ridKey !== key)) S.rid = newRid();
     S.ridKey = key;
-    if (!S.bk || S.bk.rid !== S.rid) S.bk = { rid: S.rid, who: bkWho(), day: C.ilToday(new Date()) };   // קבועים לכל מזהה: עריכת שם המבקש אחר כך לא מפצלת את הגיבוי; תאריך = יום תחילת הבקשה בשעון ישראל
+    if (!S.bk || S.bk.rid !== S.rid) S.bk = Object.assign({ rid: S.rid }, bkFresh());   // קבועים לכל מזהה: עריכת שם המבקש או המקום אחר כך לא מפצלת את הגיבוי; תאריך = יום תחילת הבקשה בשעון ישראל
     return S.rid;
   }
   const renewRid = () => { S.rid = newRid(); S.ridKey = ""; return ensureRid(); };
   function bkGet() {
     const M = BKM(); if (!M) return null;
     // כל הקוראים ב-ui.js מוסרים ctx.rid / who / day (נקבעו בלחיצה); ensureRid כאן הוא רשת ביטחון שאינה מטביעה מזהה חדש
-    if (!bkInst) bkInst = M.create({ call: (a, p) => window.ReqAuth.call(a, p), ensureRid: () => S.rid || "", who: () => S.bk && S.bk.rid === S.rid ? S.bk.who : "", day: () => S.bk && S.bk.rid === S.rid ? S.bk.day : "", enabled: bkOn, timeoutMs: S.cfg && S.cfg.backup_timeout_ms });
+    if (!bkInst) bkInst = M.create({ call: (a, p) => window.ReqAuth.call(a, p), ensureRid: () => S.rid || "", who: () => S.bk && S.bk.rid === S.rid ? S.bk.who : "", place: () => S.bk && S.bk.rid === S.rid ? S.bk.place : "", day: () => S.bk && S.bk.rid === S.rid ? S.bk.day : "", enabled: bkOn, timeoutMs: S.cfg && S.cfg.backup_timeout_ms });
     return bkInst;
   }
   function bkReset() { if (bkInst) bkInst.reset(); bkLedger.clear(); bkBusy.clear(); bkOfferClear(); S.bk = null; S.bkMsg = ""; }
@@ -1690,8 +1694,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // הקשר הגיבוי של פעולה: נלקח ברגע הלחיצה / תחילת השמירה — מזהה הבקשה, שם המבקש והיום (ensureRid קובע אותם בשימוש הראשון במזהה), גרסת הבקשה, התוצאה והאסימון.
   // ההעלאה שבתור שולחת אותם כפי שנקבעו (backup.js לא קורא ל-ensureRid), ולכן בקשה שהוחלפה בינתיים לא מושכת אחריה קבצים של הקודמת ולא מטביעה מזהה חדש
   function bkCtx() {
-    const rid = ensureRid(), b = S.bk && S.bk.rid === rid ? S.bk : null;
-    return { rid, who: b ? b.who : bkWho(), day: b ? b.day : C.ilToday(new Date()), rev: S.rev, res: S.res, token: bkToken() };
+    const rid = ensureRid(), f = S.bk && S.bk.rid === rid ? S.bk : bkFresh();
+    return { rid, who: f.who, place: f.place, day: f.day, rev: S.rev, res: S.res, token: bkToken() };
   }
   const bkStale = c => () => S.rev !== c.rev || S.res !== c.res;   // הבקשה שונתה מאז הלחיצה: העלאה שבתור מדולגת, וההורדה אינה מתבצעת
   // עדיין אותה בקשה (אותו מזהה ואותו מפתח מקום ותאריכים) — רק אז מותר להחליף את המזהה של הדף בשם הקובץ של הפעולה (bad_day, already_sent); אחרת היינו דורסים את המזהה של הבקשה החדשה
@@ -1733,12 +1737,12 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (!bkOn()) return { ok: true, off: true };
     const bk = bkGet();
     if (!bk) return { ok: false, error: "no_module", message: bkText("no_module", NO_BK_MODULE) };
-    const ctx = () => ({ rid: c.rid, who: c.who, day: c.day, bound: !!o.bound, abort: o.abort ? bkStale(c) : undefined });
+    const ctx = () => ({ rid: c.rid, who: c.who, place: c.place, day: c.day, bound: !!o.bound, abort: o.abort ? bkStale(c) : undefined });
     let r;
     try {
       r = await bk.backupFiles(files, c.token, ctx());
       if (!r.ok && r.error === "bad_day" && bkSameReq(c) && c.day !== C.ilToday(new Date())) {
-        renewRid(); const b = S.bk; c.rid = b.rid; c.who = b.who; c.day = b.day;   // אותו הקשר (גם השמירה שבעיצומה ממשיכה במזהה החדש)
+        renewRid(); const b = S.bk; c.rid = b.rid; c.who = b.who; c.place = b.place; c.day = b.day;   // אותו הקשר (גם השמירה שבעיצומה ממשיכה במזהה החדש)
         r = await bk.backupFiles(files, c.token, ctx());
       }
     } catch (e) { r = { ok: false, error: "internal", message: BKM().GENERIC }; }
@@ -1782,7 +1786,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     startDownload(b, name);
     return true;
   }
-  const baseName = () => O.fileBase(S.res);
+  // שם הבסיס של הבקשה הנוכחית (ראו bkFresh): שם המבקש החי מהטופס (ובלעדיו מה שנקבע למזהה), המקום החי, והתאריך שנקבע למזהה
+  function baseName() { const b = S.rid && S.bk && S.bk.rid === S.rid ? S.bk : null; return O.fileBase(S.res, { who: formName(), login: b ? b.who : bkLogin(), day: b ? b.day : C.ilToday(new Date()) }); }
   const rawB64ToBytes = t => { const bin = atob(t), a = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i); return a; };
   const b64ToBytes = u => rawB64ToBytes(u.split(",")[1]);
   async function docxBytes() {
@@ -1803,7 +1808,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     bkOfferClear();   // ניסיון הורדה חדש (כל כפתור הפקה): הקישור הקודם נעלם
     return download(baseName() + ".kml", "application/vnd.google-earth.kml+xml", O.kml(S.res, { zones: S.data.zones }, S.cfg), bkCtx());
   }
-  // הורדת אחת מארבע התמונות (PNG) בשם לפי החוזה: "<מקום — תאריך> — <תווית>.png". תמונה שגדולה מדי לשרת כ-PNG יורדת (ומגובה) כ-JPEG, כמו בשמירה בדרייב ובמייל (imageFile)
+  // הורדת אחת מארבע התמונות (PNG) בשם לפי החוזה: "<שם המבקש> - <מקום> - <תאריך הבקשה> — <תווית>.png". תמונה שגדולה מדי לשרת כ-PNG יורדת (ומגובה) כ-JPEG, כמו בשמירה בדרייב ובמייל (imageFile)
   async function downloadImg(m) {
     if (!authed() || !S.res) return;
     bkOfferClear();   // ניסיון הורדה חדש (כל כפתור הפקה): הקישור הקודם נעלם
@@ -1842,7 +1847,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     const o = {}; Object.keys(S.res.inp).forEach(k => { if (!/^(req|contact|requester|participant|callsign|registration)/i.test(k)) o[k] = S.res.inp[k]; });
     if (o.area) { delete o.lat; delete o.lon; delete o.radius; }   // נתיב: הרשומה נושאת רק את area (נקודות ורוחב) — בלי lat/lon/radius, כדי שלקוח ישן (מטמון) ייכשל סגור ולא ינתח אותה כמעגל; העוגן והפוליגון נגזרים מחדש
     // declaration: הצהרת המבקש (גרסת הנוסח, מועד האישור והטקסט) — ללא שם או טלפון; בקשה שנשמרת מוכנה תמיד נושאת אותה (השער S.ready דורש את הסימון), null רק כרשת ביטחון
-    const rec = { savedAt: new Date().toISOString(), site: baseName(), version: (S.data.zones && S.data.zones.mapVersion) || "", edition: (S.data.zones && S.data.zones.edition) || "", declaration: O.declarationRecord(S.reviewAt), inputs: o,
+    const rec = { savedAt: new Date().toISOString(), site: O.baseParts(S.res).place, version: (S.data.zones && S.data.zones.mapVersion) || "", edition: (S.data.zones && S.data.zones.edition) || "", declaration: O.declarationRecord(S.reviewAt), inputs: o,
       zones: [...S.res.zones.inside, ...S.res.zones.near].map(z => ({ id: z.id, d: Math.round(z.d) })), items: S.res.nearScan.items.map(i => ({ n: i.n, title: i.title, d: Math.round(i.d) })) };
     const pr = partiesRecord(); if (pr) rec.parties = pr;   // ״דיווח לגורמים נוספים״ (features.parties): בלוק parties בקובץ הנתונים — הרשימה והסימונים כפי שנשלחו; לפני תמונת המצב, כדי שבדיקת הגודל שלה תכלול אותו
     return myreqSnapRecord(rec);
@@ -1941,12 +1946,13 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     // ensureRid (מזהה הבקשה היחיד, ראו למעלה): נתיב — הנקודות במפתח (אחרת נתיב אחר באותו עוגן ותאריך היה דורס את התיקייה)
     // המזהה, שם המבקש והיום נקבעים כאן, בתחילת השמירה, ונשלחים כפי שנקבעו לכל הגיבויים שלה: בקשה שהוחלפה באמצע (אחרי שהקבצים נבנו) לא מושכת אחריה את שאר הקבצים של הקודמת
     const A = window.ReqAuth, c = bkCtx();
-    let begin = await A.call("saveBegin", { folderName: baseName(), rid: c.rid });
+    const twin = O.twinKey(S.res);   // מפתח הכפילות בשרת: מקום + תאריך הפעילות (שם התיקייה כבר אינו נושא את תאריך הפעילות)
+    let begin = await A.call("saveBegin", { folderName: baseName(), rid: c.rid, twin });
     // הבקשה הקודמת עם אותו מזהה כבר נשלחה (והתיקייה שלה נעולה) והבקשה השתנתה מאז — זו בקשה חדשה, בתיקייה חדשה (ובתיקיית גיבוי חדשה). אם הבקשה שבדף כבר אחרת — לא נוגעים במזהה שלה
     if (!begin.ok && begin.error === "already_sent") {
       if (!bkSameReq(c)) { const e = new Error("הבקשה שונתה בזמן השמירה — הקבצים בדרייב אינם מעודכנים; יש לשמור שוב."); e.code = "request_changed"; throw e; }
-      renewRid(); const nb = S.bk; c.rid = nb.rid; c.who = nb.who; c.day = nb.day;
-      begin = await A.call("saveBegin", { folderName: baseName(), rid: c.rid });
+      renewRid(); const nb = S.bk; c.rid = nb.rid; c.who = nb.who; c.place = nb.place; c.day = nb.day;
+      begin = await A.call("saveBegin", { folderName: baseName(), rid: c.rid, twin });
     }
     if (!begin.ok) { const e = new Error(A.msg(begin)); e.code = begin.error; throw e; }
     const files = await requestFiles(true);
@@ -2382,7 +2388,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     renderManual();
     setStatus("selftest", false, "טרם הורצה");
     if (okCfg) await selfTest();
-    window.__REQ = { S, C, O, M, run, selfTest, setCenter, readInputs, userKey: ukey, autoPending: () => autoTimer !== null, bkState: () => ({ ledger: bkLedger.size, busy: bkBusy.size, offer: !!S.bkOffer, inst: bkInst ? bkInst.state() : null, bk: S.bk ? { rid: S.bk.rid, who: S.bk.who, day: S.bk.day } : null }), setAreaKind, addRoutePoint, removeRoutePoint, undoRoutePoint, clearRoute, setRoute };   // autoPending: לבדיקות — האם שמירה אוטומטית ממתינה
+    window.__REQ = { S, C, O, M, run, selfTest, setCenter, readInputs, userKey: ukey, autoPending: () => autoTimer !== null, bkState: () => ({ ledger: bkLedger.size, busy: bkBusy.size, offer: !!S.bkOffer, inst: bkInst ? bkInst.state() : null, bk: S.bk ? { rid: S.bk.rid, who: S.bk.who, place: S.bk.place, day: S.bk.day } : null }), setAreaKind, addRoutePoint, removeRoutePoint, undoRoutePoint, clearRoute, setRoute };   // autoPending: לבדיקות — האם שמירה אוטומטית ממתינה
     window.__REQ_READY = true;
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();

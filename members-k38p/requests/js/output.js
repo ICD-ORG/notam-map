@@ -353,10 +353,31 @@
 
   /* ---------- שם קובץ, הגשה, ומודל ל-Word ---------- */
   const safeName = (t, n) => String(t || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n || 80);
-  // "<שם המיקום> — <תאריך הפעילות>" (התיקייה/הקובץ בדרייב)
-  function fileBase(res) {
+  /* שם הבסיס של כל קובץ ותיקייה שנבנים מהבקשה (Word, KML, תמונות, נתוני הבקשה, ZIP, טיוטת מייל, טופס תיאומים, נוהל סיכונים, תיקיית הדרייב):
+     "<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>", למשל "איציק בן שבת - חיפה - 25.12.26". מפריד: מקף רגיל עם רווחים משני צדדיו.
+     התאריך הוא יום עריכת הבקשה (היום, שעון ישראל) — לא יום הפעילות. ui.js קובע אותו פעם אחת לכל בקשה (S.bk.day), ולכן שמירה חוזרת של אותה בקשה נשארת באותו שם גם אחרי חצות.
+     אורך: השם עד 30 תווים והמקום עד 36, כך שהשם המלא עם הסיומת הארוכה ביותר (״ — טופס תיאומים ואישורים״) נשאר מתחת לתקרת השרת לשם קובץ (110 תווים לפני הסיומת) ומקבל גם את הסיומת ״ — נתוני הבקשה.json״ שהשרת מזהה */
+  const WHO_MAX = 30, PLACE_MAX = 36, WHO_FALLBACK = "ללא שם", PLACE_FALLBACK = "ללא מקום", SEP = " - ";
+  const HIDDEN_RE = /[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffc]/g;   // תווי עיצוב בלתי נראים (כיווניות, רוחב אפס, מקף רך): השרת מסיר אותם, והדף מסיר אותם קודם כדי שהשם יהיה זהה
+  // חלק אחד של השם: בלי תווים שדרייב/הדיסק דוחים (safeName), בלי בלתי נראים, נחתך לפי תווים (לא באמצע זוג חלופי) ובלי נקודות/רווחים בקצוות
+  const nameBit = (t, n) => Array.from(safeName(String(t == null ? "" : t).replace(HIDDEN_RE, " "), 400)).slice(0, n).join("").replace(/^[\s.]+|[\s.]+$/g, "");
+  // שם החשבון המחובר כשאין שם מבקש בטופס: בלי החלק שאחרי @ (כתובת מייל אינה שם קובץ)
+  const loginBit = t => nameBit(String(t == null ? "" : t).split("@")[0], WHO_MAX);
+  const ymdOk = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "")); return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? m : null; };
+  // "2026-12-25" ← "25.12.26" (YYYY-MM-DD ל-dd.mm.yy)
+  const dayLabel = ymd => { const m = ymdOk(ymd); return m ? m[3] + "." + m[2] + "." + m[1].slice(2) : ""; };
+  // o: {who: שם מבקש שנקבע בדף (גובר על שם הבקשה), login: שם החשבון המחובר (כשאין שם מבקש), day: YYYY-MM-DD תאריך הבקשה (ברירת מחדל: היום בשעון ישראל), now: Date}
+  function baseParts(res, o) {
+    o = o || {};
+    const inp = (res && res.inp) || {};
+    const day = ymdOk(o.day) ? o.day : C.ilToday(o.now instanceof Date ? o.now : new Date());
+    return { who: nameBit(o.who, WHO_MAX) || nameBit(inp.requesterName, WHO_MAX) || loginBit(o.login) || WHO_FALLBACK, place: nameBit(inp.siteName, PLACE_MAX) || PLACE_FALLBACK, day, dayText: dayLabel(day) };
+  }
+  function fileBase(res, o) { const p = baseParts(res, o); return p.who + SEP + p.place + SEP + p.dayText; }
+  // מפתח הכפילות בשרת (saveBegin twin): "<מקום> — <תאריך הפעילות>" — כמו שם הבסיס עד היום, בלי שם המבקש ובלי תאריך הבקשה. השרת משווה בו בקשות של אותו מבקש שכבר נשלחו חי (בקשה שנוצרה מחדש אחרי רענון הדף), ולכן הוא חייב להישאר לפי המקום והפעילות
+  function twinKey(res) {
     const a = C.parseDate(res.inp.dateFrom), b = C.parseDate(res.inp.dateTo);
-    return safeName(res.inp.siteName, 48) + " — " + C.ddmmyyyy(a) + (res.inp.dateTo !== res.inp.dateFrom ? " עד " + C.ddmmyyyy(b) : "");
+    return safeName(res.inp.siteName, 48) + " — " + (a ? C.ddmmyyyy(a) : "") + (res.inp.dateTo !== res.inp.dateFrom && b ? " עד " + C.ddmmyyyy(b) : "");
   }
   function submissionHtml(res, cfg, data) {
     const wd = res.workingDays, r78 = rule09(data, "7ח");
@@ -404,7 +425,7 @@
     const inp = res.inp, now = o.now || new Date(), pn = o.providerNames || {}, sub = submissionSection(res, cfg, data, o.adv);
     const prov = (k, dflt) => { const p = pn[k] != null ? pn[k] : dflt; return p ? " — " + p : ""; };
     const model = {
-      docTitle: "בקשה לסגירה אווירית — " + fileBase(res), creator: o.creator || orgName(inp),
+      docTitle: "בקשה לסגירה אווירית — " + ((typeof o.base === "string" && safeName(o.base, 120)) || fileBase(res, o)), creator: o.creator || orgName(inp),   // o.base: שם הבסיס שנקבע בדף (ui.js baseName) — אותו שם כמו הקובץ; בלעדיו שם לפי הבקשה (ובדיקות)
       title: "פמ״ת פנים ארצי א-11 — נספח ג׳", subtitle: "טופס בקשה לסגירה אווירית",
       draftText: o.draft ? "טיוטה — לא מוכן לשליחה: " + o.draft : "",
       rows: buildForm(res, cfg).map(r => (isRoute(res) && r.n === 8 ? { n: r.n, label: r.label, sub: r.sub, html: r.html, split: true, cls: "f8route" } : { n: r.n, label: r.label, sub: r.sub, html: r.html })),   // נתיב: שורת שדה 8 ארוכה ולכן מותר לה להישבר בין עמודים (split: Word) ומקבלת class ‏f8route (מסך/הדפסה); במעגל השורה כמו תמיד
@@ -539,12 +560,12 @@
   }
 
   /* ---------- דוח "בדיקה חוזרת" (Word נפרד; לא מצורף לבקשה שנשלחה למודיעין טיס) ---------- */
-  // since = ReqRecheck.sinceModel(diff, ctx) (טקסט רגיל; שורות עודפות ב-rest). מחזיר מודל ל-ReqDocx.buildRecheck, או null כשהדגל כבוי / המודול לא נטען / אין מודל.
+  // since = ReqRecheck.sinceModel(diff, ctx) (טקסט רגיל; שורות עודפות ב-rest). מחזיר מודל ל-ReqDocx.buildRecheck, או null כשהדגל כבוי / המודול לא נטען / אין מודל. o.name = שם הבקשה השמורה (שם תיקיית הבקשה בדרייב: מבקש - מקום - תאריך) — זהות הבקשה בדוח; בלעדיו שם לפי נתוני הבקשה (המקום ויום ה-now/o.day, ובלי שם המבקש: הדוח אינו לוקח אותו מקלט הניתוח — o.login = שם החשבון, ואחרת ״ללא שם״).
   // דף הבדיקות העדכני מצורף (o.includeChecks !== false) בלי סעיף ההגשה ובלי אישור הסקירה — הם שייכים לבקשה עצמה. o: {now, includeChecks, creator}
   function recheckDocxModel(res, data, cfg, since, o) {
     const RC = lazy("recheck"); if (!RC || typeof RC.enabled !== "function" || !RC.enabled(cfg) || !since || typeof since !== "object") return null;
     o = o || {};
-    const inp = res.inp, now = o.now || new Date(), STR = RC.STR || {}, name = fileBase(res), b = since.banner || {}, cap = (RC.LIMITS && RC.LIMITS.rowsWord) || 100;
+    const inp = res.inp, now = o.now || new Date(), STR = RC.STR || {}, name = (typeof o.name === "string" ? safeName(o.name, 120) : "") || fileBase({ inp: Object.assign({}, inp, { requesterName: "" }) }, o), b = since.banner || {}, cap = (RC.LIMITS && RC.LIMITS.rowsWord) || 100;
     const base = docxModel(res, data, cfg, { now, includeChecks: true, creator: o.creator });   // שדות דף הבדיקות (לא כולל parties: לא הועבר)
     const rc = {
       banner: [{ t: b.text, b: true, size: 26 }].concat(b.sub ? [{ t: b.sub, b: true, size: 22 }] : [], b.resend ? [{ t: b.resend, size: 20 }] : []),
@@ -709,6 +730,6 @@
     return u === m ? m : Object.assign({}, u, { subject: m.subject, subjectFull: u.subject });
   }
 
-  return { isRoute, routeCorners, routeF8Head, fileBase, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, eml, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
+  return { isRoute, routeCorners, routeF8Head, fileBase, baseParts, twinKey, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, eml, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
     partiesPage, partiesHtml, partiesMailLine, advisoryRows, recheckDocxModel, mailUpdate };
 });

@@ -7,19 +7,19 @@
      • Word / JSON / ZIP (לא דטרמיניסטיים: חותמת זמן ב-core.xml — אותו מודל נבנה בבייטים שונים, נמדד 17801 מול 17802) — X = אסימון הגרסה, אך רק כשהקורא הוכיח שהאסימון קשור לתוכן (ctx.bound / file.bound: אסימון שנלקח בלחיצה לפני הבנייה, או האסימון של כרטיס נוהל הסיכונים);
      • כל קובץ אחר (קורא שלא הוכיח קשר לתוכן: H.download של כרטיס ישן, ערך ZIP בלי אסימון, דוח בדיקה חוזרת) — X = גיבוב SHA-256 של הבייטים בפועל: מסמך שונה תמיד מועלה (Word ששונה רק בחותמת הזמן עולה כעותק נוסף ״(גרסה N)״ — מחיר מתועד). אם crypto.subtle אינו זמין — ״תמיד להעלות״ (אין כפילות, אין דילוג).
      אסימון ללא קשר לתוכן הוא הדרך היחידה להשאיר גיבוי ישן מאחור, ולכן ברירת המחדל היא הגיבוב.
-   (5) מזהה הבקשה, שם המבקש והיום נקבעים ברגע הלחיצה / תחילת השמירה (ctx.rid / who / day) ונשלחים כפי שנקבעו — לא כפי שהם כשההעלאה שבתור רצה בפועל; ctx.abort() אמת = ההעלאה מדולגת (superseded) והקורא מדווח בכנות. (6) בלי נתונים אישיים ביומן — המודול אינו כותב לשום יומן.
+   (5) מזהה הבקשה, שם המבקש, המקום והיום נקבעים ברגע הלחיצה / תחילת השמירה (ctx.rid / who / place / day) ונשלחים כפי שנקבעו — לא כפי שהם כשההעלאה שבתור רצה בפועל; ctx.abort() אמת = ההעלאה מדולגת (superseded) והקורא מדווח בכנות. (6) בלי נתונים אישיים ביומן — המודול אינו כותב לשום יומן.
 
    ===== API =====
    create({call, ensureRid, who, day, enabled, now, timeoutMs, sha256}) => {backupFiles(files, token, ctx), reset(), state()}
      call(action, payload) => Promise<תשובת שרת>   (ui.js: ReqAuth.call — מוסיף את האסימון)
      ensureRid()           => מזהה הבקשה (hex 16–64) — אותו מזהה של saveBegin; נקרא פעם אחת בתחילת כל קריאה (גם אסינכרוני) — רק כשלא נמסר ctx.rid (קורא שלא קבע מזהה בלחיצה)
-     who / day             => מחרוזת או פונקציה: שם המבקש לתיקיית הגיבוי (ריק — השרת משתמש בשם החשבון) ותאריך תחילת הבקשה YYYY-MM-DD (שעון ישראל; ברירת מחדל: היום). קבועים לכל מזהה — האחריות על הקורא
+     who / place / day     => מחרוזת או פונקציה: שם המבקש לתיקיית הגיבוי (ריק — השרת משתמש בשם החשבון), המקום (לא חובה; ריק — בלעדיו) ותאריך תחילת הבקשה YYYY-MM-DD (שעון ישראל; ברירת מחדל: היום). שם התיקייה בשרת: "<שם המבקש> - <מקום> - <dd.mm.yy>". קבועים לכל מזהה — האחריות על הקורא
      sha256(b64)           => (לבדיקות) Promise<hex|""> במקום crypto.subtle; "" = אין גיבוב ← ״תמיד להעלות״
      enabled               => בוליאני או פונקציה (features.backup !== false); כבוי: אין קריאות, ok:true
      now                   => () => Date (לבדיקות), timeoutMs: פסק זמן לקריאה בודדת (ברירת מחדל 120 שנ׳)
    backupFiles(files, token, ctx) => Promise<{ok:true, count, uploaded}|{ok:false, error, message, failed:[שמות], count, uploaded}>   (לעולם לא נדחה)
      files: [{name, mime, b64}] — או במקום b64: bytes (Uint8Array / ArrayBuffer), blob או text. token: אסימון גרסה (טקסט); לקובץ בודד אפשר token ו-bound משלו.
-     ctx (אופציונלי): {rid, who, day} — נקבעו בלחיצה / תחילת השמירה ונשלחים כמות שהם (ensureRid אינו נקרא ולעולם לא מטביע מזהה חדש); bound — האסימון קשור לתוכן (ראו כלל 4; ברירת מחדל false = גיבוב); abort — פונקציה: אמת = מדלגים על ההעלאה (שגיאה "superseded")
+     ctx (אופציונלי): {rid, who, place, day} — נקבעו בלחיצה / תחילת השמירה ונשלחים כמות שהם (ensureRid אינו נקרא ולעולם לא מטביע מזהה חדש); bound — האסימון קשור לתוכן (ראו כלל 4; ברירת מחדל false = גיבוב); abort — פונקציה: אמת = מדלגים על ההעלאה (שגיאה "superseded")
      count = קבצים שמכוסים בגיבוי (כולל כאלה שדולגו כי כבר גובו באותה גרסה); uploaded = כמה נשלחו בפועל לשרת.
    reset()   מנקה את זיכרון הכפילויות ומבטל קריאות שבתור (התנתקות / החלפת משתמש) — קריאה בעיצומה מסתיימת ב-error "reset" ולא נרשמת
    normalize(file) / toB64(data) / b64Bytes(b64) / newRid(crypto) / ilDay(date) / isEnabled(cfg) / message(code) / userMessage(code) / rateReason(code, serverText) / MSG / USER_MSG / EXT_RE — עזרים לקוראים
@@ -55,7 +55,7 @@
     rate_bytes_day: "הגעתם למגבלת הגיבוי היומית (נפח הקבצים) — נסו שוב בעוד כמה שעות; אם זה דחוף, פנו לתמיכה.",
     rate_new: "נפתחו יותר מדי בקשות חדשות בשעה האחרונה — המתינו עד שעה ונסו שוב.",
     backup_full: "תיקיית הגיבוי של הבקשה מלאה — פנו לתמיכה.",
-    backup_full_same: "יש יותר מדי בקשות עם אותו שם מבקש ואותו תאריך — פנו לתמיכה.",   // תיקיית הגיבוי נקראת ״<שם המבקש> — <תאריך>״ (Code.gs backupFile: base = who + ' — ' + day; who = שדה ״שם המבקש״ או שם החשבון), לא לפי שם האתר — שינוי שם האתר אינו עוזר
+    backup_full_same: "יש יותר מדי בקשות עם אותו שם מבקש, אותו מקום ואותו תאריך — פנו לתמיכה.",   // תיקיית הגיבוי נקראת ״<שם המבקש> - <מקום> - <dd.mm.yy>״ (Code.gs backupFile: base = who - place - day; who = שדה ״שם המבקש״ או שם החשבון; מקום ותאריך נקבעים בתחילת הבקשה ואינם משתנים בעריכה) — שינוי שם האתר אינו עוזר
     backup_failed: "הגיבוי בדרייב נכשל — נסו שוב בעוד רגע.",
     backup_quota: "מכסת הדרייב של המערכת התמלאה זמנית — נסו שוב בעוד זמן מה; אם זה חוזר, פנו לתמיכה.",
     busy: "השרת עסוק — נסו שוב בעוד רגע.",
@@ -108,7 +108,7 @@
   const RID_RE = /^[a-f0-9]{16,64}$/, DAY_RE = /^\d{4}-\d{2}-\d{2}$/;
   const EXT_RE = /\.(docx|kml|kmz|png|jpe?g|json|zip|txt|pdf|csv)$/;   // כמו רשימת הסיומות המותרות בשרת (SPEC §2; אותיות קטנות, כמו בשרת)
   const STABLE_RE = /\.(kml|kmz|png|jpe?g)$/;   // סוגי קבצים שהבייטים שלהם דטרמיניסטיים: מפתח הכפילות שלהם הוא תמיד גיבוב הבייטים, לא אסימון גרסה (Word / JSON / ZIP אינם דטרמיניסטיים: חותמות זמן)
-  const WHO_MAX = 60, DEFAULT_TIMEOUT = 120000, DONE_MAX = 2000, BUSY_RETRY_MS = 2000;
+  const WHO_MAX = 60, PLACE_MAX = 60, DEFAULT_TIMEOUT = 120000, DONE_MAX = 2000, BUSY_RETRY_MS = 2000;
 
   const isObj = x => !!x && typeof x === "object" && !Array.isArray(x);
   const isOn = cfg => !(isObj(cfg) && isObj(cfg.features) && cfg.features.backup === false);   // ברירת מחדל: פעיל (מפתח חסר = פעיל)
@@ -222,12 +222,13 @@
       const aborted = () => { if (typeof c.abort !== "function") return false; try { return !!c.abort(); } catch (e) { return true; } };
       if (aborted()) return fail("superseded", { failed: names });
       // מזהה / שם / יום: כפי שנקבעו בלחיצה (ctx.rid) — ensureRid אינו נקרא (ולכן אינו מטביע מזהה חדש בהעלאה מאוחרת). בלי ctx.rid — הקורא הישן: ensureRid / who / day נקראים עכשיו
-      let rid = "", who = "", day = "";
+      let rid = "", who = "", place = "", day = "";
       try {
-        if (typeof c.rid === "string" && c.rid) { rid = c.rid; who = String(c.who == null ? "" : c.who); day = String(c.day || "") || ilDay(nowFn()); }
-        else { rid = String((await val(o.ensureRid)) || ""); who = String((await val(o.who)) || ""); day = String((await val(o.day)) || "") || ilDay(nowFn()); }
+        if (typeof c.rid === "string" && c.rid) { rid = c.rid; who = String(c.who == null ? "" : c.who); place = String(c.place == null ? "" : c.place); day = String(c.day || "") || ilDay(nowFn()); }
+        else { rid = String((await val(o.ensureRid)) || ""); who = String((await val(o.who)) || ""); place = String((await val(o.place)) || ""); day = String((await val(o.day)) || "") || ilDay(nowFn()); }
       } catch (e) { return fail("no_rid"); }
       who = Array.from(who.replace(/\s+/g, " ").trim()).slice(0, WHO_MAX).join("");
+      place = Array.from(place.replace(/\s+/g, " ").trim()).slice(0, PLACE_MAX).join("");   // המקום בשם התיקייה (ריק — בלעדיו): ״<שם המבקש> - <מקום> - <תאריך>״
       if (!rid) return fail("no_rid", { failed: names });
       if (!RID_RE.test(rid)) return fail("bad_rid", { failed: names });
       if (!DAY_RE.test(day)) return fail("bad_day", { failed: names });
@@ -249,6 +250,7 @@
         if (gen !== gen0) return fail("reset", Object.assign({ failed: rest }, part()));
         if (aborted()) return fail("superseded", Object.assign({ failed: rest }, part()));
         const payload = { rid, who, day, name: f.name, mime: f.mime, b64: f.b64 };
+        if (place) payload.place = place;   // רק כשיש (שרת שטרם עודכן מתעלם משדה לא מוכר; קורא בלי מקום — המטען כמו קודם)
         let sres = await send(payload), code = classify(sres);
         // busy (נעילת הסקריפט תפוסה; השרת מחזיר אותה לפני כל ספירת מכסה וכל כתיבה): אותה קריאה פעם אחת נוספת אחרי ~2 שנ׳. בין הניסיונות — reset / abort מכובדים; שום קוד אחר אינו נוסה שוב, ושני כשלונות = כשל רגיל
         if (code === "busy" && gen === gen0) {

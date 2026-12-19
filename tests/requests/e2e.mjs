@@ -98,20 +98,23 @@ const oldSrv = (opts, resp) => {
   return resp;
 };
 /* ---- גיבוי מלא: מדמה את חוזה השרת backupFile (SPEC §2) — לא את Code.gs עצמו, כדי שהבדיקה תתפוס לקוח ששולח בקשה בצורה לא נכונה גם אם השרת האמיתי סלחני ---------
-   אימות (אסימון אמיתי מול Code.gs על הדמיית דרייב: me), מפתחות הבקשה בדיוק {action, token, rid, who, day, name, mime, b64} וכולם מחרוזות, rid לפי ^[a-f0-9]{16,64}$, day = תאריך לוח אמיתי בחלון [היום-3, היום+1] בשעון ישראל, סיומת מרשימה סגורה, base64 תקני לא ריק עד 9MB,
-   תיקיית בקשה "<who> — dd.mm.yyyy" (מועמדות "(2)", "(3)"…, בעלות לפי rid+חשבון: forbidden לחשבון אחר פרט למנהל), גיבוב sha256: אותו שם ואותם בייטים = same; אותו שם ובייטים אחרים = הישן מקבל "(גרסה N)" והחדש בשם הרגיל = versioned; אחרת created. לעולם לא נמחק דבר.
+   אימות (אסימון אמיתי מול Code.gs על הדמיית דרייב: me), מפתחות הבקשה בדיוק {action, token, rid, who, day, name, mime, b64} + place (לא חובה, מחרוזת) וכולם מחרוזות, rid לפי ^[a-f0-9]{16,64}$, day = תאריך לוח אמיתי בחלון [היום-3, היום+1] בשעון ישראל, סיומת מרשימה סגורה, base64 תקני לא ריק עד 9MB,
+   תיקיית בקשה "<who> - <place> - dd.mm.yy" (בלי place: "<who> - dd.mm.yy"; מועמדות "(2)", "(3)"…, בעלות לפי rid+חשבון: forbidden לחשבון אחר פרט למנהל), גיבוב sha256: אותו שם ואותם בייטים = same; אותו שם ובייטים אחרים = הישן מקבל "(גרסה N)" והחדש בשם הרגיל = versioned; אחרת created. לעולם לא נמחק דבר.
    העץ נשמר ב-env._bk (לא בעץ הבקשות — בדיוק כמו בשרת האמיתי, שבו הוא מחוץ ל-ROOT). opts.backupOldServer = שרת שטרם עודכן (bad_action); opts.backupMaxFiles = תקרת קבצים לתיקייה (ברירת מחדל 300) */
 const BK_EXT = /\.(docx|kml|kmz|png|jpe?g|json|zip|txt|pdf|csv)$/, BK_KEYS = ["action", "b64", "day", "mime", "name", "rid", "token", "who"].join(",");
 const bkState = env => (env._bk = env._bk || { folders: [], log: [] });
 const ilYmd = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms)).map(x => [x.type, x.value])); return p.year + "-" + p.month + "-" + p.day; };
+// שם תיקיית הגיבוי / הבקשה הצפוי של הבקשה שבדף: "<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>" — המקום הוא שם האתר שבניתוח (נחתך ל-36 תווים כמו בקוד)
+const nmOf = async (page, who) => who + " - " + Array.from(((await page.evaluate(() => window.__REQ.S.res.inp.siteName)) || "").trim()).slice(0, 36).join("").trim() + " - " + dmy2();
+const dmy2 = () => { const [y, m, d] = ilYmd(Date.now()).split("-"); return d + "." + m + "." + y.slice(2); };   // תאריך הבקשה (היום בשעון ישראל) בצורת השמות החדשים dd.mm.yy
 function backupMock(env, body, opts) {
   const st = bkState(env), err = (code, message) => ({ ok: false, error: code, message: message || code }), done = (res, extra) => { st.log.push({ ok: res.ok, error: res.error, status: res.status, name: typeof body.name === "string" ? body.name : null, rid: body.rid, ...(extra || {}) }); return res; };
   if (opts && opts.backupOldServer) return done(err("bad_action"));
   const me = env.call({ action: "me", token: body.token });
   if (!me.ok) return done(err(me.error));
   const admin = me.role === "admin";
-  if (Object.keys(body).sort().join(",") !== BK_KEYS) return done(err("bad_request", "keys: " + Object.keys(body).sort().join(",")));
-  if (!["rid", "who", "day", "name", "mime", "b64"].every(k => typeof body[k] === "string")) return done(err("bad_request", "types"));
+  if (Object.keys(body).filter(k => k !== "place").sort().join(",") !== BK_KEYS) return done(err("bad_request", "keys: " + Object.keys(body).sort().join(",")));
+  if (!["rid", "who", "day", "name", "mime", "b64"].every(k => typeof body[k] === "string") || ("place" in body && (typeof body.place !== "string" || !body.place))) return done(err("bad_request", "types"));   // place: לא חובה, אבל כשהוא נשלח — מחרוזת לא ריקה (הלקוח אינו שולח מקום ריק)
   if (!/^[a-f0-9]{16,64}$/.test(body.rid)) return done(err("bad_rid"));
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(body.day);
   if (!dm) return done(err("bad_day"));
@@ -122,7 +125,7 @@ function backupMock(env, body, opts) {
   const name = body.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim().slice(0, 150);
   if (!BK_EXT.test(name)) return done(err("bad_file"));
   if (!body.b64 || body.b64.length > 9 * 1024 * 1024 || body.b64.length % 4 !== 0 || !/^[A-Za-z0-9+\/]+={0,2}$/.test(body.b64)) return done(err("bad_file"));   // כמו Code.gs backupFile: אורך base64 שאינו כפולה של 4 = bad_file
-  const who = body.who.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || me.user, base = who + " — " + dm[3] + "." + dm[2] + "." + dm[1];
+  const who = body.who.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || me.user, place = typeof body.place === "string" ? body.place.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) : "", base = [who, place, dm[3] + "." + dm[2] + "." + dm[1].slice(2)].filter(Boolean).join(" - ");   // כמו Code.gs backupBase_: <שם המבקש> - <מקום> - <dd.mm.yy>
   const bytes = Buffer.from(body.b64, "base64"); if (!bytes.length) return done(err("bad_file"));
   const hash = crypto.createHash("sha256").update(bytes).digest("hex");
   let folder = null, free = "";
@@ -455,7 +458,7 @@ try {
       const doc = await z.file("word/document.xml").async("string"), plain = doc.replace(/<[^>]+>/g, "").replace(/[\u202a\u202c]/g, "").replace(/&quot;/g, '"');
       check("Word: קובץ docx תקין עם הטופס, ארבע תמונות ודף בדיקות ממוספר", (doc.match(/<w:drawing>/g) || []).length === 4 && /32°05'56.86"N/.test(plain) && /262\.5/.test(plain) && /מצאי לפי קבוצות/.test(plain) && !/דוח כיסוי/.test(plain) && /אישור סקירה אנושית/.test(plain), "גודל " + fs.statSync(docxPath).size);
       check("Word: ארבעה קבצי מדיה בשמות aerial/street/overview/region", ["aerial", "street", "overview", "region"].every(k => z.file("word/media/" + k + ".jpeg")) && Object.keys(z.files).filter(f => /^word\/media\/.+\.jpeg$/.test(f)).length === 4, Object.keys(z.files).filter(f => /media/.test(f)).join(","));
-      check("Word: שם הקובץ כולל מיקום ותאריך", /גני יהושע|פארק הירקון/.test(path.basename(docxPath)) && /\d{2}\.\d{2}\.\d{4}/.test(path.basename(docxPath)), path.basename(docxPath)); }
+      check("Word: שם הקובץ מתחיל בשם המבקש, אחריו המקום ואחריו תאריך הבקשה (היום) — בלי תאריך הטיסה", /^בודק ראשון - .*(גני יהושע|פארק הירקון).* - \d\d\.\d\d\.\d\d — בקשה לסגירה אווירית\.docx$/.test(path.basename(docxPath)) && path.basename(docxPath).includes(" - " + dmy2() + " — ") && !/\d{2}\.\d{2}\.\d{4}/.test(path.basename(docxPath)), path.basename(docxPath)); }
     const href = await page.getAttribute("#btnMail", "href");
     check("קישור המייל נכון", href.startsWith("mailto:notamoffice@iaa.gov.il,nofm@iaa.gov.il?subject="), href.slice(0, 90));
     await page.screenshot({ path: path.join(OUT, "page-full.png"), fullPage: true });
@@ -1105,7 +1108,7 @@ try {
       check("שמירה בדרייב הצליחה (7 קבצים: Word, KML, ארבע תמונות ונתוני בקשה)", /נשמרו 7 קבצים/.test(msgT), msgT.slice(0, 160));
       const folder = reqFolders(page._env)[0];
       const names = folder ? folder.files.filter(f => !f.trashed).map(f => f.name) : [];
-      check("התיקייה בדרייב נקראת 'מקום — תאריך' ומכילה Word, KML, ארבע תמונות בשמות לפי החוזה ונתוני בקשה", !!folder && /— \d\d\.\d\d\.\d{4}/.test(folder.name) && names.length === 7 &&
+      check("התיקייה בדרייב נקראת '<שם המבקש> - <מקום> - <תאריך הבקשה>' (היום, dd.mm.yy) ומכילה Word, KML, ארבע תמונות בשמות לפי החוזה ונתוני בקשה — וכל קובץ בה מתחיל באותו שם", !!folder && /^בודק ראשון - .+ - \d\d\.\d\d\.\d\d$/.test(folder.name) && folder.name.endsWith(" - " + dmy2()) && names.every(n => n.startsWith(folder.name)) && names.length === 7 &&
         names.some(n => n.endsWith(".docx")) && names.some(n => n.endsWith(".kml")) && names.filter(n => /\.(png|jpg)$/.test(n)).length === 4 && names.some(n => n.endsWith(".json")) &&
         [" — תצ״א תקריב", " — מפת רחובות תקריב", " — הדמיה מבט כללי", " — מפת אזור"].every(t => names.some(n => n.endsWith(t + ".png") || n.endsWith(t + ".jpg"))), (folder && folder.name) + " | " + names.join(" | "));
       const dx = folder.files.find(f => f.name.endsWith(".docx"));
@@ -3050,7 +3053,7 @@ try {
       { const [d] = await Promise.all([page.waitForEvent("download"), page.click("#btnZip")]); const nm = d.suggestedFilename(), zp = path.join(OUT, "zip-" + nm.length + ".zip"); await d.saveAs(zp);
         const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js")), z = await JZ.loadAsync(fs.readFileSync(zp)), names = Object.keys(z.files).filter(x => !z.files[x].dir);
         const docxXml = await z.file(names.find(x => /בקשה לסגירה אווירית\.docx$/.test(x))).async("nodebuffer").then(buf => JZ.loadAsync(buf)).then(w => w.file("word/document.xml").async("string"));
-        check("עובד ארגון: ״שמור הכול במחשב״ מוריד קובץ ZIP אחד עם Word, KML וארבע תמונות ועם ״טופס תיאומים ואישורים״ (רק בארכיון האישי) — בלי קובץ נתוני הבקשה — וה-Word שבו תקין (טופס הבקשה)", /\.zip$/.test(nm) && names.filter(x => /בקשה לסגירה אווירית\.docx$/.test(x)).length === 1 && names.filter(x => /טופס תיאומים ואישורים\.docx$/.test(x)).length === 1 && names.filter(x => /\.kml$/.test(x)).length === 1 && names.filter(x => /\.(png|jpe?g)$/.test(x)).length === 4 && !names.some(x => /\.json$/.test(x)) && /<w:t[ >]/.test(docxXml), nm + " | " + names.join(" ; ")); }
+        check("עובד ארגון: ״שמור הכול במחשב״ מוריד קובץ ZIP אחד עם Word, KML וארבע תמונות ועם ״טופס תיאומים ואישורים״ (רק בארכיון האישי) — בלי קובץ נתוני הבקשה — וה-Word שבו תקין (טופס הבקשה)", / - \d\d\.\d\d\.\d\d — בקשה לסגירה אווירית\.zip$/.test(nm) && names.every(x => x.startsWith(nm.replace(/ — בקשה לסגירה אווירית\.zip$/, ""))) && names.filter(x => /בקשה לסגירה אווירית\.docx$/.test(x)).length === 1 && names.filter(x => /טופס תיאומים ואישורים\.docx$/.test(x)).length === 1 && names.filter(x => /\.kml$/.test(x)).length === 1 && names.filter(x => /\.(png|jpe?g)$/.test(x)).length === 4 && !names.some(x => /\.json$/.test(x)) && /<w:t[ >]/.test(docxXml), nm + " | " + names.join(" ; ")); }
       { // ״הכן טיוטת מייל לשליחה״: קובץ eml (X-Unsent) עם נמעני מודיעין טיס, Bcc לכתובת התמיכה (לא כתובת הארגון), נושא הבקשה והקבצים — בלי טופס התיאומים
         const [dd] = await Promise.all([page.waitForEvent("download", { timeout: 90000 }), page.click("#btnDraft")]), dnm = dd.suggestedFilename(), dpth = path.join(OUT, "draft-" + dnm.length + ".eml"); await dd.saveAs(dpth);
         const eml = fs.readFileSync(dpth, "latin1"), head = eml.split("\r\n\r\n")[0].replace(/\r\n /g, " "), hv = k => ((head.match(new RegExp("^" + k + ": (.*)$", "mi")) || [])[1] || "").trim();
@@ -3837,7 +3840,7 @@ try {
       const nList0 = page._calls.actions.filter(a => a === "myRequests").length;
       await page.click('#mrBody button[data-act="view"]'); await page.waitForSelector("#mrView");
       const view = await page.evaluate(() => { const v = document.getElementById("mrView"); return { text: v.innerText, focus: document.activeElement === v, status: document.getElementById("mrStatus").textContent, btns: [...document.querySelectorAll("#mrBody .mrBtns button")].map(b => b.textContent) }; });
-      check("הבקשות שלי, ״הצג״: סיכום קריאה-בלבד של הקובץ השמור (שם הבקשה, נקודה, רדיוס 200, גובה 80, מהות, כלי טיס, מכשול ידוע, התוספת הידנית, הערות הסיור) — קריאה אחת לשרת, המיקוד עובר לסיכום, בלי שם ובלי טלפון של המבקש", /הבקשה: /.test(view.text) && /32\.099128, 34\.816617/.test(view.text) && /200 מ׳/.test(view.text) && /80 מ׳/.test(view.text) && /עגורן בכניסה/.test(view.text) && /עמוד חשמל/.test(view.text) && /הערות סיור בדיקה/.test(view.text) && !/בודק ראשון|050-0000001|חברת הבדיקה/.test(view.text) && view.focus && page._calls.actions.filter(a => a === "getRequest").length === nGet0 + 1 && view.btns.join("|") === "השתמש כבסיס לבקשה חדשה|חזרה לרשימה", JSON.stringify({ focus: view.focus, btns: view.btns, head: view.text.slice(0, 80) }));
+      check("הבקשות שלי, ״הצג״: סיכום קריאה-בלבד של הקובץ השמור (שם הבקשה, נקודה, רדיוס 200, גובה 80, מהות, כלי טיס, מכשול ידוע, התוספת הידנית, הערות הסיור) — קריאה אחת לשרת, המיקוד עובר לסיכום, ובלי שם וטלפון של המבקש בתוכן הקובץ (שם הבקשה בכותרת מתחיל בשם המבקש — כך נקרא הקובץ)", /הבקשה: /.test(view.text) && /32\.099128, 34\.816617/.test(view.text) && /200 מ׳/.test(view.text) && /80 מ׳/.test(view.text) && /עגורן בכניסה/.test(view.text) && /עמוד חשמל/.test(view.text) && /הערות סיור בדיקה/.test(view.text) && view.text.startsWith("הבקשה: בודק ראשון - ") && !/בודק ראשון|050-0000001|חברת הבדיקה/.test(view.text.replace(/^הבקשה: .*$/m, "")) && view.focus && page._calls.actions.filter(a => a === "getRequest").length === nGet0 + 1 && view.btns.join("|") === "השתמש כבסיס לבקשה חדשה|חזרה לרשימה", JSON.stringify({ focus: view.focus, btns: view.btns, head: view.text.slice(0, 80) }));
       const orgChk = await page.evaluate(() => { const html = document.documentElement.outerHTML, helps = [...document.querySelectorAll(".hbtn")].map(e => e.dataset.help || "").join(" | "); return { html: html.includes("office@icd.org.il"), text: document.body.innerText.includes("office@icd.org.il"), helps: helps.includes("office@icd.org.il") }; });
       check("הבקשות שלי: כתובת הארגון (office@icd.org.il) לא מופיעה בדף של מטיס עצמאי — לא ב-HTML, לא בטקסט הגלוי ולא בהסברי ה-! — גם כשהחלון והסיכום פתוחים", !orgChk.html && !orgChk.text && !orgChk.helps, JSON.stringify(orgChk));
       await page.click('#mrBody button[data-act="back"]');
@@ -4296,7 +4299,7 @@ try {
       // הורדה: קובץ Word נפרד — בלי שמירה
       const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-rc="dl"]')]);
       const dlDoc = await plainDoc(fs.readFileSync(await dl.path()));
-      check("בדיקה חוזרת, ״הורד״: קובץ Word בשם ״בדיקה חוזרת — <שם האתר> — <תאריכים>.docx״ עם הבאנר ״לא צורף״, השינויים (מזהה האזור), מקורות הנתונים ודף הבדיקות העדכני — בלי טופס הבקשה ובלי תמונות; ללא קריאת שמירה לשרת", /^בדיקה חוזרת — .+ — \d\d\.\d\d\.\d{4}( עד \d\d\.\d\d\.\d{4})?\.docx$/.test(dl.suggestedFilename()) && dlDoc.plain.includes("דוח זה לא צורף לבקשה שנשלחה למודיעין טיס") && dlDoc.plain.includes(zid) && dlDoc.plain.includes("דף הבדיקות העדכני") && dlDoc.plain.includes("מקורות הנתונים") && !dlDoc.plain.includes("נספח ג׳") && !dlDoc.files.some(f => /^word\/media\/./.test(f)) && !bodies.some(b => b.action === "saveRecheck") && driveSnap() === snap0, dl.suggestedFilename());
+      check("בדיקה חוזרת, ״הורד״: קובץ Word בשם ״<שם הבקשה השמורה — מבקש - מקום - תאריך הבקשה> — בדיקה חוזרת.docx״ עם הבאנר ״לא צורף״, השינויים (מזהה האזור), מקורות הנתונים ודף הבדיקות העדכני — בלי טופס הבקשה ובלי תמונות; ללא קריאת שמירה לשרת", /^בודק ראשון - .+ - \d\d\.\d\d\.\d\d — בדיקה חוזרת\.docx$/.test(dl.suggestedFilename()) && dl.suggestedFilename().startsWith(folderA.name + " — ") && dlDoc.plain.includes("דוח זה לא צורף לבקשה שנשלחה למודיעין טיס") && dlDoc.plain.includes(zid) && dlDoc.plain.includes("דף הבדיקות העדכני") && dlDoc.plain.includes("מקורות הנתונים") && !dlDoc.plain.includes("נספח ג׳") && !dlDoc.files.some(f => /^word\/media\/./.test(f)) && !bodies.some(b => b.action === "saveRecheck") && driveSnap() === snap0, dl.suggestedFilename());
       check("בדיקה חוזרת, ״הורד״: ה-XML תקין (מאוזן) וקובץ ה-ZIP שלם", /^<\?xml/.test(dlDoc.doc) && dlDoc.doc.split("<w:p>").length > 20 && dlDoc.doc.split("<w:tbl>").length === dlDoc.doc.split("</w:tbl>").length, "");
 
       // שמירה בדרייב: saveRecheck בלבד, בתת-תיקייה נפרדת; הקבצים שנשלחו לא משתנים
@@ -5364,9 +5367,9 @@ try {
       check("גיבוי, Word: הגיבוי הצליח בשרת (created), בשם הקובץ שירד", b1.res && b1.res.ok === true && b1.res.status === "created" && b1.body.name === w.name && /\.docx$/.test(w.name), JSON.stringify(b1.res));
       const f1 = bkFile(page, w.name);
       check("גיבוי, Word: הבייטים שבגיבוי זהים בדיוק לקובץ שירד (sha256)", !!f1 && f1.sha === w.sha, f1 ? f1.sha.slice(0, 12) + " מול " + w.sha.slice(0, 12) : "אין קובץ בגיבוי");
-      check("גיבוי: תיקיית הבקשה בשם ״<שם המבקש> — dd.mm.yyyy״ (תאריך היום בשעון ישראל), והחשבון המחובר רשום בבעלות", bkf(page).length === 1 && bkn(page, 0).name === "בודק ראשון — " + dmy() && bkn(page, 0).acct === ADMIN, JSON.stringify(bkf(page).map(f => f.name + "/" + f.acct)));
+      check("גיבוי: תיקיית הבקשה בשם ״<שם המבקש> - <מקום> - <dd.mm.yy>״ (תאריך היום בשעון ישראל, לא תאריך הטיסה), כל קובץ בה מתחיל בו, והחשבון המחובר רשום בבעלות", bkf(page).length === 1 && bkn(page, 0).name === await nmOf(page, "בודק ראשון") && bkn(page, 0).files.every(x => x.name.startsWith(bkn(page, 0).name)) && bkn(page, 0).acct === ADMIN, JSON.stringify(bkf(page).map(f => f.name + "/" + f.acct)));
       check("גיבוי: מזהה הבקשה שנשלח הוא מזהה הבקשה של הדף (S.rid), בצורת hex", b1.body.rid === rid0 && /^[a-f0-9]{24}$/.test(b1.body.rid), b1.body.rid + " / " + rid0);
-      check("גיבוי: הבקשה לשרת בדיוק {rid, who, day, name, mime, b64} (בלי שדות מיותרים) ו-mime של Word", Object.keys(b1.body).filter(k => k !== "b64len").sort().join(",") === "action,b64,day,mime,name,rid,token,who".split(",").sort().join(",") && /wordprocessingml/.test(b1.body.mime) && b1.body.who === "בודק ראשון" && b1.body.day === ilYmd(Date.now()), JSON.stringify({ ...b1.body, b64: undefined }));
+      check("גיבוי: הבקשה לשרת בדיוק {rid, who, place, day, name, mime, b64} (בלי שדות מיותרים) ו-mime של Word; place הוא המקום שבשם התיקייה", Object.keys(b1.body).filter(k => k !== "b64len").sort().join(",") === "action,b64,day,mime,name,place,rid,token,who".split(",").sort().join(",") && /wordprocessingml/.test(b1.body.mime) && b1.body.who === "בודק ראשון" && b1.body.day === ilYmd(Date.now()) && typeof b1.body.place === "string" && b1.body.place.length > 0 && b1.body.name.startsWith("בודק ראשון - " + b1.body.place + " - " + dmy2() + " — "), JSON.stringify({ ...b1.body, b64: undefined }));
       check("גיבוי: הדף לא נדחה בשום קריאה (אף backupFile לא נכשל בחוזה השרת)", bkState(env).log.every(x => x.ok), JSON.stringify(bkState(env).log.filter(x => !x.ok)));
       // הורדה חוזרת של בקשה שלא השתנתה: אין העלאה חוזרת (הכפילות לפי גרסת הבקשה, לא לפי גיבוב — ה-Word אינו דטרמיניסטי), וההורדה כן מתבצעת
       const w2 = await dlb(page, "#btnDocx");
@@ -5403,6 +5406,7 @@ try {
       await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
       const beg = page._calls.begins[page._calls.begins.length - 1];
       check("גיבוי: מזהה הבקשה ב-saveBegin זהה למזהה של הגיבוי של ההורדות (בקשה אחת = מזהה אחד)", beg.rid === rid0 && page._calls.backups.slice(0, 6).every(x => x.body.rid === rid0), beg.rid + " / " + rid0);
+      check("שמירה בדרייב: folderName ב-saveBegin הוא ״<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>״ לפי השם בטופס עכשיו (שונה למעלה), ואחרי השם — אותו מקום ואותו תאריך כמו בתיקיית הגיבוי, שנקבעה פעם אחת במזהה (ושום תאריך טיסה בשם)", beg.folderName === await nmOf(page, "מבקש אחר לגמרי") && beg.folderName.slice(beg.folderName.indexOf(" - ")) === bkn(page, 0).name.slice(bkn(page, 0).name.indexOf(" - ")) && bkn(page, 0).name.startsWith("בודק ראשון - ") && !/\d\d\.\d\d\.\d{4}/.test(beg.folderName), beg.folderName + " / " + bkn(page, 0).name);
       await ctx.close();
     }
 
@@ -5472,7 +5476,7 @@ try {
       check("שמירה בדרייב: שבעת הקבצים (Word, KML, 4 תמונות, נתוני הבקשה) מגובים, כולם באותו מזהה של saveBegin ושל הדף", nB(page) === 7 && page._calls.backups.every(x => x.body.rid === rid) && rid === S_rid && page._calls.backups.some(x => /נתוני הבקשה\.json$/.test(x.body.name)) && bkf(page).length === 1 && bkn(page, 0).files.length === 7, bkf(page).map(f => f.name + ":" + f.files.length).join(" | "));
       const reqFolder = reqFolders(env).slice(-1)[0], saved = reqFolder.files.filter(x => !x.trashed);
       check("שמירה בדרייב: הבייטים שבגיבוי זהים לקבצים שנשמרו בתיקיית הבקשה (אותו קובץ בדיוק, לפי sha256 ושם)", saved.length === 7 && saved.every(x => { const b = bkFile(page, x.name); return !!b && b.sha === sha(x.bytes); }), saved.map(x => x.name).join(" | "));
-      check("שמירה בדרייב: עץ הגיבוי נפרד מתיקיית הבקשה (לא בתוך ROOT) — השרת אינו רואה אותו כבקשה", !Object.values(env.folders).some(f => /גיבוי|— \d\d\.\d\d\.\d{4}$/.test(f.name) && f.name.startsWith("בודק ראשון")), "");
+      check("שמירה בדרייב: עץ הגיבוי נפרד מתיקיית הבקשה (לא בתוך ROOT) — השרת אינו רואה אותו כבקשה", !Object.values(env.folders).some(f => /^גיבוי 01012027$|^רישום בקשות טיסה$/.test(f.name)) && Object.values(env.folders).filter(f => f.name === bkn(page, 0).name).length === 1 && reqFolder.name === bkn(page, 0).name, "");   // תיקיית הבקשה ותיקיית הגיבוי נושאות אותו שם (שם המבקש - מקום - תאריך הבקשה), אבל רק הראשונה בעץ הבקשות
       check("שמירה בדרייב: ההודעה למשתמש כרגיל (״נשמרו 7 קבצים״), בלי הזכרת הגיבוי", /נשמרו 7 קבצים/.test((await msgOf(page)).t), (await msgOf(page)).t);
       // שמירה ידנית חוזרת ללא שינוי: הקבצים נשמרים שוב בתיקיית הבקשה (כמו תמיד), אבל הגיבוי לא מועלה שוב — אותה גרסה של הבקשה
       const nA = nB(page), sA = seq(page).length, eA = nEnd(page); await page.click("#btnDrive"); await until(page, () => nEnd(page) === eA + 1 ); await page.waitForTimeout(300);
@@ -5536,8 +5540,8 @@ try {
       await readyRequest(page); await openMore(page);
       const env = page._env, node = (parent, name) => Object.values(env.folders).find(f => f.parent === parent && f.name === name && !f.trashed);
       const w = await dlb(page, "#btnDocx"), k = await dlb(page, "#btnKml"), w2 = await dlb(page, "#btnDocx");
-      const top = Object.values(env.folders).find(f => f.name === "גיבוי 01012027" && !f.trashed), reg = top && node(top.id, "רישום בקשות טיסה"), req = reg && node(reg.id, "בודק ראשון — " + dmy());
-      check("מול Code.gs האמיתי: עץ הגיבוי נוצר — ״גיבוי 01012027״ ← ״רישום בקשות טיסה״ ← ״<שם המבקש> — dd.mm.yyyy״, מחוץ לעץ הבקשות (ROOT)", !!req && !reqFolders(env).some(f => f.id === req.id) && ((x) => { while (x && x.parent) x = env.folders[x.parent]; return !x || x.id !== "ROOT"; })(req), top ? top.name : "אין תיקיית גיבוי");
+      const top = Object.values(env.folders).find(f => f.name === "גיבוי 01012027" && !f.trashed), reg = top && node(top.id, "רישום בקשות טיסה"), req = reg && node(reg.id, await nmOf(page, "בודק ראשון"));
+      check("מול Code.gs האמיתי: עץ הגיבוי נוצר — ״גיבוי 01012027״ ← ״רישום בקשות טיסה״ ← ״<שם המבקש> - <מקום> - <dd.mm.yy>״, מחוץ לעץ הבקשות (ROOT)", !!req && !reqFolders(env).some(f => f.id === req.id) && ((x) => { while (x && x.parent) x = env.folders[x.parent]; return !x || x.id !== "ROOT"; })(req), top ? top.name : "אין תיקיית גיבוי");
       const files = req ? req.files.filter(f => !f.trashed) : [];
       check("מול Code.gs האמיתי: Word ו-KML נשמרו בבייטים זהים לאלה שירדו (sha256), ואין קובץ נוסף", files.length === 2 && files.some(f => f.name === w.name && sha(f.bytes) === w.sha) && files.some(f => f.name === k.name && sha(f.bytes) === k.sha), files.map(f => f.name).join(" | "));
       check("מול Code.gs האמיתי: הורדה חוזרת של Word בלי שינוי בבקשה — אין קריאת backupFile נוספת (שתי קריאות בסך הכול: Word ו-KML), וההורדה מתבצעת", nB(page) === 2 && w2.bytes.length > 1000, String(nB(page)));
@@ -5576,7 +5580,7 @@ try {
       const first = await newPage(browser); const env = first.page._env; await first.ctx.close();
       const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
       env.call({ action: "addUser", token: admTok, newUser: "rcb.pilot", newPass: "rcb-pass-12345", org: false }); env.call({ action: "setAdv", token: admTok, target: "rcb.pilot", adv: true });
-      const tok = env.call({ action: "login", user: "rcb.pilot", pass: "rcb-pass-12345" }).token, base = "אתר גיבוי — 02.11.2026";
+      const tok = env.call({ action: "login", user: "rcb.pilot", pass: "rcb-pass-12345" }).token, base = "מבקש גיבוי - חדרה - 10.10.26";   // שם הבקשה השמורה בצורה החדשה: <שם המבקש> - <מקום> - <תאריך הבקשה>
       const b = env.call({ action: "saveBegin", token: tok, folderName: base, rid: "7c".repeat(15) });
       const rec = { savedAt: "2026-10-10T09:00:00.000Z", site: "אתר", version: "1", edition: "ed", declaration: { version: "2026-10-19", confirmedAt: "2026-10-10T08:59:00.000Z" },
         inputs: { lat: 32.099128, lon: 34.816617, radius: 200, heightM: 60, dateFrom: "2026-11-02", dateTo: "2026-11-02", timeFrom: "14:30", timeTo: "17:30", purpose: "מהות מותאמת אישית", aircraft: ["כלי טיס מותאם א"], vlos: true, siteName: "חדרה", knownObstacles: "מגדל מים\nאנטנה", visitDate: "2026-10-01", visitNotes: "סיור קודם", manualItems: [] }, zones: [], items: [] };
@@ -5599,7 +5603,7 @@ try {
         check("בדיקה חוזרת, כשל גיבוי: ״שמור דוח בדרייב״ לא שומר — saveRecheck לא נקרא, והדוח לא מסומן כנשמר", page._calls.actions.filter(a => a === "saveRecheck").length === sr0 && (await page.getAttribute('[data-rc="save"]', "aria-disabled")) === null && !/הדוח נשמר/.test(await page.textContent("#authModal")), "");
         o.backupFail = undefined;
         const d = await dlb(page, '[data-rc="dl"]'), bk = lastB(page), f = bkFile(page, d.name);
-        check("בדיקה חוזרת, ״הורד״: הדוח מגובה לפני ההורדה, בשם ובבייטים של הקובץ שירד; תיקייה ״<חשבון> — dd.mm.yyyy״ ומזהה חד-פעמי לתצוגה", nB(page) === 3 && bk.res.ok === true && bk.t1 <= d.t && /^בדיקה חוזרת — .*\.docx$/.test(d.name) && bk.body.name === d.name && !!f && f.sha === d.sha && bk.body.who === "rcb.pilot" && /^[a-f0-9]{24}$/.test(bk.body.rid) && bkn(page, 0).name === "rcb.pilot — " + dmy(), d.name + " / " + JSON.stringify(bkf(page).map(x => x.name)));
+        check("בדיקה חוזרת, ״הורד״: הדוח מגובה לפני ההורדה, בשם ובבייטים של הקובץ שירד; תיקייה ״<חשבון> - <מקום> - dd.mm.yy״ ומזהה חד-פעמי לתצוגה; שם הדוח ״<שם הבקשה השמורה> — בדיקה חוזרת.docx״", nB(page) === 3 && bk.res.ok === true && bk.t1 <= d.t && d.name === base + " — בדיקה חוזרת.docx" && bk.body.name === d.name && !!f && f.sha === d.sha && bk.body.who === "rcb.pilot" && /^[a-f0-9]{24}$/.test(bk.body.rid) && bkn(page, 0).name === "rcb.pilot - חדרה - " + dmy2(), d.name + " / " + JSON.stringify(bkf(page).map(x => x.name)));
         await page.click('[data-rc="save"]'); await page.waitForFunction(() => /הדוח נשמר/.test(document.getElementById("authModal").textContent), null, { timeout: 30000 });
         const si = seq(page).lastIndexOf("saveRecheck"), bi = seq(page).lastIndexOf("backupFile");
         check("בדיקה חוזרת, ״שמור״ אחרי ״הורד״: אין העלאה נוספת של אותם בייטים (אותה תצוגה), ו-saveRecheck נקרא רק אחרי הגיבוי", nB(page) === 3 && si > bi && page._calls.actions.filter(a => a === "saveRecheck").length === sr0 + 1, seq(page).slice(-4).join(","));
@@ -5663,7 +5667,7 @@ try {
       const bad = [err({ rid: "ABC" }, "bad_rid"), err({ rid: "abc" }, "bad_rid"), err({ rid: "a".repeat(65) }, "bad_rid"), err({ rid: "g".repeat(24) }, "bad_rid"), err({ rid: 5 }, "bad_request"),
         err({ day: "2026-02-30" }, "bad_day"), err({ day: "17-12-2026" }, "bad_day"), err({ day: shift(-4) }, "bad_day"), err({ day: shift(2) }, "bad_day"),
         err({ name: "a.exe" }, "bad_file"), err({ name: "a" }, "bad_file"), err({ name: "a.DOCX" }, "bad_file"), err({ b64: "" }, "bad_file"), err({ b64: "@@@" }, "bad_file"),
-        err({ extra: 1 }, "bad_request"), err({ who: 5 }, "bad_request"), err({ mime: undefined }, "bad_request"), err({ action: "backupFile" }, "auth", "garbage.token")];
+        err({ extra: 1 }, "bad_request"), err({ who: 5 }, "bad_request"), err({ place: 5 }, "bad_request"), err({ place: "" }, "bad_request"), err({ mime: undefined }, "bad_request"), err({ action: "backupFile" }, "auth", "garbage.token")];
       check("אכיפת החוזה (מדמה): בקשה עם מזהה / תאריך / סיומת / base64 / מפתחות / טיפוסים / אסימון שגויים נדחית בקוד המתאים", bad.every(x => x === ""), bad.filter(Boolean).join(" ; "));
       const okDays = [shift(-3), shift(1), today].map(d => call({ who: "ימים", day: d, rid: ("c" + d.replace(/-/g, "")).padEnd(24, "0") }).ok);
       check("אכיפת החוזה (מדמה): החלון לתאריך הבקשה הוא [היום-3, היום+1] בשעון ישראל — הקצוות מתקבלים", okDays.every(Boolean), JSON.stringify(okDays));
@@ -5671,7 +5675,7 @@ try {
       check("אכיפת החוזה (מדמה): created → same (אותם בייטים) → versioned (בייטים אחרים: הישן ״(גרסה 1)״) → versioned (״(גרסה 2)״) → same; לעולם לא נמחק קובץ", [r1.status, r2.status, r3.status, r4.status, r5.status].join() === "created,same,versioned,versioned,same" && nmv.join("|") === ["a (גרסה 1).docx", "a (גרסה 2).docx", "a.docx"].join("|"), [r1.status, r2.status, r3.status, r4.status, r5.status].join() + " " + nmv.join("|"));
       const f1 = call({}, tokV), f2 = call({ who: "אחר" }, tokV), adm = call({}, tokA), v2 = call({ rid: "cd34".repeat(6) }, tokV);
       check("אכיפת החוזה (מדמה): מזהה בקשה של משתמש אחר — forbidden (גם עם שם מבקש אחר); מנהל מורשה; מזהה אחר באותו שם ותאריך — תיקייה ״(2)״", f1.error === "forbidden" && f2.error === "forbidden" && adm.ok === true && v2.ok === true && /\(2\)$/.test(e2._bk.folders.find(f => f.rid === "cd34".repeat(6)).name) && adm.url && !f1.url, JSON.stringify([f1.error, f2.error, adm.ok, v2.folder]));
-      check("אכיפת החוזה (מדמה): משתמש רגיל לא מקבל קישור/מזהה דרייב בתשובה; שם התיקייה מחושב מ-who ומ-day (dd.mm.yyyy)", !("url" in r1) && r1.folder === "דנה — " + today.split("-").reverse().join(".") && !/https?:/.test(JSON.stringify(r1)), JSON.stringify(r1));
+      check("אכיפת החוזה (מדמה): משתמש רגיל לא מקבל קישור/מזהה דרייב בתשובה; שם התיקייה מחושב מ-who, מ-place (אם נשלח) ומ-day (dd.mm.yy)", !("url" in r1) && r1.folder === "דנה - " + (d => d[2] + "." + d[1] + "." + d[0].slice(2))(today.split("-")) && call({ who: "דנה", place: "חיפה", rid: "ab34".repeat(6) }).folder === "דנה - חיפה - " + (d => d[2] + "." + d[1] + "." + d[0].slice(2))(today.split("-")) && !/https?:/.test(JSON.stringify(r1)), JSON.stringify(r1));
       const full = call({ rid: "ef56".repeat(6), name: "x1.json" }, tokU, { backupMaxFiles: 1 }), full2 = call({ rid: "ef56".repeat(6), name: "x2.json" }, tokU, { backupMaxFiles: 1 }), old = call({}, tokU, { backupOldServer: true });
       check("אכיפת החוזה (מדמה): תקרת קבצים לתיקייה (backup_full) ושרת שטרם עודכן (bad_action)", full.ok === true && full2.error === "backup_full" && old.error === "bad_action", JSON.stringify([full2.error, old.error]));
     }
@@ -5749,7 +5753,7 @@ try {
       check("מזהה בלחיצה: אין הורדה של אף אחד משני הקבצים שהבקשה שלהם הוחלפה, וההעלאה המאוחרת לא הטביעה מזהה חדש לדף (S.rid נשאר של הבקשה הקודמת)", got === 0 && rA === ridA, "הורדות=" + got + " " + rA.slice(0, 6) + "/" + ridA.slice(0, 6));
       await page.check("#reviewOk"); await page.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 30000 });
       await dlb(page, "#btnKml"); const ridB = await ridOf(page);
-      check("מזהה בלחיצה: הבקשה החדשה מגובה במזהה משלה ובתיקייה נפרדת (״(2)״) שמכילה את הקובץ שלה בלבד; תיקיית הבקשה הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 1 && /\.kml$/.test(bkn(page, 1).files[0].name) && bkn(page, 0).files.length === 2 && /\(2\)$/.test(bkn(page, 1).name), JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
+      check("מזהה בלחיצה: הבקשה החדשה מגובה במזהה משלה ובתיקייה נפרדת (שם אחר — מקום אחר, או ״(2)״ באותו שם) שמכילה את הקובץ שלה בלבד; תיקיית הבקשה הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 1 && /\.kml$/.test(bkn(page, 1).files[0].name) && bkn(page, 0).files.length === 2 && bkn(page, 1).name !== bkn(page, 0).name, JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
       await ctx.close();
     });
     await sec("יא-ב", async () => { // ב: שמירה בדרייב בעיצומה (7 קבצים, איטית) והבקשה מוחלפת באמצע — כל הקבצים של הבקשה הישנה בתיקיית הגיבוי שלה, שום דבר זר בתיקייה של החדשה
@@ -5889,7 +5893,7 @@ try {
       await page.fill("#reqName", "מבקש שני בשם אחר");
       await switchPlace(page, true);
       await dlb(page, "#btnKml"); const rid2 = await ridOf(page), bks = (await bkSt(page)).bk;
-      check("בקשה שנייה (מקום אחר ושם מבקש אחר): מזהה חדש, ושם המבקש והיום נקבעים מחדש — תיקיית הגיבוי ״<השם החדש> — dd.mm.yyyy״ (ולא שם החשבון ולא השם הישן)", rid2 !== rid1 && bkf(page).length === 2 && bkn(page, 1).name === "מבקש שני בשם אחר — " + dmy() && lastB(page).body.who === "מבקש שני בשם אחר" && !!bks && bks.rid === rid2 && bks.who === "מבקש שני בשם אחר", JSON.stringify(bkf(page).map(f => f.name)) + " " + JSON.stringify(bks));
+      check("בקשה שנייה (מקום אחר ושם מבקש אחר): מזהה חדש, ושם המבקש והיום נקבעים מחדש — תיקיית הגיבוי ״<השם החדש> - <מקום> - dd.mm.yy״ (ולא שם החשבון ולא השם הישן)", rid2 !== rid1 && bkf(page).length === 2 && bkn(page, 1).name === await nmOf(page, "מבקש שני בשם אחר") && lastB(page).body.who === "מבקש שני בשם אחר" && !!bks && bks.rid === rid2 && bks.who === "מבקש שני בשם אחר" && bkn(page, 1).name.startsWith(bks.who + " - " + bks.place + " - "), JSON.stringify(bkf(page).map(f => f.name)) + " " + JSON.stringify(bks));
       await ctx.close();
     });
     await sec("יד-2", async () => { // U6 + U7 + U10 על כרטיס נוהל הסיכונים (hook)
@@ -6844,7 +6848,7 @@ try {
       await page.waitForTimeout(1300);
       const wRe = await dlS(page); await page.waitForFunction(() => window.ReqSoraUI.peek().busy === false, null, { timeout: 20000 }); await page.waitForTimeout(400);
       ck("הורדה חוזרת של אותו מצב ללא שינוי: יורדת שוב (עם גיבוי בכל מקרה לפני ההורדה), אך אין backupFile נוסף — אין גרסה חדשה בדרייב על כל לחיצה", page._dl === 2 && sbk(page).length === 1 && wRe.bytes.length > 3000, "dls=" + page._dl + " backups=" + sbk(page).length);
-      ck("גיבוי הנוהל: מזהה הבקשה של הדף, שם המבקש והיום כמו בשאר ההורדות, ותיקיית הגיבוי ״<מבקש> — dd.mm.yyyy״ של החשבון המחובר", b.body.rid === rid && /^[a-f0-9]{24}$/.test(b.body.rid) && b.body.who === "בודק ראשון" && b.body.day === ilYmd(Date.now()) && folder.name === "בודק ראשון — " + dmy() && folder.acct === ADMIN && /wordprocessingml/.test(b.body.mime), JSON.stringify({ rid: b.body.rid, who: b.body.who, day: b.body.day, folder: folder.name }));
+      ck("גיבוי הנוהל: מזהה הבקשה של הדף, שם המבקש והיום כמו בשאר ההורדות, ותיקיית הגיבוי ״<מבקש> - <מקום> - dd.mm.yy״ של החשבון המחובר", b.body.rid === rid && /^[a-f0-9]{24}$/.test(b.body.rid) && b.body.who === "בודק ראשון" && b.body.day === ilYmd(Date.now()) && folder.name === await nmOf(page, "בודק ראשון") && folder.acct === ADMIN && /wordprocessingml/.test(b.body.mime), JSON.stringify({ rid: b.body.rid, who: b.body.who, day: b.body.day, folder: folder.name }));
       const seqS = page._calls.all.map(x => x.a);
       ck("הנוהל לא נכנס לתיקיית הבקשה ולא למייל: בהורדה אין saveBegin / saveFile / saveEnd / sendRequest, ואין תיקיית בקשה בדרייב", !seqS.some(a => /^(saveBegin|saveFile|saveEnd|sendRequest)$/.test(a)) && reqFolders(page._env).length === 0 && page._env.mails.length === 0, seqS.filter(a => a !== "backupFile").join(","));
       ck("אחרי ההורדה: ״הקובץ הורד.״ מתחת לכפתור, אין שגיאה, והכפתור פעיל בנוסח המקורי", (await T(page, "soraDlMsg")) === "הקובץ הורד." && (await errTxt(page)) === "" && (await T(page, "soraDl")) === "הכן נוהל סיכונים מורחב (Word)" && !(await page.evaluate(() => document.getElementById("soraDl").disabled)), await T(page, "soraDlMsg"));

@@ -436,10 +436,76 @@ test("Word: דף הבדיקות שבבקשה מסומן בצבע ל״למחיק�
   const t2 = txt(await xmlOf(m2)); assert.ok(t2.includes(m2.roadLine), "השורה ב-Word"); assert.ok(t2.indexOf(m2.roadLine) > t2.indexOf("מכשולים, אתרים ותשתיות המסומנים במפה"), "מתחת לטבלת הפריטים");
 });
 
-test("שם קובץ/תיקייה: מיקום + תאריך, בלי תווים אסורים", () => {
-  const res = C.analyze(Object.assign({}, baseInput, { siteName: 'פארק/הירקון: "גבעה" <1>' }), mkData(fixture("yarkon")), cfg, now);
-  const f = O.fileBase(res);
-  assert.ok(f.startsWith("פארק הירקון גבעה 1") && f.includes("20.10.2026") && !/[\\/:*?"<>|]/.test(f), f);
+test("שם קובץ/תיקייה: שם המבקש, מקום ותאריך הבקשה (dd.mm.yy) עם ' - ', בלי תווים אסורים", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now);
+  // הדוגמה מהבעלים
+  assert.equal(O.fileBase(mk({ siteName: "חיפה", requesterName: "איציק בן שבת" }), { day: "2026-12-25" }), "איציק בן שבת - חיפה - 25.12.26");
+  const res = mk({ siteName: 'פארק/הירקון: "גבעה" <1>', requesterName: "איציק בן שבת" });
+  const f = O.fileBase(res, { day: "2026-12-25" });
+  assert.equal(f, "איציק בן שבת - פארק הירקון גבעה 1 - 25.12.26", f); assert.ok(!/[\\/:*?"<>|]/.test(f), f);
+  // התאריך הוא תאריך הבקשה — לא יום הפעילות (baseInput: 20.10.2026 עד 20.10.2026) — ובשעון ישראל: 22:30 UTC בחורף כבר למחרת בישראל
+  assert.ok(!f.includes("20.10"), "בלי תאריך הפעילות");
+  assert.equal(O.fileBase(res, { now: new Date("2026-12-18T22:30:00Z") }), "איציק בן שבת - פארק הירקון גבעה 1 - 19.12.26");
+  assert.equal(O.fileBase(res, { now: new Date("2026-12-18T21:30:00Z") }), "איציק בן שבת - פארק הירקון גבעה 1 - 18.12.26");
+  assert.equal(O.fileBase(res, { day: "2026-12-25", now: new Date("2030-01-01T00:00:00Z") }), "איציק בן שבת - פארק הירקון גבעה 1 - 25.12.26", "day גובר על now");
+  assert.match(O.fileBase(res), /^איציק בן שבת - פארק הירקון גבעה 1 - \d{2}\.\d{2}\.\d{2}$/, "בלי day ו-now: היום");
+  for (const bad of ["", "x", "2026-13-01", "2026-12-32", "25.12.2026", null, 5]) assert.match(O.fileBase(res, { day: bad }), / - \d{2}\.\d{2}\.\d{2}$/, "day לא תקין ← היום: " + bad);
+  // החלקים: who (מהדף) גובר על שם הבקשה; login רק כשאין שם
+  const p = O.baseParts(res, { who: "מי שמילא", login: "ICD admin", day: "2026-12-25" });
+  assert.deepEqual([p.who, p.place, p.day, p.dayText], ["מי שמילא", "פארק הירקון גבעה 1", "2026-12-25", "25.12.26"]);
+  assert.equal(O.baseParts(res, { who: "", login: "ICD admin" }).who, "איציק בן שבת");
+});
+test("שם קובץ/תיקייה: שם מבקש חסר ← שם החשבון המחובר (בלי @ ומה שאחריו) ← ״ללא שם״; מקום חסר ← ״ללא מקום״", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now), D0 = { day: "2026-12-25" };
+  const noName = mk({ requesterName: "   ", siteName: "חיפה" });
+  assert.equal(O.fileBase(noName, Object.assign({ login: "ICD admin" }, D0)), "ICD admin - חיפה - 25.12.26");
+  assert.equal(O.fileBase(noName, Object.assign({ login: "dan.cohen@example.org" }, D0)), "dan.cohen - חיפה - 25.12.26", "כתובת מייל כשם חשבון: בלי הדומיין");
+  assert.equal(O.fileBase(noName, Object.assign({ login: "@icd.org.il" }, D0)), "ללא שם - חיפה - 25.12.26", "אין מה לשמור אחרי הסרת הדומיין");
+  assert.equal(O.fileBase(noName, D0), "ללא שם - חיפה - 25.12.26");
+  assert.equal(O.fileBase(noName, Object.assign({ login: "" }, D0)), "ללא שם - חיפה - 25.12.26");
+  const noPlace = mk({ requesterName: "דנה", siteName: "" });
+  assert.equal(O.fileBase(noPlace, D0), "דנה - ללא מקום - 25.12.26");
+  assert.equal(O.fileBase({ inp: {} }, D0), "ללא שם - ללא מקום - 25.12.26", "תוצאה בלי נתונים — לא זורק");
+  assert.equal(O.fileBase(null, D0), "ללא שם - ללא מקום - 25.12.26", "בלי תוצאה כלל — לא זורק");
+});
+test("שם קובץ/תיקייה: ניקוי — תווים בלתי נראים וכיווניות, נקודות ורווחים בקצוות, חיתוך לפי תווים (30 / 36), בלי חצי זוג חלופי", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now), D0 = { day: "2026-12-25" };
+  const hid = "\u200f\u202e\u2066\u200b\u00ad\ufeff";
+  assert.equal(O.fileBase(mk({ requesterName: hid + "דנה" + hid + " כהן" + hid, siteName: "חיפה" + hid }), D0), "דנה כהן - חיפה - 25.12.26", "תווים בלתי נראים הופכים לרווח ולא נשארים בשם");
+  assert.equal(O.fileBase(mk({ requesterName: "..דנה.. ", siteName: " ת״א. " }), D0), "דנה - ת״א - 25.12.26", "נקודות/רווחים בקצוות מוסרים (Windows דוחה שם שמסתיים בנקודה)");
+  assert.equal(O.fileBase(mk({ requesterName: "א\tב\nג", siteName: "ד\u0001ה" }), D0), "א ב ג - ד ה - 25.12.26", "תווי בקרה ורווחים מכווצים");
+  const long = O.baseParts(mk({ requesterName: "ש".repeat(80), siteName: "מ".repeat(90) }), D0);
+  assert.deepEqual([long.who.length, long.place.length], [30, 36]);
+  const emoji = O.baseParts(mk({ requesterName: "😀".repeat(40), siteName: "x" }), D0), lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  assert.equal(Array.from(emoji.who).length, 30); assert.ok(!lone.test(emoji.who), "אין חצי זוג חלופי אחרי חיתוך");
+  assert.equal(O.fileBase(mk({ requesterName: "דנה", siteName: "<>:\"/\\|?*" }), D0), "דנה - ללא מקום - 25.12.26", "שם שכולו תווים אסורים ← ללא מקום");
+});
+test("שם קובץ/תיקייה: כל הסיומות נשארות מתחת לתקרת השרת לשם קובץ (110 תווים לפני הסיומת) גם בשם הארוך ביותר, והשרת מזהה את סיומת נתוני הבקשה", () => {
+  const res = C.analyze(Object.assign({}, baseInput, { requesterName: "ש".repeat(80), siteName: "מקום ארוך מאוד ".repeat(20) }), mkData(fixture("yarkon")), cfg, now), base = O.fileBase(res, { day: "2026-12-25" });
+  assert.ok(base.length <= 30 + 3 + 36 + 3 + 8, "השם המלא: " + base.length);
+  for (const tail of [" — בקשה לסגירה אווירית", " — תצ״א תקריב", " — מפת רחובות תקריב", " — הדמיה מבט כללי", " — מפת אזור", " — נתוני הבקשה", " — טופס תיאומים ואישורים", " — נוהל סיכונים SORA 2.5", " — טיוטת מייל", " — בקשה לסגירה אווירית"]) assert.ok((base + tail).length <= 110, tail + " " + (base + tail).length);
+  const srv = fs.readFileSync(path.join(ROOT, "apps-script/Code.gs"), "utf8"), m = /var RECORD_SUFFIX_ = '([^']+)'/.exec(srv);
+  assert.equal(m && m[1], " — נתוני הבקשה.json", "הסיומת שהשרת מזהה (RECORD_SUFFIX_) זהה לזו שהדף כותב");
+});
+test("שם קובץ/תיקייה: twinKey = ״<מקום> — <תאריך הפעילות>״ כמו שם הבסיס הקודם (מפתח הכפילות בשרת: בלי שם מבקש ובלי תאריך הבקשה)", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now);
+  assert.equal(O.twinKey(mk({ siteName: "רמת גן", dateFrom: "2027-01-10", dateTo: "2027-01-10" })), "רמת גן — 10.01.2027");
+  assert.equal(O.twinKey(mk({ siteName: "רמת גן", dateFrom: "2027-01-10", dateTo: "2027-01-12" })), "רמת גן — 10.01.2027 עד 12.01.2027");
+  const k1 = O.twinKey(mk({ siteName: "רמת גן", requesterName: "אחד" })), k2 = O.twinKey(mk({ siteName: "רמת גן", requesterName: "שניים" }));
+  assert.equal(k1, k2, "לא תלוי בשם המבקש"); assert.ok(!/ - /.test(k1), "בלי המפריד החדש: " + k1);
+});
+test("שם קובץ/תיקייה: נתיב — אותו שם בסיס (המקום = שם האתר שהוזן, למשל ״מחיפה לנתניה״), וכותרת ה-Word נושאת אותו שם", async () => {
+  const pts = [[32.80, 34.98], [32.60, 34.90], [32.33, 34.86]], a = C.routeInfo(pts).anchor;
+  const inp = Object.assign({}, baseInput, { lat: a[0], lon: a[1], area: { kind: "route", pts, halfWidth: 60 }, siteName: "מחיפה לנתניה", requesterName: "איציק בן שבת" }, { radius: undefined });
+  const res = C.analyze(inp, mkData(fixture("yarkon")), cfg, now);
+  assert.equal(O.fileBase(res, { day: "2026-12-25" }), "איציק בן שבת - מחיפה לנתניה - 25.12.26");
+  assert.equal(O.twinKey(res), "מחיפה לנתניה — 20.10.2026 עד 23.10.2026");
+  assert.equal(O.docxModel(res, mkData(fixture("yarkon")), cfg, { now, base: "איציק בן שבת - מחיפה לנתניה - 25.12.26" }).docTitle, "בקשה לסגירה אווירית — איציק בן שבת - מחיפה לנתניה - 25.12.26");
+});
+test("שם קובץ/תיקייה: כותרת המסמך ב-Word = ״בקשה לסגירה אווירית — <שם בסיס>״ — o.base כשנמסר, אחרת לפי הבקשה (שם המבקש, המקום ויום ה-now)", () => {
+  const res = C.analyze(Object.assign({}, baseInput, { requesterName: "דנה", siteName: "חיפה" }), mkData(fixture("yarkon")), cfg, now), data = mkData(fixture("yarkon"));
+  assert.equal(O.docxModel(res, data, cfg, { now: new Date("2026-12-25T10:00:00Z") }).docTitle, "בקשה לסגירה אווירית — דנה - חיפה - 25.12.26");
+  assert.equal(O.docxModel(res, data, cfg, { now, base: 'אחר/נוסף: "x" - מקום - 01.01.27' }).docTitle, "בקשה לסגירה אווירית — אחר נוסף x - מקום - 01.01.27", "o.base עובר ניקוי תווים אסורים");
 });
 
 /* ===== פרק ב-09: אזורי טיסה לכטב״ם ===== */
@@ -646,7 +712,7 @@ test("נוסח המייל: שורה אחת למצורפים (Word, KML וארב�
   assert.ok(m.body.split("\n").includes("קבצים מצורפים: טופס הבקשה (Word), קובץ KML וארבע תמונות מפה — תצ״א ומפת רחובות בתקריב, הדמיה וסימונים במבט כללי ומפת אזור מרוחקת."), "שורת המצורפים");
   assert.ok(!/תצ״א נקי|תצ״א עם סימון|הדמיות עם סימון/.test(m.body));
   const long = C.analyze(Object.assign({}, baseInput, { siteName: "מקום ארוך מאוד ".repeat(20) }), mkData(fixture("yarkon")), cfg, now), base = O.fileBase(long);
-  for (const tail of [" — בקשה לסגירה אווירית.docx", " — תצ״א תקריב.png", " — מפת רחובות תקריב.png", " — הדמיה מבט כללי.png", " — מפת אזור.png", " — נתוני הבקשה.json"]) assert.ok((base + tail).length <= 110, tail + " " + (base + tail).length);
+  for (const tail of [" — בקשה לסגירה אווירית.docx", " — תצ״א תקריב.png", " — מפת רחובות תקריב.png", " — הדמיה מבט כללי.png", " — מפת אזור.png", " — נתוני הבקשה.json"]) assert.ok((base + tail).length <= 110, tail + " " + (base + tail).length);   // (בדיקה מפורטת יותר: ״שם קובץ/תיקייה: כל הסיומות נשארות מתחת לתקרת השרת״)
 });
 
 test("ימי עבודה: הניסוח אינו טוען שחגים נוכו; אזהרת המערכת מציינת זאת", () => {
@@ -1972,7 +2038,8 @@ const pbPhone = (display, kind) => ({ raw: display, display, text: display, kind
 /* ---------- Phase A זהה כשהדגלים כבויים: טביעת אצבע (מודל JSON, document.xml, מייל) שחושבה מהקוד שלפני שלב ב׳ (HEAD 0c82775) ---------- */
 // ה-footer של מודל ה-Word תלוי באזור הזמן/ICU — לכן toLocale* מוחלפות זמנית בפורמט קבוע; ההשוואה לא תלויה במכונה. שינוי מכוון בפלט של שלב א׳ מחייב לעדכן את PB_GOLD (הריצה מדפיסה את הערכים החדשים)
 // עדכון מכוון (תזכורות תקופתיות, תיקון 4): בהערת 5-מול-7 ימי עבודה שבדף הבדיקות (submissionHtml) נוסח 7(ח) כבר אינו מצוטט שוב — הוא מופיע פעם אחת בשורת RULE_ROWS ״הפעלה שמחייבת בקשת סגירה אווירית״ והערה זו מפנה אליה; הפניית א-11 סעיף 6.ב מופיעה פעם אחת בלבד (במשפט הימים, או בהערה כשאין ספירת ימים); רק טביעת checks השתנתה, plain/images/mail נשארו כפי שהיו (נבדק: עם השורה המקורית ב-output.js הערכים הישנים חוזרים)
-const PB_GOLD = { checks: ["a8b778dcb8884fbb", "8204685d392699c0", 28], plain: ["e42154bb5d9aab35", "83d2e90a57a58386", 28], images: ["eb83fa6d9be01443", "4d795955d253fd7e", 28], mail: "7c4f9ff7ca158346" };
+// עדכון מכוון (שמות קבצים): docTitle במודל (כותרת המסמך ב-core.xml) הוא "בקשה לסגירה אווירית — <שם המבקש> - <מקום> - <תאריך הבקשה>" במקום "<מקום> — <תאריך הפעילות>", ולכן רק גיבוב המודל (האיבר הראשון) השתנה בשלושת הווריאנטים; גיבוב document.xml והמייל — בדיוק כמו קודם
+const PB_GOLD = { checks: ["4537a67ab5605ccf", "8204685d392699c0", 28], plain: ["f9c102b9071a177b", "83d2e90a57a58386", 28], images: ["52f778966d411cfa", "4d795955d253fd7e", 28], mail: "7c4f9ff7ca158346" };
 async function pbFingerprint(c, extra) {
   extra = extra || {};
   const img = k => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9, k]), w: 800, h: 600 }), sha = s => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -2214,6 +2281,8 @@ const pbDocXml0 = async bytes => (await JSZipNode.loadAsync(bytes)).file("word/d
 
 /* ---------- דוח "בדיקה חוזרת" (Word נפרד) ---------- */
 const PB_t2 = new Date(+now + 7 * 864e5), PB_proj = new C.Proj(PB_res.inp.lat, PB_res.inp.lon);
+// שם הבקשה בדוח כשאין שם שמור (o.name): לפי המקום ויום הבדיקה, ובלי שם המבקש מקלט הניתוח (הוא אינו נשמר בבדיקה חוזרת) — ״ללא שם״
+const PB_rcName = res => O.fileBase({ inp: Object.assign({}, res.inp, { requesterName: "" }) }, { now: PB_t2 });
 async function pbRecheckScenario(o) {
   o = o || {};
   const stamp = x => Object.assign({}, x, { osm3s: Object.assign({}, x.osm3s, { timestamp_osm_base: "2026-10-23T05:00:00Z" }) });
@@ -2240,8 +2309,8 @@ test("דוח בדיקה חוזרת: באנר 'לא צורף לבקשה שנשל�
   assert.equal(lines[0], since.banner.text); assert.equal(lines[0], "דוח זה לא צורף לבקשה שנשלחה למודיעין טיס ב-" + PB_RC.fmtDate(now) + ".");
   assert.equal(lines[1], since.banner.sub); assert.equal(lines[2], since.banner.resend);
   assert.match(xml.split("</w:p>")[0], /<w:pBdr>.*<\/w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="FFF3CD"\/>/, "הבאנר בקופסה צהובה עם מסגרת");
-  assert.equal(lines[3], "בדיקה חוזרת — " + O.fileBase(s.res2), "כותרת: זהות הבקשה");
-  const idt = pbPlain(pbTable(xml, ">הבקשה<")); for (const t of [O.fileBase(s.res2), C.dmsLat(PB_res.inp.lat), "200 מ׳", ...since.dates.map(d => d.label), ...since.dates.map(d => d.value)]) assert.ok(idt.includes(t), "זהות/תאריכים: " + t);
+  assert.equal(lines[3], "בדיקה חוזרת — " + PB_rcName(s.res2), "כותרת: זהות הבקשה"); assert.equal(PB_rcName(s.res2), "ללא שם - בדיקה - 24.10.26");
+  const idt = pbPlain(pbTable(xml, ">הבקשה<")); for (const t of [PB_rcName(s.res2), C.dmsLat(PB_res.inp.lat), "200 מ׳", ...since.dates.map(d => d.label), ...since.dates.map(d => d.value)]) assert.ok(idt.includes(t), "זהות/תאריכים: " + t);
   assert.ok(lines.includes(since.title) && lines.includes(since.summary) && lines.includes(since.checkedLine) && lines.includes(since.limitation), "סעיף השינויים: כותרת, סיכום, נבדקו, הגבלה");
   since.notes.forEach(n => assert.ok(lines.includes(n), n));
   const srcT = pbPlain(pbTable(xml, ">" + PB_RC.STR.srcCols[1] + "<")); since.sources.forEach(sr => assert.ok(srcT.includes(sr.label) && srcT.includes(sr.after), sr.label));
@@ -2278,9 +2347,17 @@ test("דוח בדיקה חוזרת: מצבי 'אין שינוי', 'אין בסי
   // עוין: באנר/שורות/מקורות עם HTML ובקרה; ה-XML תקין והטקסט כלשונו
   const hx = await pbDocXml0(await D.buildRecheck(await pbRecheckModel({ hostile: true })));
   assert.ok(wellFormed(hx) && !XML_BAD.test(hx) && !hx.includes("<script") && !hx.includes("<i>") && !hx.includes("<w:evil"), "עוין: XML תקין");
-  const hsc = await pbRecheckScenario({ hostile: true }); assert.ok(pbPlain(hx).includes("בדיקה חוזרת — " + C.xmlClean(O.fileBase(hsc.res2))) && !/<w:evil|<b>/.test(hx), "שם האתר העוין (אחרי safeName ו-xmlClean) מוצג כטקסט: " + O.fileBase(hsc.res2));
+  const hsc = await pbRecheckScenario({ hostile: true }); assert.ok(pbPlain(hx).includes("בדיקה חוזרת — " + C.xmlClean(PB_rcName(hsc.res2))) && !/<w:evil|<b>/.test(hx), "שם האתר העוין (אחרי safeName ו-xmlClean) מוצג כטקסט: " + PB_rcName(hsc.res2));
   const hz = await JSZipNode.loadAsync(await D.buildRecheck(await pbRecheckModel({ hostile: true }))); assert.ok(wellFormed(await hz.file("docProps/core.xml").async("string")) && !(await hz.file("docProps/core.xml").async("string")).includes("<w:evil"), "core.xml של דוח עוין"); assert.ok(pbPlain(hx).includes("<script>alert(1)</script>") && pbPlain(hx).includes("<i>חדש</i>"), "עוין: כלשונו");
   const lint = xmllint(hx); if (lint !== null) assert.equal(lint, "", "xmllint: " + lint);
+});
+test("דוח בדיקה חוזרת: o.name (שם תיקיית הבקשה השמורה) הוא זהות הבקשה — בכותרת, בטבלת הזהות ובכותרת המסמך; מנוקה מתווים אסורים; בלעדיו שם לפי המקום והתאריך", async () => {
+  const s = await pbRecheckScenario(), since = PB_RC.sinceModel(s.diff, { sentAt: now, checkedAt: PB_t2, cfg: PB_ON }), nm = "איציק בן שבת - חיפה - 25.12.26";
+  const m = O.recheckDocxModel(s.res2, s.d2, PB_ON, since, { now: PB_t2, name: nm });
+  assert.equal(m.recheck.title, "בדיקה חוזרת — " + nm); assert.equal(m.docTitle, "בדיקה חוזרת — " + nm); assert.deepEqual(m.recheck.identity[0], ["הבקשה", nm]);
+  const x = pbPlain(await pbDocXml0(await D.buildRecheck(m))); assert.ok(x.includes("בדיקה חוזרת — " + nm));
+  assert.equal(O.recheckDocxModel(s.res2, s.d2, PB_ON, since, { now: PB_t2, name: 'א/ב:"ג" - ד (2)' }).recheck.title, "בדיקה חוזרת — א ב ג - ד (2)");
+  for (const bad of ["", null, undefined, 5]) assert.equal(O.recheckDocxModel(s.res2, s.d2, PB_ON, since, { now: PB_t2, name: bad }).recheck.title, "בדיקה חוזרת — " + PB_rcName(s.res2), "בלי שם תקין — לפי הבקשה: " + bad);
 });
 test("דוח בדיקה חוזרת: דגל כבוי / מודל חסר / מודל לא תקין — אין מודל; buildRecheck בלי מודל נכשל במפורש; שדות הסריקה נלקחים מהניתוח", async () => {
   const s = await pbRecheckScenario(), since = PB_RC.sinceModel(s.diff, { sentAt: now, checkedAt: PB_t2, cfg: PB_ON });
