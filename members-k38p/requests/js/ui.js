@@ -1249,6 +1249,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     try {
       // שלוש השאילתות במקביל (מסונכרנות בהפרש קטן כדי לא להציף שרת אחד); כשל באחת מהן עוצר את ההכנה
       const qs = [["near", "near", "osm_near"], ["far", "far", "osm_far"], ["ext", "ext", "osm_ext"]];
+      const roadP = (async () => { await wait(4500); try { data.road = (await C.overpass(inp0.area ? C.buildRoadQuery(inp0.lat, inp0.lon, inp0.area.halfWidth, inp0.area) : C.buildRoadQuery(inp0.lat, inp0.lon, inp0.radius), Object.assign({}, fetchOpts, { rounds: 1, timeoutMs: 45000 }))).data; } catch (e) { data.road = null; } })();   // במקביל לשלוש הראשונות; לא מוסיף סטטוס ולא נספר בהן
       const results = await Promise.allSettled(qs.map(([k, key, sk], i) => (async () => {
         await wait(i * 1500);
         try {
@@ -1258,6 +1259,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       })()));
       const failed = results.find(r => r.status === "rejected");
       if (failed) throw failed.reason;
+      await roadP;   // הכביש הקרוב ביותר — best-effort: כשל בו אינו מכשיל את הבדיקה (res.road נשאר null והתמונה בלי קו הכביש)
       try {
         const ctl = new AbortController(); setTimeout(() => ctl.abort(), 20000);
         const rr = await fetch("https://nominatim.openstreetmap.org/reverse?" + new URLSearchParams({ format: "jsonv2", lat: inp0.lat, lon: inp0.lon, zoom: 18, "accept-language": "he", addressdetails: 1 }), { signal: ctl.signal });
@@ -1524,7 +1526,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // אפשרויות משותפות למסך ול-Word: שם ספק הרקע בכל תמונה (לכותרות), טקסט אישור הסקירה, והאם לכלול דף בדיקות
   function modelOpts(images) {
     const pn = {}; IMGS.forEach(m => { const x = S.imgs[m.k]; pn[m.k] = x ? ((M.PROVIDERS[x.provider] || {}).name || "") : ""; });
-    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
+    const mo = { images: images || {}, providerName: (M.PROVIDERS.esri || {}).name || "", providerNames: pn, includeChecks: $("incChecks").checked, markChecks: true, review: reviewText(), draft: S.ready ? "" : "יש בדיקות שלא הושלמו", adv: isAdv() };   // adv: סעיף ההגשה במסך וב-Word לפי תצוגת המבקש (מלא / סיכום)
     return Object.assign(mo, partiesOpts(), advOpts());   // partiesOpts: עמוד ״דיווח לגורמים נוספים״ (ריק כשהדגל כבוי); advOpts: שורות ההודעות והתזכורות בדף הבדיקות — המסך וה-Word (אותו נתוני reportData) — ריק כשאין הודעות
   }
   // מבנה הדוח על המסך זהה לזה שב-Word: הכול נבנה מאותו מודל (O.docxModel) — טופס, ארבעה עמודי תמונה, ודף בדיקות עם כותרות סעיף ממוספרות ברצף

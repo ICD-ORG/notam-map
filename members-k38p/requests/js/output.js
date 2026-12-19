@@ -436,6 +436,9 @@
       model.checkPoint = "נתיב: " + a.pts.length + " נקודות · אורך " + routeKm(res) + " ק״מ · ירוק: " + res.R + " מ׳ מכל צד של הציר · כתום: עד " + 2 * res.R + " מ׳ מהציר · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)\nהתחלה: P1 " + dmsText(a.pts[0]) + "\nסוף: P" + a.pts.length + " " + dmsText(last);
       model.pointHeading = "הנתיב"; model.itemsDistHead = "מרחק מהציר";
     }
+    if (o.markChecks) model.markChecks = true;   // ui.js: דף הבדיקות שב-Word מסומן בצבע ל"למחיקה לפני שליחה" + תזכורת בראש המסמך (docx.js). בלי האפשרות — המודל והקובץ כמו קודם
+    // הכביש הקרוב ביותר (best-effort; נמדד כמו שאר הפריטים — מהנקודה / מציר הנתיב). נכנס למודל רק כשנמצא, כך שמודל בלי כביש זהה לקודם
+    if (res.road) model.roadLine = "הכביש הקרוב ביותר: " + res.road.kind + (res.road.name ? " ״" + res.road.name + "״" : res.road.ref ? " " + res.road.ref : "") + " — " + C.fmtDist(res.road.d) + " " + FROMTO(res) + " (לפי OpenStreetMap; מסומן באפור בהיר במבט הכללי).";
     // דיווח לגורמים נוספים (שלב ב׳, features.parties): o.parties = מערך השורות (גם ריק). דגל כבוי / מודול לא נטען / o.parties חסר ← אין מפתח parties בכלל, והמודל זהה לשלב א׳
     if (Array.isArray(o.parties)) { const pm = partiesPage(o.parties, cfg, { now, dropped: o.partiesDropped, failed: o.partiesFailed }); if (pm) model.parties = pm; }
     return model;

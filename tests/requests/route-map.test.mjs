@@ -63,6 +63,15 @@ test("נתיב-מפה: viewFor למעגל — אותו זום ו-E כמו הנו
   }
 });
 
+test("מפת רחובות בתקריב (מעגל): לא מתרחקים מתחת לזום 16 — רדיוס גדול נחתך (cropped) והמקרא מציין זאת; תצ״א, מבט כללי ורדיוס קטן — בלי שינוי", () => {
+  for (const R of [30, 200, 400]) { const res = analyzeCircle(LAT0, LON0, R), a = M.viewFor(res, 1280, 960, "detail", "osm"), b = M.viewFor(res, 1280, 960, "detail", "esri"), c = M.viewFor(res, 1280, 960, "detail"); assert.equal(a.z, b.z, "רדיוס קטן — אותו זום לשני הספקים: " + R); assert.equal(a.z, c.z); assert.ok(a.z >= 16 && !a.cropped, "נכנס במלואו: " + R); }
+  for (const R of [1000, 1500, 4000]) {
+    const res = analyzeCircle(LAT0, LON0, R), osm = M.viewFor(res, 1280, 960, "detail", "osm"), esri = M.viewFor(res, 1280, 960, "detail", "esri"), ov = M.viewFor(res, 1280, 960, "overview", "osm");
+    assert.equal(osm.z, 16, "מפת רחובות: זום 16 לפחות — " + R); assert.equal(osm.cropped, true); assert.ok(esri.z < 16 && !esri.cropped, "תצ״א נשארת מלאה (כל הטבעות במסגרת): " + R); assert.ok(ov.z < 16 && !ov.cropped, "מבט כללי לא נחתך: " + R);
+    assert.deepEqual([osm.cLat, osm.cLon, osm.ox, osm.oy], [LAT0, LON0, 640, 480], "המרכז נשאר במרכז הקנבס");
+  }
+});
+
 test("נתיב-מפה: תקריב — טבעת ה-2W נכנסת למלבן ההתאמה עם שוליים 14%, זום אחד קרוב יותר כבר לא נכנס, והיא ממורכזת בפיקסל (W/2, H/2+36)", () => {
   for (const [xy, Wd] of [[BEND, 50], [[[0, 0], [100, 3000]], 100], [[[0, 0], [80, 20]], 20], [[[-1500, 0], [0, 800], [1500, 0]], 1000]]) {
     const res = analyzeRoute(xy, Wd), { W, H } = M.sizeFor(res, {}), v = M.viewFor(res, W, H, "detail"), vp = M.viewProj(v);
@@ -338,4 +347,35 @@ test("נתיב-מפה: טבעת לא תקינה אינה קובעת את גבו�
     const bt = M.viewFor(res, 1280, 960, "detail").bb; assert.deepEqual(bt, [Math.min(...tiny.map(q => q[0])), Math.min(...tiny.map(q => q[1])), Math.max(...tiny.map(q => q[0])), Math.max(...tiny.map(q => q[1]))], "טבעת תקינה — תיבתה");
   } finally { C.corridorRing = orig; }
   assert.equal(C.corridorRing, orig);
+});
+
+/* ---- הכביש הקרוב ביותר (res.road): שאילתה, חישוב, וציור במבט הכללי בלבד ---- */
+const wayAt = (pts, hw, extra) => ({ type: "way", id: 900 + Math.round(pts[0][0]), tags: Object.assign({ highway: hw }, extra || {}), geometry: pts.map(q => { const [la, lo] = ll(q[0], q[1]); return { lat: la, lon: lo }; }) });
+const roadRes = (roads, R) => C.analyze({ lat: LAT0, lon: LON0, radius: R || 150, heightM: 50, siteName: "מעגל", dateFrom: "2030-01-10", dateTo: "2030-01-10", timeFrom: "10:00", timeTo: "12:00" }, Object.assign({ near: { elements: [tower(1, 100, 80)] }, road: { elements: roads } }, EMPTY), cfg, NOW);
+test("הכביש הקרוב ביותר: שאילתת road תקינה (שני חלקי union, הרדיוסים, בלי שירותים ושבילים) ו-res.road = הכביש הקרוב מכל הסוגים", () => {
+  assert.deepEqual(Object.keys(C.buildQueries(LAT0, LON0, 150, cfg)), ["near", "far", "ext", "nearR"], "buildQueries ללא שינוי"); const r = C.buildRoadQuery(LAT0, LON0, 150);
+  assert.match(r, /^\[out:json\]\[timeout:\d+\];\(/); assert.ok(r.endsWith(");out geom tags;"), "union סגור עם ; לפני הסוגר");
+  assert.equal((r.match(/way\(around:/g) || []).length, 2); assert.ok(r.includes("around:650,") && r.includes("around:4150,"), "R+500 ו-R+4000");
+  assert.ok(/residential/.test(r.split(");")[0].split("way(around:4150")[0]), "בקרבה — גם רחובות"); assert.ok(!/residential/.test(r.split("way(around:4150")[1]), "רחוק — ראשיים ומשניים בלבד");
+  assert.ok(!/service|footway|path|track|cycleway/.test(r), "בלי שירותים, שבילים ומסלולי אופניים");
+  // אורקל עצמאי: הקרוב מבין שלושה — הרחוב ב-y=300 (ולא הראשי ב-y=900 ולא שביל ב-y=100)
+  const res = roadRes([wayAt([[-500, 300], [500, 300]], "residential", { name: "הרצל" }), wayAt([[-500, 900], [500, 900]], "primary"), wayAt([[-500, 100], [500, 100]], "footway"), wayAt([[-500, 80], [500, 80]], "service")]);
+  assert.ok(res.road, "נמצא כביש"); assert.equal(res.road.kind, "רחוב"); assert.equal(res.road.name, "הרצל"); assert.ok(Math.abs(res.road.d - 300) < 1, "מרחק מהנקודה: " + res.road.d);
+  assert.ok(Math.abs(res.road.ll[0] - ll(0, 300)[0]) < 1e-5, "הנקודה הקרובה על הכביש");
+  assert.equal(roadRes([]).road, undefined, "אין כביש — אין מפתח road בתוצאה"); assert.equal(C.analyze({ lat: LAT0, lon: LON0, radius: 150, heightM: 50, siteName: "x", dateFrom: "2030-01-10", dateTo: "2030-01-10", timeFrom: "10:00", timeTo: "12:00" }, Object.assign({ near: { elements: [] } }, EMPTY), cfg, NOW).road, undefined, "בלי data.road (בדיקה חוזרת / כשל) — אין מפתח");
+  // כיכר (דרך סגורה) נמדדת כקו: הנקודה במרכז הכיכר אינה "על" הכביש
+  const ring = [[-40, -40], [40, -40], [40, 40], [-40, 40], [-40, -40]], rr = roadRes([wayAt(ring, "residential", { junction: "roundabout" })]); assert.ok(rr.road.d > 30, "כיכר — מרחק מהטבעת, לא 0: " + rr.road.d);
+  // נתיב: מרחק מהציר
+  const ra = analyzeRoute(BEND, 50); const rra = C.analyze(Object.assign({}, ra.inp), Object.assign({ near: { elements: [] }, road: { elements: [wayAt([[-700, -900], [900, -900]], "tertiary")] } }, EMPTY), cfg, NOW); assert.ok(rra.road && rra.road.d > 500 && rra.road.d < 800, "מרחק מציר הנתיב: " + (rra.road && rra.road.d));
+});
+test("הכביש הקרוב ביותר: מצויר במבט הכללי בלבד — קו מרחק אפור בהיר, כיתוב עם סוג/שם/מרחק ושורה במקרא; בתקריב, באזור וכשהכביש מחוץ למסגרת — לא מצויר (מקרא בלבד); הכביש הקרוב נכלל בגבולות המבט", async () => {
+  const res = roadRes([wayAt([[-500, 300], [500, 300]], "residential", { name: "הרצל" })]), txt = log => log.filter(x => x.op === "call" && x.k === "fillText").map(x => String(x.a[0]));
+  const ov = await renderRecorded(res, { view: "overview", provider: "esri" }), t = txt(ov);
+  assert.ok(t.some(x => /רחוב ״הרצל״ · 300 מ׳/.test(x)), "כיתוב הכביש (ושורת מקרא): " + JSON.stringify(t.filter(x => /רחוב/.test(x))));
+  assert.ok(t.filter(x => /הרצל/.test(x)).length >= 2, "גם בכיתוב וגם בשורת המקרא"); assert.ok(ov.some(x => x.op === "set" && x.k === "strokeStyle" && x.v === "#e5e7eb"), "קו המרחק האפור");
+  for (const view of ["detail", "region"]) assert.ok(!txt(await renderRecorded(res, { view, provider: "esri" })).some(x => /הרצל/.test(x)), view + ": בלי הכביש");
+  const v = M.viewFor(res, 1280, 960, "overview"), d = M.viewFor(res, 1280, 960, "detail"); assert.ok(v.E >= 300 * 1.14 - 1e-6, "הכביש בתוך גבולות המבט: E=" + v.E); assert.ok(v.E > d.E || v.E === d.E);
+  const far = roadRes([wayAt([[-3000, 3000], [3000, 3000]], "primary", { ref: "4" })]), tf = txt(await renderRecorded(far, { view: "overview", provider: "esri" }));
+  assert.ok(tf.some(x => /כביש ראשי 4 · 3(\.0)? ?ק״מ|3,?000/.test(x) || /כביש ראשי 4/.test(x)), "רחוק מדי למסגרת: שורה במקרא"); assert.ok(tf.filter(x => /כביש ראשי 4/.test(x)).length === 1, "בלי כיתוב על המפה, רק במקרא");
+  assert.equal(M.viewFor(far, 1280, 960, "overview").E, M.viewFor(roadRes([]), 1280, 960, "overview").E, "כביש רחוק אינו מקטין את המבט");
 });

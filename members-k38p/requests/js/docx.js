@@ -144,6 +144,11 @@
   }
 
   const PAGE_W = 11906, PAGE_H = 16838, MARGIN = 1000, CONTENT_W = PAGE_W - 2 * MARGIN; // twips
+  const NOTE_FILL = "FFF2CC", NOTE_BOX = "D97706", NOTE_HEAD = "B00020", NOTE_TEXT = "7C2D12";   // הערות מערכת למחיקה: רקע צהוב בהיר, מסגרת כתומה, כותרת אדומה, טקסט חום-כהה
+  // דף הבדיקות שבקובץ הבקשה: מסומן באותו אופן כהערות המערכת של נוהל הסיכונים — צבעוני ו"למחיקה לפני שליחה" — ושורת תזכורת בראש המסמך; רק כש-m.markChecks (O.docxModel, מ-ui.js) וכש-includeChecks. בלי m.markChecks הפלט זהה לשלב א׳ בייט-בבייט. דוח הבדיקה החוזרת (strict) מסומן באנר משלו
+  const CHECKS_HEAD_FILL = "FDE7B0";
+  const CHECKS_MARK = "למחיקה לפני השליחה — דף עזר לבדיקה בלבד, ואינו חלק מהטופס. יש לעבור עליו ואז למחוק אותו.";
+  const CHECKS_REMIND = "תזכורת למבקש — למחיקה לפני השליחה: בסוף המסמך מצורף ״דף בדיקות״ (מסומן בצבע). יש לעבור עליו, ואז למחוק אותו ואת שורה זו.";
   const CM = 360000; // EMU לסנטימטר
 
   // model: {title, subtitle, draftText, rows:[{n,label,sub,html}], attachLine, mailLine, formFooter, aerialTitle, streetTitle, overviewTitle, regionTitle, mapNote, items:[{n,title,dist,where}],
@@ -151,6 +156,8 @@
   //         submissionHead, submission (HTML; הנוסח המלא) או summary ([HTML] נקודות הסיכום), review, footer, includeChecks}
   async function build(m) {
     const body = [];
+    // תזכורת בראש המסמך כשדף הבדיקות כלול (נמחקת יחד איתו לפני השליחה)
+    if (m.includeChecks && m.markChecks) body.push(textParaS(m.checksRemind || CHECKS_REMIND, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 120 }));
     // ----- עמוד 1: הטופס -----
     if (m.draftText) body.push(textPara(m.draftText, { bold: true, color: "8A1010", shade: "FFE3E3", after: 100 }));
     body.push(tableXml([CONTENT_W * 0.55 | 0, CONTENT_W - (CONTENT_W * 0.55 | 0)], [{ cells: [
@@ -187,6 +194,7 @@
       body.push(tableXml(w, [{ header: true, cells: ["#", "מה", m.itemsDistHead || "מרחק מהנקודה", "איפה"].map((t, i) => cell(textPara(t, { bold: true, size: 20, after: 0 }), w[i], { fill: "EEEEEE" })) }]
         .concat(m.items.map(it => ({ cells: [String(it.n), it.title, it.dist, it.where].map((t, i) => cell(textPara(t, { size: 20, after: 0 }), w[i])) })))));
     }
+    if (m.roadLine) body.push(textPara(m.roadLine, { size: 20, bold: true, before: 80 }));   // הכביש הקרוב ביותר — מתחת לטבלת הפריטים של המבט הכללי
     if (im.region) imagePage("region", m.regionTitle || "מפת אזור (מרוחק)");
     // ----- דיווח לגורמים נוספים (שלב ב׳, features.parties): עמוד נלווה אחרי הטופס והתמונות ולפני דף הבדיקות; נכלל תמיד כשיש מודל (גם כש-includeChecks כבוי) -----
     if (m.parties) partiesBody(m.parties).forEach(x => body.push(x));
@@ -200,23 +208,30 @@
   // דף הבדיקות: כותרות סעיף ממוספרות במונה רץ (רק סעיפים שמוצגים). משותף לבקשה (build) ולדוח הבדיקה החוזרת (buildRecheck); גוף הפונקציה הועבר מ-build כמות שהוא
   // strict (דוח הבדיקה החוזרת בלבד): בנאים בסדר האלמנטים של הסכמה; בלעדיו — הבנאים של שלב א׳, והפלט זהה לו בדיוק
   function checksPages(body, m, strict) {
-    const tp = strict ? textParaS : textPara, hp = strict ? htmlParaS : htmlPara, hd = strict ? headingS : heading, tb = (w, r) => tableXml(w, r, strict ? { strict: true } : undefined);
+    const mark = !strict && !!m.markChecks, mk = mark ? { shade: NOTE_FILL, color: NOTE_TEXT } : {};   // mark: דף הבדיקות שבבקשה (לא בדוח הבדיקה החוזרת) — כל הפסקאות בצבע ההערות
+    const tp0 = strict ? textParaS : textPara, hp0 = strict ? htmlParaS : htmlPara, tb = (w, r) => tableXml(w, r, strict ? { strict: true } : undefined);
+    const tp = mark ? (t, o) => tp0(t, Object.assign({}, o, mk)) : tp0, hp = mark ? (t, o) => hp0(t, Object.assign({}, o, mk)) : hp0;
+    const hd = strict ? headingS : t => textPara(t, Object.assign({ bold: true, size: 26, before: 160, after: 80, keepNext: true }, mk, { color: mark ? NOTE_HEAD : undefined }));
+    const cellO = o => mark ? Object.assign({ fill: NOTE_FILL }, o) : o, headFill = mark ? CHECKS_HEAD_FILL : "EEEEEE";
     let sec = 0;
     const secHeading = t => hd(++sec + ". " + t);
-    body.push(tp(m.checksTitle || "דף בדיקות — לא חלק מהטופס הרשמי", { bold: true, size: 26, pageBreakBefore: true, after: 80 }));
+    if (mark) {   // כותרת ושורת הסבר בקופסה אחת (פסקאות סמוכות באותה מסגרת מתמזגות)
+      body.push(textParaS(m.checksTitle || "דף בדיקות — לא חלק מהטופס הרשמי", { bold: true, size: 26, pageBreakBefore: true, after: 0, color: NOTE_HEAD, shade: NOTE_FILL, box: NOTE_BOX, keepNext: true }));
+      body.push(textParaS(m.checksMark || CHECKS_MARK, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 80 }));
+    } else body.push(tp(m.checksTitle || "דף בדיקות — לא חלק מהטופס הרשמי", { bold: true, size: 26, pageBreakBefore: true, after: 80 }));
     body.push(secHeading(m.pointHeading || "הנקודה"));
     String(m.checkPoint || "").split("\n").forEach(ln => body.push(tp(ln, { size: 20 })));   // נתיב: checkPoint בכמה שורות (סיכום / התחלה / סוף), פסקה לכל שורה; במעגל שורה אחת — כמו תמיד
     if (m.visitNote) body.push(hp(m.visitNote, { size: 20 }));
     body.push(secHeading("הבדיקות שבוצעו"));
     // עמודה ראשונה צרה "#" = מספר השורה; שאר העמודות: בדיקה / מקור / תוצאה
     const nw = 560, cw = [nw, CONTENT_W * 0.20 | 0, CONTENT_W * 0.16 | 0, CONTENT_W - nw - (CONTENT_W * 0.20 | 0) - (CONTENT_W * 0.16 | 0)];
-    body.push(tb(cw, [{ header: true, cells: ["#", "בדיקה", "מקור", "תוצאה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), cw[i], { fill: "EEEEEE" })) }]
-      .concat((m.checks || []).map((r, k) => ({ cells: [cell(tp(String(k + 1), { size: 19, after: 0 }), cw[0], { valign: "top" }), cell(tp(r[0], { size: 19, after: 0 }), cw[1], { valign: "top" }), cell(tp(r[1], { size: 17, after: 0 }), cw[2], { valign: "top" }), cell(hp(r[2], { size: 19, after: 0 }), cw[3], { valign: "top" })] })))));
+    body.push(tb(cw, [{ header: true, cells: ["#", "בדיקה", "מקור", "תוצאה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), cw[i], { fill: headFill })) }]
+      .concat((m.checks || []).map((r, k) => ({ cells: [cell(tp(String(k + 1), { size: 19, after: 0 }), cw[0], cellO({ valign: "top" })), cell(tp(r[0], { size: 19, after: 0 }), cw[1], cellO({ valign: "top" })), cell(tp(r[1], { size: 17, after: 0 }), cw[2], cellO({ valign: "top" })), cell(hp(r[2], { size: 19, after: 0 }), cw[3], cellO({ valign: "top" }))] })))));
     if (m.coverage) {
       body.push(secHeading("מצאי לפי קבוצות"));
       const gw = [CONTENT_W * 0.40 | 0, 1200, 1400, 1400, CONTENT_W - (CONTENT_W * 0.40 | 0) - 4000];
-      body.push(tb(gw, [{ header: true, cells: ["קבוצה", "נמצאו", "בתוך הסגירה", "בטבעת הכתומה", "בקרבה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), gw[i], { fill: "EEEEEE" })) }]
-        .concat(m.coverage.groups.map(g => ({ cells: [g.group, String(g.found), String(g.inside), String(g.ring), String(g.near)].map((t, i) => cell(tp(t, { size: 19, after: 0 }), gw[i])) })))));
+      body.push(tb(gw, [{ header: true, cells: ["קבוצה", "נמצאו", "בתוך הסגירה", "בטבעת הכתומה", "בקרבה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), gw[i], { fill: headFill })) }]
+        .concat(m.coverage.groups.map(g => ({ cells: [g.group, String(g.found), String(g.inside), String(g.ring), String(g.near)].map((t, i) => cell(tp(t, { size: 19, after: 0 }), gw[i], cellO())) })))));
       if (m.coverage.censusOnly && m.coverage.censusOnly.length) {
         // תת-סעיף של סעיף המצאי ("3.1"), לא סעיף חדש — כדי שמספור הסעיפים יישאר ברצף; הנוסח זהה לצד המסך (ui.js)
         body.push(tp(sec + ".1 פריטים נוספים שנמצאו בקרבה ואינם בטופס", { bold: true, size: 22, before: 100, after: 60, keepNext: true }));
@@ -226,8 +241,8 @@
     if (m.dayNight && m.dayNight.length) {
       body.push(secHeading("יום ולילה בחלון הפעילות"));
       const dw = [CONTENT_W * 0.28 | 0, 1500, 1500, 1800, CONTENT_W - (CONTENT_W * 0.28 | 0) - 4800];
-      body.push(tb(dw, [{ header: true, cells: (m.dayNightHead || []).map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), dw[i], { fill: "EEEEEE" })) }]
-        .concat(m.dayNight.map(r => ({ cells: r.map((t, i) => cell(tp(String(t), { size: 19, after: 0 }), dw[i])) })))));
+      body.push(tb(dw, [{ header: true, cells: (m.dayNightHead || []).map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), dw[i], { fill: headFill })) }]
+        .concat(m.dayNight.map(r => ({ cells: r.map((t, i) => cell(tp(String(t), { size: 19, after: 0 }), dw[i], cellO())) })))));
     }
     // סעיף ההגשה לפי תצוגת המבקש (O.docxModel): סיכום קצר בנקודות ("סיכום והגשה") או הנוסח המלא ("הגשה")
     if (m.summary && m.summary.length) { body.push(secHeading(m.submissionHead || "סיכום והגשה")); m.summary.forEach(l => body.push(hp("• " + l, { size: 20 }))); }
@@ -316,9 +331,11 @@
     if (d.subtitle) out.push(T(one(d.subtitle), { size: 22, color: "444444", after: 100 }));
     needArr(d.blocks, "blocks חסר").forEach(b => {
       if (!b || typeof b !== "object") bad("בלוק אינו אובייקט");
-      if (b.t === "h") out.push(HD(one(b.text)));
-      else if (b.t === "p") out.push(T(one(b.text), { size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color), after: 80, keepNext: !!b.keep }));
-      else if (b.t === "list") needArr(b.items, "items חסר").forEach(x => out.push(T("• " + one(x), { size: 20, after: 40 })));
+      // note: הערות המערכת למבקש (קטע בסוף המסמך + שורת תזכורת בראשו) — מסומנות בצבע (רקע + מסגרת), כדי שיהיה ברור מה למחוק לפני השליחה; pageBreak: הכותרת בעמוד חדש
+      const nt = b.note ? { shade: NOTE_FILL, box: NOTE_BOX } : {};
+      if (b.t === "h") out.push(b.note ? headingS(one(b.text), Object.assign({ pullOpen: true, color: NOTE_HEAD, pageBreakBefore: !!b.pageBreak }, nt)) : HD(one(b.text)));
+      else if (b.t === "p") out.push(T(one(b.text), Object.assign({ size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color) || (b.note ? NOTE_TEXT : undefined), after: 80, keepNext: !!b.keep }, nt)));
+      else if (b.t === "list") needArr(b.items, "items חסר").forEach(x => out.push(T("• " + one(x), Object.assign({ size: b.note ? 19 : 20, after: 40, color: b.note ? NOTE_TEXT : undefined }, nt))));
       else if (b.t === "kv") {
         const cw = scale([3000, 6300]), rows = needArr(b.rows, "rows חסר").map(r => { needArr(r, "שורת kv אינה מערך"); return { cells: [cell(cellLines(lines(r[0], { b: true }), 19, true), cw[0], { valign: "top", fill: "F2F2F2" }), cell(cellLines(lines(r[1]), 19, true), cw[1], { valign: "top" })] }; });
         if (rows.length) { out.push(tableXml(cw, rows, { strict: true })); out.push(T("", { size: 8, after: 40 })); }   // טבלה בלי שורות אינה תקינה ב-Word — לא נכתבת
@@ -330,6 +347,9 @@
         out.push(T("", { size: 8, after: 40 }));
       } else bad("סוג בלוק לא מוכר: " + clipT(b.t));
     });
+    // הערות המערכת בסוף המסמך: פסקה רגילה (בלי רקע ומסגרת) אחריהן — מחיקה "מהכותרת עד סוף המסמך" משאירה ב-Word את סימן הפסקה האחרון, וכך לא נשארת פס צהוב-כתום ריק
+    const lastB = (d.blocks || [])[d.blocks.length - 1];
+    if (lastB && lastB.note) out.push(T("", { size: 8, after: 0 }));
     return out;
   }
   const clipT = v => String(v).replace(/[^\w.-]/g, "?").slice(0, 20);

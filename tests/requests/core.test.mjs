@@ -406,6 +406,36 @@ test("Word: קובץ docx תקין עם הטופס, תמונות, ודף בדי�
   assert.ok(!(await noChecks.file("word/document.xml").async("string")).includes("הבדיקות שבוצעו"));
 });
 
+test("Word: דף הבדיקות שבבקשה מסומן בצבע ל״למחיקה לפני שליחה״ + תזכורת בראש המסמך — רק עם markChecks ו-includeChecks; בלעדיהם הקובץ זהה לקודם; הבדיקה החוזרת אינה מושפעת; הכביש הקרוב ביותר מופיע מתחת לטבלת הפריטים", async () => {
+  const res = C.analyze(baseInput, mkData(fixture("yarkon")), cfg, now), data = mkData(fixture("yarkon"));
+  const jpeg = Buffer.from("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA=", "base64"), img = { bytes: jpeg, w: 1280, h: 960 };
+  const o = { images: { aerial: img, overview: img }, includeChecks: true, review: "אושר", providerName: "בדיקה" };
+  const xmlOf = async m => (await (await JSZipNode.loadAsync(await D.build(m))).file("word/document.xml").async("string"));
+  const txt = x => x.replace(/<[^>]+>/g, "").replace(new RegExp("[" + String.fromCharCode(0x202a, 0x202c, 0x200f) + "]", "g"), "");
+  const plainM = O.docxModel(res, data, cfg, o), markM = O.docxModel(res, data, cfg, Object.assign({ markChecks: true }, o));
+  assert.equal(plainM.markChecks, undefined, "בלי האפשרות — המודל בלי המפתח"); assert.equal(markM.markChecks, true);
+  const plain = await xmlOf(plainM), mark = await xmlOf(markM);
+  assert.ok(!plain.includes("FFF2CC") && !plain.includes("D97706") && !/תזכורת למבקש/.test(txt(plain)), "בלי markChecks — אין צבעים ואין תזכורת");
+  assert.ok(mark.includes("FFF2CC") && mark.includes("D97706") && mark.includes("B00020") && mark.includes("FDE7B0"), "רקע צהוב, מסגרת כתומה, כותרת אדומה וכותרות טבלה");
+  const t = txt(mark), iRem = t.indexOf("תזכורת למבקש — למחיקה לפני השליחה"), iForm = t.indexOf("פמ״ת פנים ארצי"), iChk = t.indexOf("דף בדיקות — לא חלק מהטופס הרשמי"), iMark = t.indexOf("למחיקה לפני השליחה — דף עזר לבדיקה בלבד");
+  assert.ok(iRem === 0 && iForm > iRem, "התזכורת בראש המסמך, לפני הטופס"); assert.ok(iChk > iForm && iMark > iChk, "כותרת דף הבדיקות ושורת ״למחיקה״ אחריה"); assert.ok(t.includes("הבדיקות שבוצעו") && t.includes("מצאי לפי קבוצות") && t.includes("אישור סקירה אנושית"), "תוכן דף הבדיקות נשמר");
+  assert.equal((mark.match(/<w:pBdr>/g) || []).length, 3, "קופסה: תזכורת + כותרת + שורת הסבר"); assert.ok((mark.match(/<w:pageBreakBefore\/>/g) || []).length > (plain.match(/<w:pageBreakBefore\/>/g) || []).length - 1);
+  assert.equal((mark.match(/<w:tbl>/g) || []).length, (mark.match(/<\/w:tbl>/g) || []).length); const lint = xmllint(mark); assert.ok(lint === null || lint === "", "XML תקין: " + lint);
+  // בלי includeChecks — אין תזכורת ואין דף (גם עם markChecks)
+  const off = await xmlOf(O.docxModel(res, data, cfg, Object.assign({ markChecks: true }, o, { includeChecks: false })));
+  assert.ok(!off.includes("FFF2CC") && !/תזכורת למבקש|דף בדיקות — לא חלק/.test(txt(off)), "includeChecks כבוי: בלי תזכורת ובלי דף");
+  // הכבוד לשאר הדף: כל טבלאות דף הבדיקות והמצאי כוללות רקע צהוב בתאים
+  assert.ok((mark.match(/w:fill="FFF2CC"/g) || []).length > (mark.match(/<w:tbl>/g) || []).length, "תאי הטבלאות צבועים");
+  // הבדיקה החוזרת (strict) אינה מושפעת מ-markChecks
+  const rcBase = O.recheckDocxModel(res, data, cfg, { banner: { text: "ב" }, dates: [], sections: [] }, { now }); if (rcBase) { assert.ok(!(await (await JSZipNode.loadAsync(await D.buildRecheck(Object.assign({}, rcBase, { markChecks: true })))).file("word/document.xml").async("string")).includes("תזכורת למבקש"), "recheck ללא תזכורת"); }
+  // הכביש הקרוב ביותר: שורה מתחת לטבלת הפריטים רק כשנמצא
+  assert.equal(plainM.roadLine, undefined);
+  const road = { type: "way", id: 7, tags: { highway: "residential", name: "הרצל" }, geometry: [{ lat: baseInput.lat + 0.003, lon: baseInput.lon - 0.01 }, { lat: baseInput.lat + 0.003, lon: baseInput.lon + 0.01 }] };
+  const res2 = C.analyze(baseInput, Object.assign({}, mkData(fixture("yarkon")), { road: { elements: [road] } }), cfg, now), m2 = O.docxModel(res2, data, cfg, o);
+  assert.ok(res2.road && /^הכביש הקרוב ביותר: רחוב ״הרצל״ — / .test(m2.roadLine) && /מהנקודה/.test(m2.roadLine), m2.roadLine);
+  const t2 = txt(await xmlOf(m2)); assert.ok(t2.includes(m2.roadLine), "השורה ב-Word"); assert.ok(t2.indexOf(m2.roadLine) > t2.indexOf("מכשולים, אתרים ותשתיות המסומנים במפה"), "מתחת לטבלת הפריטים");
+});
+
 test("שם קובץ/תיקייה: מיקום + תאריך, בלי תווים אסורים", () => {
   const res = C.analyze(Object.assign({}, baseInput, { siteName: 'פארק/הירקון: "גבעה" <1>' }), mkData(fixture("yarkon")), cfg, now);
   const f = O.fileBase(res);

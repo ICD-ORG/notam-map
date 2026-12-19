@@ -13,6 +13,7 @@
   // צבעי הקטגוריות: [קו, מילוי]
   const COL = { obst: ["#ffd400", "rgba(255,212,0,0.40)"], ground: ["#22d3ee", "rgba(34,211,238,0.30)"], air: ["#e040fb", "rgba(224,64,251,0.32)"], census: ["#a3e635", "rgba(163,230,53,0.28)"] };
   const NICE = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];   // אורכי סרגל קנה המידה האפשריים (מ׳)
+  const ROAD_COL = "#e5e7eb";   // הכביש הקרוב ביותר: אפור בהיר (סגול כבר שייך לתשתית אווירית); קו מרחק בהיר עם מסגרת כהה
   const DARK = "rgba(17,17,17,0.88)";   // מסגרת כהה מתחת לקווים וצורות — קריאות גם על רקע בהיר (מפת רחובות)
 
   const worldPx = (lat, lon, z) => {
@@ -33,17 +34,25 @@
 
   // detail: סביב הסגירה (עד פי 2 מהרדיוס) · overview: כולל כל מה שבטופס (אזורי איסור, אתרים ותשתיות) · region: חצי-רוחב 5 ק״מ לפחות (כ-10 ק״מ ומעלה בצד הקצר)
   // מחזיר אובייקט תצוגה {z, E, cLat, cLon, ox, oy}: (cLat,cLon) נקודת המפה שמוצגת בפיקסל (ox,oy) של הקנבס. מעגל — מרכז המעגל במרכז הקנבס; נתיב — מרכז התיבה (routeView)
-  function viewFor(res, W, H, mode) {
+  // הכביש הקרוב ביותר נכלל במבט הכללי רק כשהוא קרוב מספיק (עד פי 2 מהרדיוס ועוד 400 מ׳, ולפחות 1,200 מ׳); רחוק מזה — בשורה במקרא בלבד, כדי שלא יקטין את כל הסימונים
+  const roadNear = res => !!(res.road && res.road.d >= 1 && res.road.d <= Math.max(1200, 2 * res.R + 400));
+  const roadText = rd => rd.kind + (rd.name ? " ״" + rd.name + "״" : rd.ref ? " " + rd.ref : "") + " · " + C.fmtDist(rd.d);
+  const MIN_STREET_Z = 16;   // מפת רחובות בתקריב (מעגל): לא מתרחקים מתחת לזום הזה — בזום נמוך אריחי OpenStreetMap כמעט ריקים (בלי שמות רחובות) ולא רואים איפה המיקום; כשהרדיוס גדול הטבעות חורגות מהמסגרת (מצוין במקרא, והמבט הכללי מראה את כולן)
+  function viewFor(res, W, H, mode, pid) {
     if (res.area) return routeView(res, W, H, mode);
     let E = 2 * res.R;
     if (mode === "region") E = Math.max(5000, 2.5 * res.R);
     else if (mode !== "detail") {
       [...res.zones.inside, ...res.zones.near].forEach(z => { E = Math.max(E, Math.hypot(z.p[0], z.p[1])); });
       res.nearScan.items.forEach(it => { E = Math.max(E, Math.hypot(it.p[0], it.p[1])); });
+      if (roadNear(res)) E = Math.max(E, Math.hypot(res.road.p[0], res.road.p[1]));
     }
     E *= 1.14;
     const lat = res.inp.lat, c = { cLat: lat, cLon: res.inp.lon, ox: W / 2, oy: H / 2 };
-    for (let z = 19; z >= 3; z--) { if ((E / mpp(lat, z)) * 2 <= Math.min(W, H) - 20) return Object.assign({ z, E }, c); }
+    for (let z = 19; z >= 3; z--) {
+      if ((E / mpp(lat, z)) * 2 <= Math.min(W, H) - 20) return Object.assign({ z, E }, c);
+      if (pid === "osm" && mode === "detail" && z <= MIN_STREET_Z) return Object.assign({ z, E, cropped: true }, c);   // הגענו לזום המינימלי ועדיין לא נכנס: חותכים
+    }
     return Object.assign({ z: 3, E }, c);
   }
 
@@ -91,6 +100,7 @@
       const pts = [[d[0], d[1]], [d[2], d[3]]];
       [...res.zones.inside, ...res.zones.near].forEach(z => { if (z.ll) pts.push(z.ll); });
       res.nearScan.items.forEach(it => { if (it.ll) pts.push(it.ll); });
+      if (roadNear(res) && res.road.ll) pts.push(res.road.ll);
       bb = bboxOf(pts);
     }
     const h = halfM(bb), v = fitView(bb, W, H);
@@ -180,7 +190,7 @@
     opts = opts || {};
     const { W, H } = sizeFor(res, opts), pid = opts.provider === "osm" ? "osm" : "esri", prov = PROVIDERS[pid];
     const view = opts.view === "detail" || opts.view === "region" ? opts.view : "overview", region = view === "region", route = !!res.area;
-    const V = viewFor(res, W, H, view), { z, ox, oy } = V, inp = res.inp, P = res.P;
+    const V = viewFor(res, W, H, view, pid), { z, ox, oy } = V, inp = res.inp, P = res.P;
     const cv = document.createElement("canvas"); cv.width = W; cv.height = H;
     const g = cv.getContext("2d");
     const [cx, cy] = worldPx(V.cLat, V.cLon, z);
@@ -274,6 +284,9 @@
     // ---- מקרא, סרגל וחץ צפון: נקבעים מראש כדי שתוויות המספרים והאזורים לא יוסתרו מתחתם ----
     const rows = [["#22c55e", "ירוק: אזור הסגירה (0–" + res.R + " מ׳)"], ["#ff9500", "כתום: עד " + 2 * res.R + " מ׳"], ["#ff3b30", "אדום: אזור אסור/מוגבל (פמ״ת א-17)"], ...(zones.some(z => z.src === "b09") ? [["#3b82f6", "כחול: אזור טיסה לכטב״ם (פמ״ת ב-09)"]] : []), ["#ffd400", region ? "צהוב: מכשול" : "צהוב: מכשול (מספר = ברשימה בטופס)"], ["#22d3ee", "תכלת: אתר/תשתית קרקעית (אצטדיון, כביש, מסילה...)"], ["#e040fb", "סגול: תשתית/מכשול אווירי (שדה, מנחת, בלון)"], ["#a3e635", "ירוק בהיר: אתר המונים / תשתית נוספת"]];
     if (enlarged) rows.push([null, "הטבעת מוגדלת לקריאות; הרדיוס האמיתי " + res.R + " מ׳"]);
+    if (V.cropped) rows.push([null, "מקורבת לקריאות — הטבעות חורגות מהמסגרת"]);
+    const road = view === "overview" && res.road && res.road.d >= 1 ? res.road : null;   // הכביש הקרוב ביותר — במבט הכללי בלבד
+    if (road) rows.push([ROAD_COL, "אפור בהיר: הכביש הקרוב ביותר — " + roadText(road)]);
     if (route) {   // נתיב: רוחב מכל צד של הציר במקום רדיוס, ושורה לציר ולנקודותיו
       rows[0] = ["#22c55e", "ירוק: אזור הסגירה (" + res.R + " מ׳ מכל צד של הציר)"]; rows[1] = ["#ff9500", "כתום: עד " + 2 * res.R + " מ׳ מציר הנתיב"];
       rows.splice(2, 0, ["#ffffff", "לבן: ציר הנתיב ונקודותיו P1–P" + res.area.pts.length + " (לפי הסדר)"]);
@@ -289,6 +302,15 @@
       lx0 = c[0] + 12; ly0 = c[1] + 8; legendRect = [c[0], c[1], c[0] + 432, c[1] + lh];
     }
     const blocked = [legendRect, [sx - 10, sy - 28, sx + sl + 80, sy + 16], [W - 62, 76, W - 18, 140], ...(route ? RL.badges.map(b => b.rect) : [[W / 2 - 18, H / 2 - 18, W / 2 + 18, H / 2 + 18]])];   // מקרא · סרגל · צפון · צלב המרכז (בנתיב: תגיות הנקודות)
+    // הכביש הקרוב ביותר: כיתוב ליד הנקודה על הכביש (שמור מראש כדי שמספרי הפריטים וכיתובי האזורים יתרחקו ממנו); מחוץ למסגרת — רק במקרא
+    let roadLbl = null;
+    if (road) {
+      const rb = X(road.ll[0], road.ll[1]);
+      if (inView(rb)) {
+        g.font = "bold 15px sans-serif"; const s = roadText(road), w = g.measureText(s).width, x = Math.min(Math.max(rb[0], w / 2 + 8), W - w / 2 - 8), y = Math.min(Math.max(rb[1] - 22, 100), H - 40);
+        roadLbl = { s, x, y, rb, rect: [x - w / 2 - 4, y - 12, x + w / 2 + 4, y + 12] }; blocked.push(roadLbl.rect);
+      }
+    }
     // מיקום כיתוב אזור איסור: מעל הנקודה הקרובה (במפת אזור: לצד הנקודה הרחוק מהסמן, כדי שהסמן לא יסתיר אותו)
     g.font = "bold 15px sans-serif"; g.direction = "ltr";
     const zlabels = zones.map(zn => {
@@ -397,6 +419,15 @@
       text(l.s, l.x, l.y, { align: l.align, color: zn.src === "b09" ? "#cfe0ff" : "#ffd1cc", ltr: true });
     });
 
+    // ---- הכביש הקרוב ביותר: קו מרחק מהנקודה (או מציר הנתיב) אל הכביש, ונקודה וכיתוב בצד הכביש ----
+    if (roadLbl) {
+      const a = route ? X(...axisNearest(res, road.ll)) : [W / 2, H / 2], b = roadLbl.rb;
+      g.setLineDash([8, 6]); g.lineWidth = 5; g.strokeStyle = DARK; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke();
+      g.lineWidth = 2.5; g.strokeStyle = ROAD_COL; g.beginPath(); g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); g.stroke(); g.setLineDash([]);
+      g.beginPath(); g.arc(b[0], b[1], 6, 0, 2 * Math.PI); g.fillStyle = ROAD_COL; g.fill(); g.lineWidth = 2; g.strokeStyle = "#111"; g.stroke();
+      text(roadLbl.s, roadLbl.x, roadLbl.y, { color: "#f3f4f6" });
+    }
+
     // ---- נתיב: תגיות הנקודות P1..PN (מעל הכול חוץ מסמן מפת האזור): נקודה קטנה היכן שאין מקום לתגית, ותגית לבנה עם מסגרת כהה (שונה מבועות המספרים השחורות של הפריטים) ----
     const drawBadges = () => {
       RL.badges.forEach(b => { if (b.kind === "dot") { g.beginPath(); g.arc(b.x, b.y, 5, 0, 2 * Math.PI); g.fillStyle = "#fff"; g.fill(); g.lineWidth = 2; g.strokeStyle = "#111"; g.stroke(); } });
@@ -468,7 +499,7 @@
     rows.forEach((it, i) => {
       if (it[0]) { g.fillStyle = it[0]; g.fillRect(lx0 + 400, ly0 + 5 + i * 26, 16, 16); }
       else { g.beginPath(); g.arc(lx0 + 408, ly0 + 13 + i * 26, 7, 0, 2 * Math.PI); g.lineWidth = 2.5; g.strokeStyle = "#22c55e"; g.stroke(); }   // אייקון טבעת להערת ההגדלה
-      text(it[1], lx0 + 390, ly0 + 13 + i * 26, { align: "right", size: 14, bold: false, halo: NOHALO });
+      text(it[1], lx0 + 390, ly0 + 13 + i * 26, { align: "right", size: 14, bold: false, halo: NOHALO, max: 382 });   // max: שורה ארוכה (שם כביש) מתכווצת ולא גולשת מהמקרא
     });
     // ---- זכויות יוצרים ----
     text(prov.attribution + " · " + new Date().toISOString().slice(0, 10), 6, H - 6, { align: "left", ltr: true, size: 11, bold: false, halo: "rgba(0,0,0,0.9)" });

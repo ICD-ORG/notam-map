@@ -346,6 +346,32 @@
       ".cr out body;";
     return { near, far, ext, nearR };
   }
+  // הכביש הקרוב ביותר (כל סוגי הכבישים לתנועה, לא רק ראשיים): בקרבה — כל הסוגים עד R+500; רחוק יותר — רק כבישים ראשיים ומשניים עד R+4000. בלי שירותים/חניונים/שבילים. פונקציה נפרדת (לא חלק מ-buildQueries — שהפלט שלה נשאר כמו קודם):
+  // best-effort (ui.js): כשל בה אינו עוצר את הבדיקה. area = {kind:"route", pts} — around על הקו השבור, כמו ב-buildQueries
+  function buildRoadQuery(lat, lon, R, area) {
+    const pl = area && area.kind === "route" ? area.pts.map(q => q[0].toFixed(6) + "," + q[1].toFixed(6)).join(",") : lat + "," + lon;
+    const roadL = Math.ceil(R + 500), roadF = Math.ceil(R + 4000);
+    return "[out:json][timeout:60];(" +
+      "way(around:" + roadL + "," + pl + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];' +
+      "way(around:" + roadF + "," + pl + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];' +
+      ");out geom tags;";
+  }
+  const ROAD_HE = { motorway: "כביש מהיר", trunk: "כביש ראשי", primary: "כביש ראשי", secondary: "כביש אזורי", tertiary: "כביש מקומי", unclassified: "כביש מקומי", residential: "רחוב", living_street: "רחוב", road: "כביש" };
+  const roadKind = hw => ROAD_HE[String(hw || "").replace(/_link$/, "")] || "";
+  // הכביש הקרוב ביותר מתוך תשובת שאילתת ה-road: {d (מ׳ מהנקודה / מציר הנתיב), p, ll (הנקודה הקרובה על הכביש), kind, name, ref} או null. כביש סגור (כיכר) נמדד כקו, לא כשטח — "בתוך" כיכר אינו "על" הכביש
+  function nearestRoad(P, road) {
+    let best = null;
+    ((road && road.elements) || []).forEach(e => {
+      const t = e.tags || {}, kind = roadKind(t.highway);
+      if (e.type !== "way" || !kind || t.area === "yes" || !Array.isArray(e.geometry)) return;
+      elemGeoms(e).forEach(g => {
+        if (!g.pts || g.pts.length < 2) return;
+        const r = polyNearest(g.pts.map(q => P.xy(q[0], q[1])), false, P.route);
+        if (isFinite(r.d) && (!best || r.d < best.d)) best = { d: r.d, p: r.p, ll: P.ll(r.p[0], r.p[1]), kind, name: nameOf(t), ref: t.ref || "", highway: t.highway };
+      });
+    });
+    return best;
+  }
 
   const MIRRORS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://overpass.openstreetmap.fr/api/interpreter", "https://lz4.overpass-api.de/api/interpreter", "https://z.overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
   // שולח את השאילתה לשרת הראשון, ואם לא ענה תוך staggerMs (או נכשל) מוסיף עוד שרת במקביל; התשובה התקינה הראשונה מנצחת.
@@ -982,6 +1008,7 @@
     const res = { P, R, inp };
     if (route) res.area = { kind: "route", pts: inp.area.pts, halfWidth: R, lat: aLat, lon: aLon, lengthM: A.lengthM, bbox: A.bbox };
     res.nearScan = analyzeNear(P, R, { elements: ((data.near && data.near.elements) || []).concat(manualElements(inp.manualItems)) }, th);
+    { const rd = data.road ? nearestRoad(P, data.road) : null; if (rd) res.road = rd; }   // הכביש הקרוב ביותר (best-effort); המפתח נוסף רק כשנמצא כביש — תוצאה בלי כביש זהה לקודמת בייט-בבייט
     res.zones = analyzeZones(P, R, { zones: data.zones && data.zones.zones, inpa: data.inpa }, th.near_zone_m, inp.heightM * M2FT, th.approx_margin_m);
     // הערת השוליים ¹ של נספח ב׳-1 (גובה מרבי; הפרדת 1,500/1,000 רגל מכלי טיס מאויש) — מצוטטת במלואה בכל פלט שמציג אזור כזה
     { const fn = data.zones && data.zones.general && data.zones.general.B09 && data.zones.general.B09.footnote;
@@ -1061,7 +1088,7 @@
     M2FT, NM, HEB_DAY, ZONE_KIND, REQUIRED_CHECKS, MIRRORS,
     sha256Hex, userHash, userKey,
     Proj, polyNearest, circlePoints, isRoute, routeInfo, projFor, areaWidth, roundPts, corridorRing, validateRoute, parseCoordList, routeLim, segSegDist, routeNearest, dms, dmsLat, dmsLon, fmtInt, fmtDist, trimNum, esc, xmlClean, altText, fmtHM,
-    altRange, notamQ, manualElements, groupOf, COVERAGE_GROUPS, buildQueries, overpass, elemGeoms, elemDist, heLabel, classify, analyzeNear, analyzeZones, analyzeAgri, analyzeAirfields,
+    altRange, notamQ, manualElements, groupOf, COVERAGE_GROUPS, buildQueries, buildRoadQuery, nearestRoad, overpass, elemGeoms, elemDist, heLabel, classify, analyzeNear, analyzeZones, analyzeAgri, analyzeAirfields,
     suggestSiteName, nearestPlaces, analyzeBorders, sunTimes, localToUtc, dayNightTable, workingDaysBefore, dayName, ddmmyyyy, parseDate, parseTime, hhmm,
     ilToday, splitList, validPhone, matchKnownObstacles, knownSegments, KO_MAX, MAX_PEOPLE, ORG_MAX, ID_MAX, parseCoordInput, notamKind, notamGeometry, notamWindow, analyzeNotams, validateInput, analyze, gate, purposeHasVisible, purposeLen, PURPOSE_MAX
   };

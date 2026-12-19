@@ -1041,8 +1041,9 @@ test("[K22] שינוי בבקשה במקום באמצע הבנייה, בלי ref
   await env.ready(); env.tickOk(); dlBtn(env).click(); await flush(10); env.res.inp.heightM = 140; g.res(); await flush(60);
   assert.equal(env.calls.download.length, 0);
 });
-test("[K87] ZIP לא מסומן: zipFile() = null גם כשהאישור בתוקף", async () => {
-  const env = mkEnv(); await env.ready(); env.tickOk(); assert.equal(await env.U.zipFile(), null); env.$("soraZip").checked = true; fire(env.$("soraZip"), "change"); assert.ok(await env.U.zipFile()); env.$("soraZip").checked = false; fire(env.$("soraZip"), "change"); assert.equal(await env.U.zipFile(), null);
+test("[K87] ZIP: ברירת מחדל מסומן (הבקשה והנוהל יחד) — zipFile() מחזיר קובץ כשהאישור בתוקף; כשהמטיס מסיר את הסימון = null", async () => {
+  const env = mkEnv(); await env.ready(); assert.equal(env.$("soraZip").checked, true, "ברירת מחדל: מסומן"); assert.equal(await env.U.zipFile(), null, "בלי אישור — אין קובץ"); env.tickOk(); assert.ok(await env.U.zipFile(), "אחרי האישור: הנוהל נכלל");
+  env.$("soraZip").checked = false; fire(env.$("soraZip"), "change"); assert.equal(await env.U.zipFile(), null); env.$("soraZip").checked = true; fire(env.$("soraZip"), "change"); assert.ok(await env.U.zipFile());
 });
 test("[K91] ZIP עם הצהרה מאושרת מושמט אחרי שינוי בבקשה (H.rev בלבד)", async () => {
   const env = mkEnv(); await env.ready(); env.chg("air.atypical", true); dlBtn(env).click(); setChk(env.$("soraDlgOk"), true); env.$("soraDlgGo").click(); await flush(40);
@@ -1234,9 +1235,10 @@ test("שינוי של המטיס בקטע המתקדם לא נספר ב'שונו
   const e3 = mkEnv(); await e3.ready(); e3.chg("m1a", "low"); assert.equal(txt(e3.$("soraVals").childNodes[0]), "ערכים שנקבעו אוטומטית (9) — הצג / שנה"); assert.equal(e3.$("soraAdv").open, true);
   const env = mkEnv(); await env.ready(); env.chg("density", "3"); assert.equal(env.$("soraVals").open, true); env.revert("density"); assert.equal(env.$("soraVals").open, true, "נפתח לבד ← לא נסגר לבד"); assert.equal(txt(env.$("soraVals").childNodes[0]), "ערכים שנקבעו אוטומטית (9) — הצג / שנה");
 });
-test("הערת ה-ZIP: ריקה כשהתיבה לא מסומנת; כשהפעילות חסומה והתיבה מסומנת — 'אי אפשר להכין נוהל כרגע'; zipFile בלי הרשאה = null", async () => {
-  let env = mkEnv(); await env.ready(); assert.equal(txt(env.$("soraZipNote")), ""); env.tickOk(); setChk(env.$("soraZip"), true); assert.ok(await env.U.zipFile()); env.authed = false; assert.equal(await env.U.zipFile(), null, "בלי הרשאה");
-  env = mkEnv({ res: mkRes({}, { aircraft: [RTK, "DJI Agras T100"] }) }); await env.ready(); setChk(env.$("soraZip"), true); assert.equal(txt(env.$("soraZipNote")), env.U.STR.zipBad);
+test("הערת ה-ZIP: מסומן כברירת מחדל — לפני האישור 'יש לאשר'; אחרי האישור ריקה; ריקה כשהמטיס מסיר את הסימון; כשהפעילות חסומה — 'אי אפשר להכין נוהל כרגע'; zipFile בלי הרשאה = null", async () => {
+  let env = mkEnv(); await env.ready(); assert.equal(env.$("soraZip").checked, true); assert.equal(txt(env.$("soraZipNote")), env.U.STR.zipNeed, "ברירת מחדל מסומן ועוד לא אושר: ההסבר מוצג"); env.tickOk(); assert.equal(txt(env.$("soraZipNote")), ""); assert.ok(await env.U.zipFile());
+  setChk(env.$("soraZip"), false); assert.equal(txt(env.$("soraZipNote")), "", "הסרת הסימון: אין הערה"); setChk(env.$("soraZip"), true); assert.ok(await env.U.zipFile()); env.authed = false; assert.equal(await env.U.zipFile(), null, "בלי הרשאה");
+  env = mkEnv({ res: mkRes({}, { aircraft: [RTK, "DJI Agras T100"] }) }); await env.ready(); assert.equal(txt(env.$("soraZipNote")), env.U.STR.zipBad, "חסום + מסומן כברירת מחדל");
 });
 test("כלי טיס מהרשימה לצד כלי שאינו ברשימה: רק שדות הכלי שאינו ברשימה פתוחים; בלי כלי כזה #soraUnlBox מוסתר; הערות 'מה נבדק' סגורות; ההערות על מרחב אווירי מוסתרות בדרך כלל", async () => {
   let env = mkEnv(); await env.ready(); assert.equal(env.$("soraUnlBox").hidden, true); assert.equal(all(env.$("soraBox"), n => hasCls(n, "sinfo"))[0].open, false);
