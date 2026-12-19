@@ -92,6 +92,79 @@
     return out;
   }
 
+  /* ---------- שדה 8 וכל תאי הטופס: פסקה לכל שורה, וכל אסימון לטיני/מספרי בריצה נפרדת עם כיוון מפורש ----------
+     למה: בפסקה אחת ארוכה הסימנים הניטרליים (סוגריים, מקפים, פסיקים, נקודות) נתפסים בין ריצות בכיוונים שונים ומתהפכים, וסוגר שנפתח בריצה אחת ונסגר באחרת מוצג הפוך; ומספרים בלי אות לטינית לא נעטפו כלל.
+     כאן: (א) כל שורה (<br> ב-HTML) היא פסקה משלה, כך ששום סימן לא "זולג" משורה לשורה; (ב) אסימון לטיני/מספרי — קוד, מספר, טווח גובה, קואורדינטה — הוא ריצה אחת בלי w:rtl, והסימנים הניטרליים שביניהם נשארים בתוכו; אסימון שנפתח בספרה או בסימן (17:00–20:00, 32°08׳, -530) מוקף LRE…PDF, כי בלי זה הסימנים שבין הספרות מתהפכים; אסימון שנפתח באות לטינית (LLU71, GND – 300 ft AGL) לא צריך LRE — האות היא L חזק והשאר מתיישר אחריה — ובלעדיו LibreOffice לא שובר אותו באמצע מילה בסוף שורה; אחרי כל אסימון כזה RLM;
+     (ג) כל מה שמחוץ לאסימון (עברית, רווחים, פיסוק, סוגריים) הוא ריצת RTL, כך שאין סימן ניטרלי בין שני כיוונים בלי עוגן (ה-RLM שאחרי כל אסימון). אסימון שמופיע ב-HTML בתוך <bdi dir='ltr'> / <span dir='ltr'> נכתב כיחידה אחת (גבולותיו נקבעו ב-output.js);
+     טקסט אחר נחלק אוטומטית (ltrSplit). סוגר ששני צדדיו לא באותו אסימון נשאר מחוץ לו. המפריד fs (" — ") נכתב כטקסט, לא כטאב עם קו מנחה. עמודי שלב ב׳ וכל שאר התאים בטופס לא משתמשים בזה */
+  const CTRL = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]/g;   // סימוני כיוון שהגיעו בקלט — מוסרים; הכיוון נקבע כאן
+  const GAP = /[\s.,:;/\\\-–—−°'"′″‘’“”+=%&@#_×·•()[\]{}*|!?~^<>]/, SIGN = /[+\-−]/;   // סימנים ניטרליים שמותר להם להחזיק שני חלקים לטיניים/מספריים באותו אסימון
+  const PLAIN_NUM = /^[0-9]+(?:[.,:/-][0-9]+)*[%°]?$/;
+  function ltrSplit(str) {
+    const c = Array.from(String(str == null ? "" : str).replace(CTRL, "")), n = c.length, out = [];
+    let text = "", i = 0;
+    const flush = () => { if (text) { out.push({ s: text, ltr: false }); text = ""; } };
+    while (i < n) {
+      if (!LAT.test(c[i])) { text += c[i++]; continue; }
+      let end = i, k = i + 1, sign = "";
+      if (text && SIGN.test(text[text.length - 1]) && (text.length === 1 || /[\s([{]/.test(text[text.length - 2]))) { sign = text[text.length - 1]; text = text.slice(0, -1); }   // סימן צמוד לפני מספר ("-530") נשאר איתו
+      for (;;) {
+        if (k < n && LAT.test(c[k])) { end = k++; continue; }
+        let g = k; while (g < n && GAP.test(c[g])) g++;
+        if (g > k && g < n && LAT.test(c[g])) { end = g; k = g + 1; continue; }
+        break;
+      }
+      const stack = []; let cut = -1;   // סוגריים: רק זוגות שנפתחים ונסגרים בתוך האסימון; אחרת האסימון נחתך לפני הסוגר
+      for (let q = i; q <= end; q++) { const ch = c[q]; if (ch === "(" || ch === "[") stack.push(q); else if (ch === ")" || ch === "]") { if (stack.length) stack.pop(); else { cut = q; break; } } }
+      if (cut < 0 && stack.length) cut = stack[0];
+      if (cut >= 0) { let e2 = cut - 1; while (e2 > i && !LAT.test(c[e2])) e2--; end = e2; }
+      while (end + 1 < n && /[°%]/.test(c[end + 1])) end++;   // יחידה צמודה אחרי מספר (45°, 80%)
+      flush();
+      out.push({ s: sign + c.slice(i, end + 1).join(""), ltr: true });
+      i = end + 1;
+    }
+    flush();
+    return out;
+  }
+  // HTML מצומצם -> פסקאות (מחרוזת XML): פסקה לכל <br>. o: {size, line, before (ריווח לפני שורה מודגשת כולה — כותרת בלוק, לא בשורה הראשונה)}. bdi/span עם dir='ltr' = אסימון מפורש; שאר הטקסט — ltrSplit
+  function robustParas(html, o) {
+    o = o || {};
+    const base = o.size || 22, ltrStack = [], paras = [];
+    let bold = !!o.bold, italic = false, small = false, runs = "", plain = false, any = false;
+    const rpr = rtl => "<w:rPr>" + FONT + (bold ? "<w:b/><w:bCs/>" : "") + (italic ? "<w:i/><w:iCs/>" : "") + (o.color ? '<w:color w:val="' + o.color + '"/>' : "") +
+      '<w:sz w:val="' + (small ? Math.max(16, base - 4) : base) + '"/><w:szCs w:val="' + (small ? Math.max(16, base - 4) : base) + '"/>' + (rtl ? "<w:rtl/>" : "") + "</w:rPr>";
+    // מספר "נקי" (ספרות עם נקודה / פסיק / נקודתיים / לוכסן / מקף בין ספרות, ואחריו ° או %: 412, 1.1, 20.10.2026, 050-0000001) נשאר ריצה נפרדת בלי w:rtl וללא תווי כיוון בטקסט — הסדר שלו נכון גם כך, וטקסט המסמך נשאר נקי למי שקורא אותו במכונה.
+    // אסימון שנפתח באות לטינית (LLU71, GND – 300 ft AGL, m/feet): ריצה בלי w:rtl ואחריה RLM; כל אסימון אחר (טווח עם –, מעלות/דקות/שניות, זוג מספרים עם פסיק ורווח, מספר עם סימן): נעטף LRE…PDF + RLM
+    const put = (t, ltr) => {
+      if (!t) return;
+      any = true; if (!bold && /\S/.test(t)) plain = true;
+      const mark = ltr && !PLAIN_NUM.test(t), lead = mark && /^[A-Za-z]/.test(t);   // lead: אסימון שנפתח באות לטינית — האותיות הן "L" חזק, ולכן הספרות והסימנים שבתוכו מתיישרים כ-LTR בלי LRE (ובלי שבירת שורה באמצע מילה ב-LibreOffice); רק RLM אחריו
+      runs += "<w:r>" + rpr(!ltr) + '<w:t xml:space="preserve">' + esc(lead ? t + RLM : mark ? LRE + t + PDF + RLM : t) + "</w:t></w:r>";
+    };
+    const text = (raw) => {
+      const t = decode(raw).replace(CTRL, "");
+      if (ltrStack.some(Boolean)) { const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t); put(m[1], false); put(m[2], true); put(m[3], false); }
+      else ltrSplit(t).forEach(p => put(p.s, p.ltr));
+    };
+    const endPara = () => {
+      if (any) paras.push(paraS(runs, { before: paras.length && !plain && o.before ? o.before : 0, after: 0, line: o.line || 245 }));
+      runs = ""; plain = false; any = false;
+    };
+    String(html).split(/(<[^>]+>)/).forEach(tok => {
+      if (!tok) return;
+      if (tok[0] !== "<") { text(tok); return; }
+      const tag = tok.toLowerCase();
+      if (/^<br\s*\/?>/.test(tag)) endPara();
+      else if (tag === "<b>") bold = true; else if (tag === "</b>") bold = !!o.bold;
+      else if (tag === "<i>") italic = true; else if (tag === "</i>") italic = false;
+      else if (tag === "<small>") small = true; else if (tag === "</small>") small = false;
+      else if (/^<(span|bdi)\b/.test(tag)) ltrStack.push(/dir=['"]ltr['"]/.test(tag));
+      else if (tag === "</span>" || tag === "</bdi>") ltrStack.pop();
+    });
+    endPara();
+    return paras.join("");
+  }
+
   const para = (runs, o) => {
     o = o || {};
     // o.tabEnd: טאב ימני עם קו מנחה בקצה השורה (twips מתחילת הפסקה). בפסקה מימין לשמאל "ימני" הוא קצה השורה (שמאל חזותי) — כך המרחק בשורת פריט נצמד לקצה (ראו htmlRuns)
@@ -166,8 +239,8 @@
     body.push(para("", { after: 80 }));
     const wl = (CONTENT_W * 0.40) | 0, wv = CONTENT_W - wl;
     body.push(tableXml([wl, wv], m.rows.map(r => ({ split: !!r.split, cells: [
-      cell(para(runsOf(r.n + ". " + r.label, { bold: true, size: 19 }), { after: r.sub ? 20 : 0 }) + (r.sub ? textPara(r.sub, { size: 14, color: "444444", after: 0 }) : ""), wl, r.split ? { fill: "EFEFEF", valign: "top" } : { fill: "EFEFEF" }),
-      cell(htmlPara(r.html, { size: 19, after: 0, line: 245, tabEnd: /class=['"]fs['"]/.test(r.html) ? wv - 200 : 0 }), wv)] }))));   // שורות פריט בשדה 8: הטאב הימני בקצה התא (רוחב התא פחות שולי התא)
+      cell(para(runsOf(r.n + ". " + r.label, { bold: true, size: 19 }), { after: r.sub ? 20 : 0 }) + (r.sub ? (LAT.test(r.sub) ? robustParas(esc(r.sub), { size: 14, color: "444444", line: 264 }) : textPara(r.sub, { size: 14, color: "444444", after: 0 })) : ""), wl, r.split ? { fill: "EFEFEF", valign: "top" } : { fill: "EFEFEF" }),
+      cell(robustParas(r.html, { size: 19, line: 245, before: r.n === 8 ? 60 : 0 }), wv)] }))));   // תא הערך: פסקה לכל שורה (<br>) ואסימונים לטיניים/מספריים עם כיוון מפורש (robustParas) — בכל שדות הטופס. הערת התווית (sub) עם אותיות/ספרות לטיניות — באותו מנגנון, אותו טקסט בדיוק
     body.push(htmlPara((m.attachLine || "<b>חובה לצרף מפה/תצ״א</b>") + "<br>" + esc(m.mailLine || ""), { size: 20, before: 100 }));
     body.push(textPara(m.formFooter || "", { size: 16, color: "555555" }));
 
@@ -378,5 +451,5 @@
     return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   }
 
-  return { build, buildRecheck, buildSora, pack, runsOf, htmlRuns, sClean, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
+  return { build, buildRecheck, buildSora, pack, runsOf, htmlRuns, sClean, ltrSplit, robustParas, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
 });

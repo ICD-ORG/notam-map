@@ -3467,11 +3467,12 @@ try {
     }
     await page.setViewportSize({ width: 1280, height: 1000 });
 
-    /* ---- ב. שדה 8 ב-Word (הקובץ שנשמר בדרייב): כותרות מודגשות, פריט בפסקה אחת עם טאב ימני בקצה השורה (בלי טבלה בתוך התא), והטקסט והמספור כפי שבמסך ---- */
-    { const cellX = doc.split("<w:tc>").find(c => c.includes("מכשולים ותשתיות בתוך האזור")) || "";
-      const headRun = cellX.split("</w:r>").find(r => r.replace(/<[^>]+>/g, "").includes("מכשולים ותשתיות בתוך האזור")) || "", cellPlain = cellX.replace(/<[^>]+>/g, "").replace(BID, "");
-      let at = 0, inOrder = lg.rows.length > 0; lg.rows.forEach(r => { const i = cellPlain.indexOf(r.fnT + r.fdT, at); if (i < 0) inOrder = false; else at = i + 1; });
-      check("רשימת מכשולים ב-Word: כותרת קבוצה מודגשת, טאב ימני עם קו מנחה בקצה התא, טאב אחד לכל פריט, בלי טבלה בתוך התא, והמספור והמרחקים כפי שבמסך ובאותו סדר", !!cellX && /<w:b\/>/.test(headRun) && /<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="\d+"\/><\/w:tabs>/.test(cellX) && (cellX.match(/<w:tab\/>/g) || []).length === nItems && !/<w:tbl>/.test(cellX) && inOrder, JSON.stringify([!!cellX, (cellX.match(/<w:tab\/>/g) || []).length, nItems, inOrder])); }
+    /* ---- ב. שדה 8 ב-Word (הקובץ שנשמר בדרייב): כותרות מודגשות, כל פריט בפסקה משלו — ״מספר ושם — מרחק״ בלי טאב ובלי קו מנחה (בלי טבלה בתוך התא), והטקסט והמספור כפי שבמסך ---- */
+    { const cellX = doc.split("<w:tc>").find(c => c.includes("מכשולים ותשתיות בתוך האזור")) || "", pars = cellX.split("<w:p>").slice(1);
+      const headPar = pars.find(p => p.replace(/<[^>]+>/g, "").replace(BID, "").includes("מכשולים ותשתיות בתוך האזור")) || "", parText = p => p.replace(/<[^>]+>/g, "").replace(BID, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&apos;/g, "'").replace(/\s+/g, " ").trim();
+      const texts = pars.map(parText); let at = 0, inOrder = lg.rows.length > 0, own = lg.rows.length > 0;
+      lg.rows.forEach(r => { const want = (r.fnT + " — " + r.fdT).replace(/\s+/g, " ").trim(), i = texts.indexOf(want, at); if (i < 0) { inOrder = false; own = false; } else at = i + 1; });
+      check("רשימת מכשולים ב-Word: כותרת קבוצה מודגשת, כל פריט בפסקה משלו (מספר ושם — מרחק), בלי טאב ובלי קו מנחה ובלי טבלה בתוך התא, והמספור והמרחקים כפי שבמסך ובאותו סדר", !!cellX && /<w:b\/>/.test(headPar) && !/<w:tab\/>|<w:tabs>|w:leader/.test(cellX) && !/<w:br\/>/.test(cellX) && !/<w:tbl>/.test(cellX) && inOrder && own, JSON.stringify([!!cellX, /<w:tab\/>/.test(cellX), nItems, inOrder])); }
     await ctx.close();
   }
   /* DECL-LIST-END */
