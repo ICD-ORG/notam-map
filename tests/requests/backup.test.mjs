@@ -315,6 +315,21 @@ test("who: רווחים מכווצים, נחתך ל-60 תווים (בלי לחצ
   const a = mk(null, { ensureRid: async () => RID, who: async () => "אסינכרוני" }); await a.bk.backupFiles([F("a.docx")], "v"); assert.equal(a.log[0].payload.who, "אסינכרוני");
 });
 
+test("place (שם הקובץ: <שם המבקש> - <מקום> - <תאריך>): נשלח רק כשיש, מרווחים מכווצים, נחתך ל-60 תווים בלי לחצות זוג חלופי; בלי מקום המטען זהה לקודם; ctx.place נשלח כמות שהוא (נקבע בלחיצה)", async () => {
+  const none = mk(); await none.bk.backupFiles([F("a.docx")], "v");
+  assert.ok(!("place" in none.log[0].payload), "בלי מקום — אין שדה place"); assert.deepEqual(Object.keys(none.log[0].payload).sort(), ["b64", "day", "mime", "name", "rid", "who"]);
+  const p = mk(null, { place: () => "  קיבוץ \n  עין   גב  " }); await p.bk.backupFiles([F("a.docx")], "v");
+  assert.equal(p.log[0].payload.place, "קיבוץ עין גב"); assert.deepEqual(Object.keys(p.log[0].payload).sort(), ["b64", "day", "mime", "name", "place", "rid", "who"]);
+  const long = "ב".repeat(59) + "😀😀😀"; const t = mk(null, { place: long }); await t.bk.backupFiles([F("a.docx")], "v");
+  assert.equal(Array.from(t.log[0].payload.place).length, 60); assert.ok(!/[\ud800-\udbff]$/.test(t.log[0].payload.place));
+  const e = mk(null, { place: "   " }); await e.bk.backupFiles([F("a.docx")], "v"); assert.ok(!("place" in e.log[0].payload), "מקום ריק — לא נשלח");
+  const a = mk(null, { place: async () => "אסינכרוני" }); await a.bk.backupFiles([F("a.docx")], "v"); assert.equal(a.log[0].payload.place, "אסינכרוני");
+  // ctx: נשלח כפי שנקבע בלחיצה, גם אם ה-accessor אומר משהו אחר; בלי ctx.place — אין שדה (לא נופלים ל-accessor של בקשה אחרת)
+  const c = mk(null, { place: () => "מקום אחר" }); await c.bk.backupFiles([F("a.docx")], "v", { rid: RID, who: "מבקש", place: " חיפה ", day: DAY });
+  assert.deepEqual([c.log[0].payload.who, c.log[0].payload.place], ["מבקש", "חיפה"]);
+  const c2 = mk(null, { place: () => "מקום אחר" }); await c2.bk.backupFiles([F("a.docx")], "v", { rid: RID, who: "מבקש", day: DAY }); assert.ok(!("place" in c2.log[0].payload));
+});
+
 test("reset: מנקה כפילויות (העלאה חוזרת), ומבטל קריאה בעיצומה — היא מסתיימת ב-reset ולא נרשמת", async () => {
   const { bk, log } = mk();
   await bk.backupFiles([F("a.docx")], "v"); bk.reset();
@@ -402,9 +417,9 @@ test("מגבלות: כל הודעה אומרת להמתין (או מה לעשו�
   assert.match(B.MSG.rate_writes_hour, /מספר הקבצים/); assert.match(B.MSG.rate_bytes_hour, /נפח/);
   assert.match(B.MSG.rate, /מגבלת הגיבוי/); assert.match(B.MSG.backup_full, /מלאה/);   // ה-e2e מצפה לשתי המחרוזות בהודעות הכלליות
   assert.notEqual(B.MSG.backup_full_same, B.MSG.backup_full); assert.ok(!/מלאה/.test(B.MSG.backup_full_same), "גלישת שם ≠ תיקייה מלאה");
-  // backup_full_same: שם תיקיית הגיבוי הוא ״<שם המבקש> — <תאריך>״ (Code.gs backupFile: base = who + ' — ' + day; who = שדה ״שם המבקש״ או שם החשבון), לא שם האתר — לכן ההודעה אינה מורה לשנות את שם האתר, ואומרת מה באמת קרה ולמי לפנות
-  assert.equal(B.MSG.backup_full_same, "יש יותר מדי בקשות עם אותו שם מבקש ואותו תאריך — פנו לתמיכה."); assert.ok(!/שם האתר|שנו/.test(B.MSG.backup_full_same), "אין עצה לשנות את שם האתר");
-  { const gs = (await import("node:fs")).readFileSync(path.join(ROOT, "apps-script/Code.gs"), "utf8"); assert.ok(/var base = who \+ ' — ' \+ dd/.test(gs) && /var who = backupText_\(typeof r\.who === 'string' \? r\.who : ''/.test(gs), "Code.gs: שם התיקייה = who + תאריך (לא שם האתר)"); assert.ok(!/siteName|site_name/.test(gs.slice(gs.indexOf("backupFile: function"), gs.indexOf("backupFile: function") + 9000)), "backupFile אינו משתמש בשם האתר"); }
+  // backup_full_same: שם תיקיית הגיבוי הוא ״<שם המבקש> - <מקום> - <dd.mm.yy>״ (Code.gs backupFile: backupBase_(who, place, dd); who = שדה ״שם המבקש״ או שם החשבון; המקום והתאריך נקבעים בתחילת הבקשה ואינם משתנים בעריכה) — לכן ההודעה אינה מורה לשנות את שם האתר, ואומרת מה באמת קרה ולמי לפנות
+  assert.equal(B.MSG.backup_full_same, "יש יותר מדי בקשות עם אותו שם מבקש, אותו מקום ואותו תאריך — פנו לתמיכה."); assert.ok(!/שם האתר|שנו/.test(B.MSG.backup_full_same), "אין עצה לשנות את שם האתר");
+  { const gs = (await import("node:fs")).readFileSync(path.join(ROOT, "apps-script/Code.gs"), "utf8"); assert.ok(/var base = backupBase_\(who, place, dd\)/.test(gs) && /var who = backupText_\(typeof r\.who === 'string' \? r\.who : ''/.test(gs) && /var place = backupText_\(typeof r\.place === 'string' \? r\.place : ''/.test(gs), "Code.gs: שם התיקייה = שם המבקש - מקום - תאריך הבקשה (לא שם האתר החופשי ולא תאריך הטיסה)"); assert.ok(!/siteName|site_name/.test(gs.slice(gs.indexOf("backupFile: function"), gs.indexOf("backupFile: function") + 9000)), "backupFile אינו משתמש בשם האתר"); }
   // מגבלות שעתיות (ספירה לפי שעה שעונית בשרת: readRateHit_ / backupNewKey_ — Math.floor(now / 3600000)): ההמתנה עד שעה, לא ״מעט״
   for (const k of ["rate_calls", "rate_new", "rate_writes_hour", "rate_bytes_hour"]) { assert.match(B.MSG[k], /המתינו עד שעה/, k + ": ההמתנה עד שעה"); assert.ok(!/מעט/.test(B.MSG[k]), k + ": בלי ״מעט״"); }
   for (const k of ["rate_writes_day", "rate_bytes_day"]) assert.match(B.MSG[k], /בעוד כמה שעות/, k);

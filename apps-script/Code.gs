@@ -3,13 +3,13 @@
  * שרת בקשות הטיסה של הארגון הישראלי לרחפנים — Google Apps Script (רץ בחשבון של הבעלים).
  *  - התחברות נפרדת בשם משתמש וסיסמה (לא קשורה לשער חברי האתר).
  *  - ניהול משתמשים: הוספה, חסימה/ביטול חסימה, איפוס סיסמה, החלפת סיסמה עצמית, מחיקה — הכול נאכף כאן, בשרת, בכל קריאה.
- *  - שמירת קבצי הבקשה (Word, KML, תמונות) בדרייב, בתיקייה "<מקום> — <תאריך>" שנפרדת לפי סוג החשבון: "הארגון" (בקשות הארגון), "מטיסים/<משתמש>" (בקשות מטיסים עצמאיים).
+ *  - שמירת קבצי הבקשה (Word, KML, תמונות) בדרייב, בתיקייה "<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>" שנפרדת לפי סוג החשבון: "הארגון" (בקשות הארגון), "מטיסים/<משתמש>" (בקשות מטיסים עצמאיים).
  *  - הפרדה בין חשבון ארגוני (org=true: מנהלים, ומשתמשים שהמנהל הוסיף ידנית) לבין מטיס עצמאי (org=false: נרשם עם כרטיס): הארגון שולח בשם הארגון, מטיס שולח בשם הגורם שהצהיר עליו.
  *  - יומן בקשות: מי שמר ושלח מה ומתי (קובץ _יומן בקשות.json בתיקיית הבקשות), עם סוג כל בקשה (kind) — המנהל רואה את כולם.
  *  - שליחה במייל, עם הקבצים מהתיקייה: למשרד נוטאם (הכתובות הקבועות מפמ"ת א-11 סעיף 6(א) בלבד) או רק למבקש עצמו.
  *    המבקש = המשתמש המחובר, בכתובת המייל ששמורה אצלו (נרשמה ואומתה בקוד). כתובת הארגון (CFG.ADMIN_COPY_TO) מקבלת עותק: סמוי (BCC) ממטיס עצמאי, גלוי (CC) מחשבון ארגוני בכל שליחה (חיה, בדיקה ו״לעצמי״; אם אינה כתובת המשתמש עצמו).
  *  - "הבקשות שלי" (myRequests), טעינת בקשה שנשמרה (getRequest) ושמירת דוח בדיקה חוזרת בתת-תיקייה של הבקשה (saveRecheck) — פעולות נוספות בלבד, השמירה והשליחה אינן משתנות.
- *  - גיבוי מלא (backupFile): כל קובץ שהדף בונה ומורידים (Word, KML, תמונות, JSON, ZIP, דוחות…) נשמר גם בעץ גיבוי נפרד בדרייב — "גיבוי 01012027" ← "רישום בקשות טיסה" ← "<שם המבקש> — <dd.mm.yyyy>" לכל בקשה.
+ *  - גיבוי מלא (backupFile): כל קובץ שהדף בונה ומורידים (Word, KML, תמונות, JSON, ZIP, דוחות…) נשמר גם בעץ גיבוי נפרד בדרייב — "גיבוי 01012027" ← "רישום בקשות טיסה" ← "<שם המבקש> - <מקום> - <dd.mm.yy>" לכל בקשה (אותו שם כמו תיקיית הבקשה).
  *    העץ נוצר לצד תיקיית הבקשות (תחת CFG.BACKUP_PARENT_FOLDER_ID אם הוגדר, ואחרת תחת תיקיית האב שלה — והוא יורש את השיתוף שלה: חובה לבדוק בפריסה, ראו README), לא בתוכה: שמירה, שליחה, "הבקשות שלי" ובדיקה חוזרת לא מגיעות אליו, שום מייל לא מצרף ממנו קובץ, ומטיס לא מקבל ממנו מזהה או קישור ולא יכול לקרוא, לרשום או למחוק בו דבר.
  *    גרסאות נשמרות (קובץ ששונה מקבל "(גרסה N)" ולא נדרס), בייטים זהים לא נכתבים פעמיים (גיבוב sha256), ושום דבר לא נשלח לפח ולא נמחק. תיקיית הבקשה נמצאת לפי ה-rid (זיכרון במטמון וב-Script Properties, מאומת מול הדרייב), ועלות כל קריאה חסומה מפני שהיא רצה תחת נעילת הסקריפט הכללית. פריסת השרת צריכה להקדים את פרסום הדף (שרת שלא נפרס מחדש מחזיר bad_action והדף לא מוריד).
  * התקנה: ראו apps-script/README.md. הקוד אינו מכיל סיסמאות או מזהים סודיים; הם נשמרים ב-Script Properties בלבד.
@@ -50,14 +50,14 @@ var CFG = {
   MAX_COPIES_PER_HOUR_ALL: 120,  // ... ובסך הכול לכל המערכת (לא נמוכה מ-60: עיון בעותקים הוא הפעולה השכיחה, ומאה מטיסים לא אמורים לחסום זה את זה)
   MAX_SEND_ATTEMPTS_PER_HOUR: 40, // ניסיונות שליחה שהגיעו עד MailApp (גם כושלים) לכל משתמש — שליחה שנכשלה אינה צורכת את הדליים למעלה, אבל לולאת ניסיונות לא תציף את היומן
   MAIL_QUOTA_RESERVE: 20,        // רזרבה במכסת המיילים היומית של גוגל (נמענים) שעותקים אינם צורכים — כדי שהשליחה האמיתית למשרד וקודי ההרשמה לא יורעבו
-  FEATURES: ['sendTarget', 'orgSplit', 'advView', 'myRequests', 'recheck'],      // יכולות שהשרת מדווח עליהן ללקוח (שרת ישן לא מדווח — והלקוח משבית "שלח רק לעצמי"; בלי orgSplit הלקוח גוזר את סוג החשבון מ-role ואינו שולח שם שולח; בלי advView אין שדה adv והלקוח נשאר עם ברירת המחדל לפי סוג החשבון; בלי myRequests אין "הבקשות שלי" (myRequests/getRequest); בלי recheck אין בדיקה חוזרת (saveRecheck))
+  FEATURES: ['sendTarget', 'orgSplit', 'advView', 'myRequests', 'recheck', 'mailSkipsCoord', 'clientLog'],      // יכולות שהשרת מדווח עליהן ללקוח (שרת ישן לא מדווח — והלקוח משבית "שלח רק לעצמי"; בלי orgSplit הלקוח גוזר את סוג החשבון מ-role ואינו שולח שם שולח; בלי advView אין שדה adv והלקוח נשאר עם ברירת המחדל לפי סוג החשבון; בלי myRequests אין "הבקשות שלי" (myRequests/getRequest); בלי recheck אין בדיקה חוזרת (saveRecheck); בלי mailSkipsCoord הלקוח אינו שומר את טופס התיאומים בתיקיית הבקשה — כי שרת ישן היה מצרף אותו למייל למשרד נוטאם (folderFiles_ מדלג עליו רק בשרת החדש))
   MAX_MAIL_BYTES: 24 * 1024 * 1024,
   LOG_NAME: '_יומן בקשות.json',
   LOG_MAX: 2000,           // יעד רך: מעבר לכך נמחקות רק הישנות ביותר שלא נשלחו חי ולא נגעו בהן LOG_KEEP_DAYS ימים; כשהכול מוגן היומן פשוט גדל
   LOG_KEEP_DAYS: 30,       // בקשה שלא נשלחה חי ושונתה/נשלחה לעצמה בתקופה הזו לעולם אינה נמחקת בגיזום (של אף משתמש)
   MAX_NEW_FOLDERS_PER_HOUR: 30,  // תקרת תיקיות בקשה חדשות למשתמש בשעה — מונע הצפה של הדרייב והיומן
   // --- תקרות אחסון (saveFile / saveBegin): מטיס אחד לא ממלא את הדרייב של הבעלים, לא מנפח את היומן ולא מאט את השרת (נעילת הסקריפט) לאחרים. מנהל פטור מהמכסות האישיות (לא מהתקרות לתיקייה).
-  MAX_FOLDER_FILES: 12,          // קבצי בקשה (Word, KML, תמונות, JSON) בתיקייה אחת — הלקוח כותב 7 (Word, KML, 4 תמונות, JSON); סימוני "נשלח — ....txt" אינם נספרים
+  MAX_FOLDER_FILES: 12,          // קבצי בקשה (Word, KML, תמונות, JSON) בתיקייה אחת — הלקוח כותב עד 9 (Word, KML, 4 תמונות, JSON, נוהל סיכונים SORA וטופס תיאומים); סימוני "נשלח — ....txt" אינם נספרים
   MAX_FOLDER_BYTES: 24 * 1024 * 1024,   // נפח כולל של קבצי הבקשה בתיקייה — לא מעל תקרת המייל (MAX_MAIL_BYTES): בקשה גדולה יותר לא תישלח בכל מקרה
   // הדף מעלה לדרייב אוטומטית בכל פעם שהבקשה הופכת מוכנה (saveBegin + 7-8 קבצים + saveEnd, ושמירה חוזרת מוחקת את הקודמים — הקבצים בתיקייה לא מצטברים), ולכן נפח השעה והיום מוגדר לפי מחזורים:
   // מחזור שמגיע לתקרת התיקייה (24MB, המקסימום האפשרי) × 5 מחזורים × 3 בקשות בשעה = 360MB ≤ 400MB; ו-10 בקשות × 4 מחזורים ביום = 960MB ≤ 1000MB. (בגודל טיפוסי, כ-10–15MB למחזור: ארבע תמונות 1280×960 + Word + KML, אלה 26–40 מחזורים בשעה)
@@ -70,6 +70,10 @@ var CFG = {
   MAX_MYREQ_ROWS: 50,            // שורות ב"הבקשות שלי" (החדשות ביותר)
   MAX_MYREQ_ROWS_ADMIN: 100,     // ... למנהל (כולל all / user)
   MAX_MYREQ_PER_HOUR: 60,        // קריאות myRequests בשעה לכל משתמש
+  // --- יומן תקלות מהדף (clientLog): הדף מדווח שהכנת טיוטה / שליחה / שמירה נכשלה — כדי שהסיבה תהיה גלויה לבעל המערכת בלי לשאול את המטיס מה הוצג לו. שורה לכל תקלה בקובץ טקסט אחד בתיקייה הראשית
+  CLIENT_LOG_NAME: '_יומן תקלות בדף.txt',
+  MAX_CLIENT_LOGS_PER_HOUR: 30,  // דיווחים בשעה לכל משתמש (מעבר לכך מתעלמים בשקט)
+  CLIENT_LOG_MAX_CHARS: 60000,   // גודל הקובץ: כשחורגים נמחקות השורות הישנות
   MAX_RECORD_BYTES: 600000,      // גודל מרבי של קובץ "נתוני הבקשה" ש-getRequest מוכנה לקרוא (תחת הנעילה)
   MAX_RECORD_SCAN_FILES: 80,     // כמה קבצים בתיקיית הבקשה getRequest סורקת בחיפוש קובץ נתוני הבקשה (תיקייה מנופחת לא נסרקת עד הסוף)
   MAX_RECORD_READS_PER_HOUR: 30, // קריאות getRequest בשעה לכל משתמש (מנהל פטור)
@@ -81,8 +85,9 @@ var CFG = {
   // --- גיבוי מלא (backupFile). עץ נפרד לצד תיקיית הבקשות (תחת ההורה הראשון של ROOT_FOLDER_ID, ובלעדיו תחת שורש הדרייב של הבעלים) — לעולם לא בתוכה, ולכן requestFolder_ דוחה אותו (bad_folder בכל פעולת בקשה).
   // כל הקבועים כאן "נדיבים אבל סופיים": מטיס רגיל לא מתקרב אליהם; הם נועדו לעצור לולאה או התעללות לפני שהדרייב של הבעלים מתמלא. מנהל פטור מתקרות הקצב והתקציבים האישיים — לא מתקרות התיקייה.
   BACKUP_FOLDER_NAME: 'גיבוי 01012027',         // תיקיית הגיבוי (נוצרת לפי דרישה, ללא כפילויות; תיקייה שבפח מדולגת)
-  BACKUP_REGISTRY_NAME: 'רישום בקשות טיסה',     // בתוכה: תיקייה לכל בקשה, "<שם המבקש> — <dd.mm.yyyy>" (שם מתנגש: " (2)", " (3)"…)
+  BACKUP_REGISTRY_NAME: 'רישום בקשות טיסה',     // בתוכה: תיקייה לכל בקשה, "<שם המבקש> - <מקום> - <dd.mm.yy>" (שם מתנגש: " (2)", " (3)"…)
   BACKUP_WHO_MAX: 60,             // אורך שם המבקש בשם התיקייה (אחרי ניקוי); ריק — שם החשבון המחובר
+  BACKUP_PLACE_MAX: 60,           // אורך המקום בשם התיקייה (אחרי ניקוי); ריק (לקוח ישן, או בקשה בלי מקום) — השם בלי מקום
   BACKUP_DAYS_BACK: 3,            // התאריך (day) מותר עד כך ימים אחורה ...
   BACKUP_DAYS_FWD: 1,             // ... ועד כך ימים קדימה, לפי שעון ישראל — בקשה שהתחילה לפני חצות ממשיכה אחריו, ותאריך שרירותי נדחה (bad_day)
   BACKUP_PARENT_FOLDER_ID: '',    // ריק = ההורה הראשון של ROOT_FOLDER_ID (ובלעדיו שורש הדרייב). אחרת: מזהה תיקייה פרטית של הבעלים שבה ייווצר עץ הגיבוי — חייבת להיות מחוץ לעץ הבקשות (ROOT_FOLDER_ID ומה שבתוכו) ולא משותפת מעבר לבעלים; ראו README, "בדיקת שיתוף" — הדבקת Code.gs חדש מאפסת אותו לריק: אם הגדרתם, מחזירים (README, "עדכון גרסת השרת", שלב 4)
@@ -1036,6 +1041,7 @@ var ACTIONS = {
     var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
     var name = cleanFolderName_(r.folderName);
     if (!name) return { ok: false, error: 'bad_name' };
+    var twin = typeof r.twin === 'string' ? cleanFolderName_(r.twin) : '';      // לא חובה: מפתח הכפילות "<מקום> — <תאריך הפעילות>" (ראו sendRequest). שם התיקייה הוא "<שם המבקש> - <מקום> - <תאריך הבקשה>" ואינו נושא את תאריך הפעילות; לקוח ישן לא שולח ו-base משמש כמו קודם
     var rid = String(r.rid || '');
     if (!/^[a-f0-9]{16,64}$/.test(rid)) return { ok: false, error: 'bad_rid' };
     var log = readLog_(), entry = findByRid_(log, rid), folder = null, t = now_(), unique, parentId;
@@ -1065,7 +1071,7 @@ var ACTIONS = {
       var old = folder.getFiles();
       while (old.hasNext()) { var of = old.next(); if (REQ_FILE_RE_.test(of.getName())) of.setTrashed(true); }   // אין שאריות מגרסה קודמת (שם אחר) שיצורפו בטעות
     }
-    entry.id = folder.getId(); entry.name = unique; entry.base = name; entry.parent = parentId; entry.saved = t; entry.lastUser = a.name; entry.ready = false; entry.readyAt = 0;
+    entry.id = folder.getId(); entry.name = unique; entry.base = name; if (twin) entry.twin = twin; entry.parent = parentId; entry.saved = t; entry.lastUser = a.name; entry.ready = false; entry.readyAt = 0;
     writeLog_(log, entry.id);
     // השם בדרייב ייחודי בתוך תיקיית האב, אבל מטיס רגיל מקבל בחזרה שם שחושב מהבקשות שלו בלבד — סיומת "(2)" שנגרמה מבקשה של מישהו אחר (למשל בעל קודם של אותו שם משתמש, שנמחק
     // והתיקייה האישית שלו נשארה) הייתה מגלה לו שקיימת בקשה כזו. קישור התיקייה בדרייב מוחזר למנהל בלבד: למטיס אין גישה אליה
@@ -1148,8 +1154,9 @@ var ACTIONS = {
       if (liveSentAt_(entry)) return { ok: false, error: 'already_sent', sentAt: liveSentAt_(entry) };
       // אותו מקום ותאריך שכבר נשלחו חי מבקשה אחרת של אותו מבקש (למשל אחרי רענון הדף, כשמזהה הבקשה אבד) — גם זו כפילות אפשרית למשרד נוטאם.
       // רק של אותו מבקש (entry.user): מטיסים שונים הם בקשות שונות ולגיטימיות, ומטיס לעולם לא מקבל הודעה או שעה על שליחה של מטיס אחר
-      var base = entry.base || entry.name, twin = 0;
-      log.forEach(function (e) { if (e.id !== entry.id && e.user === entry.user && (e.base || e.name) === base) twin = Math.max(twin, liveSentAt_(e)); });
+      // המפתח: twin (מקום + תאריך הפעילות, ששולח הדף) ואם אין — base (בקשה ישנה, או לקוח ישן: שם התיקייה היה אז "<מקום> — <תאריך הפעילות>", ולכן שני הסוגים משווים באותו פורמט). שם התיקייה החדש כולל את תאריך הבקשה ולא את תאריך הפעילות, ולכן אינו מתאים להשוואה הזו
+      var base = entry.twin || entry.base || entry.name, twin = 0;
+      log.forEach(function (e) { if (e.id !== entry.id && e.user === entry.user && (e.twin || e.base || e.name) === base) twin = Math.max(twin, liveSentAt_(e)); });
       if (twin) return { ok: false, error: 'already_sent', sentAt: twin, similar: true };
     }
 
@@ -1206,6 +1213,23 @@ var ACTIONS = {
     } catch (e4) { /* הסימון אינו חיוני */ }
     // כתובת הארגון לא מוחזרת ללקוח אלא לחשבון ארגוני (to/cc של מטיס מכילים רק את כתובת המבקש וכתובות משרד נוטאם; ה-BCC לא מוחזר). adminCopy = כתובת הארגון בין הנמענים (בכל תפקיד)
     return { ok: true, mode: mode, target: target, to: shownTo, cc: shownCc, adminCopy: [].concat(plan.to, plan.cc, plan.bcc).some(function (x) { return String(x).toLowerCase() === orgA; }), from: sender, files: c.names, sentAt: t };
+  },
+
+  // יומן תקלות מהדף: דיווח אחד על תקלה בהכנת טיוטה / שליחה / שמירה / ZIP. הוא רק כותב שורה לקובץ טקסט בתיקייה הראשית — לא קורא, לא משנה ולא שולח דבר אחר. כל שדה נחתך ומנוקה משורות חדשות; מוגבל בקצב (לכל משתמש) ובגודל (הישן נמחק).
+  // תיעוד בלבד: חריגה או חריגת קצב אינן מחזירות שגיאה לדף (הדף ממילא אינו ממתין לתשובה)
+  clientLog: function (r) {
+    var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
+    if (readRateHit_('clog', a.name, CFG.MAX_CLIENT_LOGS_PER_HOUR)) return { ok: true, logged: false };
+    var clean = function (v, n) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f]+/g, ' ').slice(0, n); };
+    var stage = ({ draft: 1, send: 1, save: 1, zip: 1, backup: 1 })[String(r.stage)] === 1 ? String(r.stage) : 'other';
+    var line = [Utilities.formatDate(new Date(now_()), 'Asia/Jerusalem', 'yyyy-MM-dd HH:mm:ss'), clean(a.name, 40), stage, clean(r.code, 60), clean(r.msg, 300), clean(r.ua, 160)].join(' | ');
+    try {
+      var root = DriveApp.getFolderById(CFG.ROOT_FOLDER_ID), it = root.getFilesByName(CFG.CLIENT_LOG_NAME), f = it.hasNext() ? it.next() : null;
+      var text = (f ? String(f.getBlob().getDataAsString('UTF-8')).replace(/\s+$/, '') + '\n' : '') + line + '\n';
+      while (text.length > CFG.CLIENT_LOG_MAX_CHARS) { var k = text.indexOf('\n'); if (k < 0 || k >= text.length - 1) break; text = text.slice(k + 1); }
+      if (f) f.setContent(text); else root.createFile(CFG.CLIENT_LOG_NAME, text, 'text/plain');
+      return { ok: true, logged: true };
+    } catch (err) { return { ok: true, logged: false }; }
   },
 
   // ----- שלב ב׳: "הבקשות שלי" ובדיקה חוזרת. רק מוסיפות פעולות: שמירה ושליחה (saveBegin / saveFile / saveEnd / sendRequest) לא נוגעות בשום שדה או קובץ שהפעולות האלה כותבות -----
@@ -1298,7 +1322,7 @@ var ACTIONS = {
   },
 
   // ----- גיבוי מלא: כל קובץ שהדף בונה נשמר גם בעץ גיבוי נפרד בדרייב. בקשה: { token, rid, who, day, name, mime, b64 } (mime מתעלמים ממנו — הסוג נקבע בשרת לפי הסיומת). -----
-  // המיקום: <CFG.BACKUP_PARENT_FOLDER_ID, ואם ריק — ההורה הראשון של ROOT_FOLDER_ID, ובלעדיו שורש הדרייב> / BACKUP_FOLDER_NAME / BACKUP_REGISTRY_NAME / "<who> — <dd.mm.yyyy>" — מחוץ לעץ הבקשות, ולכן requestFolder_ דוחה כל תיקייה בו
+  // המיקום: <CFG.BACKUP_PARENT_FOLDER_ID, ואם ריק — ההורה הראשון של ROOT_FOLDER_ID, ובלעדיו שורש הדרייב> / BACKUP_FOLDER_NAME / BACKUP_REGISTRY_NAME / "<who> - <place> - <dd.mm.yy>" (place לא חובה) — מחוץ לעץ הבקשות, ולכן requestFolder_ דוחה כל תיקייה בו
   // (saveFile / saveEnd / sendRequest / getRequest / saveRecheck מחזירות bad_folder), המייל מצרף רק מתיקיות בקשה, ו-myRequests / היומן אינם יודעים עליו. אין פעולה שמוחקת, מפרטת או קוראת ממנו — לאף מטיס.
   // מי רואה את העץ נקבע בשיתוף של תיקיית ההורה, שהעץ יורש — לא בקוד. בדיקת שיתוף חובה בפריסה: README, "בדיקת שיתוף".
   // תיקיית הבקשה נמצאת לפי ה-rid: קודם הזיכרון (rid ← מזהה תיקייה, מטמון ו-Script Properties; מאומת ב-getFolderById + ה-rid בתיאור), ורק כשאין — חיפוש לפי שם, חסום: "<שם>", "<שם> (2)"… עד BACKUP_MAX_CANDIDATES (בלי סריקת הרישום כולו).
@@ -1327,7 +1351,8 @@ var ACTIONS = {
       // base64 תקני בלבד: אלף-בית, ריפוד רק בסוף, ואורך שהוא כפולה של 4. Utilities.base64Decode האמיתי עלול לזרוק על אורך אחר (וההדמיה מפענחת בסלחנות), ולכן הבדיקה כאן — דטרמיניסטית, לפני כל פענוח וכל קריאת דרייב, ועם bad_file ולא backup_failed. בלי סבלנות לרווחים (כמו saveRecheck)
       if (!b64 || b64.length > CFG.MAX_FILE_B64 || b64.length % 4 !== 0 || !/^[A-Za-z0-9+\/]+={0,2}$/.test(b64)) return backupErr_('bad_file', 'הקובץ ריק, גדול מדי או אינו תקין');
       var who = backupText_(typeof r.who === 'string' ? r.who : '', CFG.BACKUP_WHO_MAX) || backupText_(a.name, CFG.BACKUP_WHO_MAX) || CFG.SENDER_FALLBACK;
-      var base = who + ' — ' + dd, cache = CacheService.getScriptCache(), ownerKey = 'bko:' + sha256Hex_(rid).slice(0, 24);
+      var place = backupText_(typeof r.place === 'string' ? r.place : '', CFG.BACKUP_PLACE_MAX);      // לא חובה (לקוח ישן לא שולח): בלעדיו התיקייה "<שם המבקש> - <dd.mm.yy>"
+      var base = backupBase_(who, place, dd), cache = CacheService.getScriptCache(), ownerKey = 'bko:' + sha256Hex_(rid).slice(0, 24);
       // שכבת הגנה נוספת (מיטב המאמץ, עד 6 שעות — המטמון אינו מתמיד): מזהה בקשה שכבר נפתח בידי חשבון אחר נדחה בלי שום קריאת דרייב, גם כשהתווית who שונה.
       // הבדיקה המתמדת היא ה-acct בתיאור התיקייה למטה (גם כשהתיקייה נמצאה לפי הזיכרון ולא לפי השם). מנהל פטור
       var owner = cache.get(ownerKey);
@@ -1425,7 +1450,7 @@ function readRateHit_(kind, name, limit) {
 function readRateErr_() { return { ok: false, error: 'rate', scope: 'user', kind: 'read', message: 'יותר מדי פעולות בשעה האחרונה — נסו שוב בעוד זמן מה' }; }
 // מספר שלם 0..99999 (ספירת ממצאים מהלקוח); כל ערך אחר (טקסט, שלילי, NaN, אובייקט) הופך ל-0
 function cleanCount_(v) { return (typeof v === 'number' && v >= 0) ? Math.min(Math.floor(v), 99999) : 0; }
-var RECORD_SUFFIX_ = ' — נתוני הבקשה.json';   // כמו שהדף כותב אותו: "<מקום> — <תאריך> — נתוני הבקשה.json" (מקף ארוך)
+var RECORD_SUFFIX_ = ' — נתוני הבקשה.json';   // כמו שהדף כותב אותו: "<שם המבקש> - <מקום> - <תאריך הבקשה> — נתוני הבקשה.json" (הסיומת במקף ארוך; הבסיס שלפניה במקף רגיל — השרת בודק רק את הסיומת)
 // קובץ נתוני הבקשה בתיקייה: בדיוק אחד ששמו מסתיים ב-RECORD_SUFFIX_, בין MAX_RECORD_SCAN_FILES הקבצים הראשונים (ילדים ישירים בלבד). אין / כמה כאלה = null
 function recordFile_(folder) {
   var it = folder.getFiles(), seen = 0, hits = [], sl = RECORD_SUFFIX_.length;
@@ -1507,13 +1532,15 @@ function backupFileName_(s) {
   var n = cleanFileName_(s.replace(BACKUP_HIDDEN_RE_, ' ').replace(LONE_SURROGATE_RE_, '')).replace(LONE_SURROGATE_RE_, '');
   return BACKUP_EXT_RE_.test(n) ? n : '';
 }
-// day (YYYY-MM-DD) → "dd.mm.yyyy", או null: חייב להיות תאריך לוח אמיתי (30 בפברואר נדחה, ולא מתגלגל ל-1 במרץ) ובטווח [היום-BACKUP_DAYS_BACK, היום+BACKUP_DAYS_FWD] לפי שעון ישראל
+// שם תיקיית הבקשה בעץ הגיבוי: "<שם המבקש> - <מקום> - <dd.mm.yy>" (בלי מקום: "<שם המבקש> - <dd.mm.yy>"), מקף רגיל עם רווחים — אותו פורמט כמו שם תיקיית הבקשה והקבצים שהדף בונה
+function backupBase_(who, place, dd) { return [who, place, dd].filter(function (x) { return !!x; }).join(' - '); }
+// day (YYYY-MM-DD) → "dd.mm.yy", או null: חייב להיות תאריך לוח אמיתי (30 בפברואר נדחה, ולא מתגלגל ל-1 במרץ) ובטווח [היום-BACKUP_DAYS_BACK, היום+BACKUP_DAYS_FWD] לפי שעון ישראל
 function backupDay_(day) {
   if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
   var ms = new Date(day + 'T00:00:00Z').getTime();
   if (!(ms > 0) || new Date(ms).toISOString().slice(0, 10) !== day) return null;
   var diff = Math.round((ms - new Date(dayKey_() + 'T00:00:00Z').getTime()) / 86400000);
-  return (diff >= -CFG.BACKUP_DAYS_BACK && diff <= CFG.BACKUP_DAYS_FWD) ? day.slice(8) + '.' + day.slice(5, 7) + '.' + day.slice(0, 4) : null;
+  return (diff >= -CFG.BACKUP_DAYS_BACK && diff <= CFG.BACKUP_DAYS_FWD) ? day.slice(8) + '.' + day.slice(5, 7) + '.' + day.slice(2, 4) : null;
 }
 // ההורה של עץ הגיבוי: CFG.BACKUP_PARENT_FOLDER_ID אם הוגדר, ואחרת ההורה הראשון של ROOT_FOLDER_ID (ובלעדיו שורש הדרייב של הבעלים). תמיד מחוץ לעץ הבקשות: אם ההגדרה שגויה עד כדי כך שההורה הוא התיקייה הראשית עצמה
 // (ROOT_FOLDER_ID הוא שורש הדרייב), או — כשהוגדר הורה — שהוא התיקייה הראשית או אחד מצאצאיה, נכשלים סגור ולא יוצרים גיבוי בתוך עץ הבקשות. הבדיקה רצה רק כשהרישום אינו זכור (יצירה / החלפת הגדרה)
@@ -1635,13 +1662,16 @@ function declOf_(d) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(v) || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/.test(at)) return null;
   return { v: v, at: at };
 }
-// קבצי הבקשה בתיקייה (Word, KML, תמונות) — לא יומן, לא JSON ולא סימוני שליחה.
+// טופס תיאומים ואישורים למטיס — קובץ Word בתיקיית הבקשה שנועד למטיס בלבד ואינו נשלח למשרד נוטאם. הסימן קבוע בסוף השם (לפני הסיומת): הלקוח (ui.js COORD_NAME) כותב "<שם הבקשה> — טופס תיאומים ואישורים.docx".
+// שם הבקשה בא מהמטיס, אבל הסימן חייב להיות בדיוק לפני ".docx" — שם ה-Word של הבקשה (".docx" אחרי "מקום — תאריך") ושם נוהל הסיכונים ("נוהל סיכונים SORA 2.5.docx") אינם מסתיימים בו
+var COORD_FILE_RE_ = /טופס תיאומים ואישורים\.docx$/i;
+// קבצי הבקשה בתיקייה (Word, KML, תמונות) — לא יומן, לא JSON ולא סימוני שליחה. טופס התיאומים (COORD_FILE_RE_) נשאר בתיקייה אבל אינו מצורף למייל ואינו נספר בבדיקות המייל (תקרת הקבצים, הנפח, hasDocx): הוא נספר בתקרת התיקייה של saveFile בלבד
 // תיקייה עם יותר מ-MAX_FOLDER_FILES קבצים (לא נוצרה דרך saveFile, שאוכף תקרה) מסומנת tooMany ותכניה לא נקראים: קריאת מאות קבצים תחת נעילת הסקריפט הייתה מחזיקה את כל המטיסים ב"השרת עסוק"
 function folderFiles_(folder) {
   var out = { blobs: [], names: [], total: 0, hasDocx: false, hasImage: false, tooMany: false }, it = folder.getFiles(), picked = [];
   while (it.hasNext()) {
     var f = it.next(), n = f.getName();
-    if (!/\.(docx|kml|png|jpe?g)$/i.test(n)) continue;
+    if (!/\.(docx|kml|png|jpe?g)$/i.test(n) || COORD_FILE_RE_.test(n)) continue;
     if (picked.length >= CFG.MAX_FOLDER_FILES) { out.tooMany = true; return out; }
     picked.push(f);
     out.total += f.getSize();

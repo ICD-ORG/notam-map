@@ -5,13 +5,14 @@
    סדר התוצאה (קצר, הכפתור קרוב לפסק הדין): פסק דין ← שבבים ← אישור ← "הכן נוהל סיכונים (Word)" + שורת מצב / סיבה / שגיאה מיד מתחתיו ← "ערכים שנקבעו אוטומטית (N) — הצג / שנה" (קפול; נפתח לבד רק כשערך שונה או לא תקין).
    הלוגיקה והטבלאות ב-js/sora.js (טהור), בניית ה-Word ב-js/docx.js (buildSora). כללי ברזל:
    (1) דגל config.features.sora === false (מפתח חסר = פעיל), או sora.js / docx.js / ReqCore לא נטענו, או ui.js לא חיבר hook ← אין DOM ואין פלט.
-   (2) הקובץ נפרד לחלוטין מבקשת הסגירה: אין שמירה בתיקיית הבקשה ואין שליחה (לא נקרא שום hook של שמירה/שליחה); הבייטים הולכים רק אל H.backup (עץ הגיבוי) ואל H.download (הורדה), ואל ה-ZIP האישי (zipFile).
+   (2) הקובץ הוא חלק מחבילת הבקשה כשהמבקש הכין ואישר אותו (והסימון ״צרפו לבקשה״ דולק, ברירת מחדל): ui.js שומר אותו בתיקיית הבקשה בדרייב (ומשם השרת מצרף אותו למייל), ב-ZIP ובטיוטת המייל. ui.js מקבל אותו מ-zipFile() ומזהה שהוא עדיין עדכני לפי pkgToken() — אסימון סינכרוני (ריק = לא בחבילה) ש-hook.pkg מדווח עליו בכל שינוי. הכרטיס עצמו אינו שומר ואינו שולח: הבייטים הולכים אל H.backup (עץ הגיבוי) ואל H.download (הורדה), ול-ui.js דרך zipFile.
+       קובץ אחד לכל מקום: אותו מסמך בהורדה, בדרייב, במייל, ב-ZIP ובגיבוי. מה שהמבקש צריך לבדוק (S.TEXT.pilotNotes, S.TEXT.verify) מוצג רק כאן, בכרטיס — לא בקובץ.
    (3) כל מחרוזת מ-OSM / מרחב אווירי / המטיס נכנסת ל-DOM ב-textContent / צומת טקסט בלבד (אין innerHTML בקובץ הזה; E נשאר לבדיקות). שמות כלי טיס עטופים ב-<bdi>.
    (4) כל שינוי — בבקשה (update / refresh / H.rev / H.info / H.base), בערך כלשהו או במצב ההצהרה — מבטל את האישור מיד: האישור והבנייה מושווים לחתימה (sora.signature + הבחירות + H.rev + גיבוב המידע מהטופס) לפני הבנייה, אחרי הבנייה ואחרי הגיבוי — ממש לפני H.download.
        שינוי בבקשה (חתימה שונה) משליך גם את תוצאות הסריקה, ונדרשת לחיצה חדשה. מצב ההורדה: אסימון flow לכל הכנה (busy = flow קיים) — אי אפשר להתחיל שתי בניות, וזריקת התוצאה / reset משחררים את הנעילה; גם hook שלא חוזר משוחרר אחרי tune.watchdogMs.
    (5) המצב בזיכרון בלבד (אין localStorage / sessionStorage / IndexedDB) ונמחק ב-reset (התנתקות / החלפת משתמש), כולל כל ההפניות ל-DOM של התוצאה.
    קהל: מנהל / תצוגה מתקדמת (window.ReqAuth.isAdv()) רואים את הפירוט (שם מקור הנתונים, "קובץ", "מודול"); כל השאר — וגם כש-ReqAuth חסר — ניסוח ניטרלי (STR.plain): התקדמות הסריקה, כשל רשת, כשל טעינת המרחב האווירי, מודול חסר, נוסח הצהרה חסר, ובזמן ההורדה — תווית הכפתור, שורת המצב, כשל ופסק זמן של השלב שלפני ההורדה (למטיס רגיל: ״מכין…״ / ״מכין את הקובץ…״ / ״לא ניתן להוריד כרגע…״, בלי ״גיבוי״ / ״דרייב״; כמו ui.js). שורות הבסיס הפתוחות והמסמך (שבנוסף נושאים את שמות המקורות) אינן משתנות: הן שרשרת הראיות.
-   API: hook({info, base, download, authed, rev, stale, backup}) · mount(cfg) · update(res) אחרי כל ניתוח/שינוי בבקשה · refresh() · reset() · zipFile() → Promise<{name,mime,b64,token}|null> · pure/בדיקות: E, STR, tune, peek (+ peek.refs) */
+   API: hook({info, base, download, authed, rev, stale, backup, pkg}) · mount(cfg) · update(res) אחרי כל ניתוח/שינוי בבקשה · refresh() · reset() · zipFile() → Promise<{name,mime,b64,token}|null> · pkgToken() → "" | אסימון תוכן (סינכרוני, בלי תופעות לוואי) · pure/בדיקות: E, STR, tune, peek (+ peek.refs) */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./sora.js"));
   else root.ReqSoraUI = factory(root.ReqSora);
@@ -30,7 +31,7 @@
   // staggerMs: השהיה בין שלוש שאילתות Overpass (כמו ui.js — לא להציף שרת אחד); now: שעון ההצהרה; watchdogMs: כמה מחכים ל-H.backup / H.download / בניית ה-Word לפני שמשחררים את הנעילה (בדיקות מחליפות)
   const tune = { staggerMs: 1000, now: () => new Date(), watchdogMs: 150000 };
   const STR = {
-    title: "נוהל סיכונים מורחב (SORA) — אופציונלי", line: "רק למי שנדרש לו נוהל סיכונים. הקובץ נפרד מהבקשה ואינו נשלח למשרד נוטאם.",
+    title: "ניתוח נוהל הסיכונים SORA (אופציונלי)", num: "7 · ", line: "רק למי שנדרש לו נוהל סיכונים. הקובץ נפרד מטופס הבקשה, ונשמר ונשלח יחד איתו באותה תיקייה.",
     go: "בדיקת התכנות ונוהל סיכונים מורחב", again: "בדיקה מחדש", againReset: "איפוס ובדיקה מחדש", cancel: "ביטול", retry: "נסו שוב", cancelled: "הבדיקה בוטלה.",
     askRescan: "בדיקה מחדש תמחק את השינויים שביצעתם ותתחיל שוב מערכי המערכת. להמשיך?", askYes: "כן, איפוס ובדיקה מחדש", askNo: "לא, להישאר עם השינויים",
     stScan: "בודק… סורק מבנים, ישובים ומקומות התקהלות ב-OpenStreetMap",   // הנוסח המפורט (מנהל / תצוגה מתקדמת); למטיס רגיל — STR.plain
@@ -41,18 +42,19 @@
     done0: "הבדיקה הושלמה.", feasible: "ניתן להכין נוהל סיכונים מורחב", blocked: "לא ניתן לבצע בנוהל סיכונים מורחב.", infeasible: "לא ניתן לבצע במצב הזה — Containment מחוץ לתחום. אפשר לשנות ערכים או את הבקשה.",
     noDocBlocked: "לא ניתן להכין נוהל סיכונים מורחב: הפעילות אינה ניתנת לביצוע בנוהל הזה.", noDocInfeasible: "לא ניתן להכין נוהל סיכונים מורחב כל עוד Containment מחוץ לתחום.",
     badVals: "יש ערכים לא תקינים — התוצאה תוצג אחרי התיקון.", needFix: "יש לתקן את הערכים המסומנים לפני שאפשר להמשיך.", dataStale: "הנתונים אינם תואמים לבקשה — לחצו על ״בדיקה מחדש״.",
+    expLabel: "הסבר על הערכים",
     op: "סוג הפעלה (מהבקשה)", vnote: "בדיקה ראשונית של המערכת — לא החלטה של הרשות.", info: "מגבלות הבדיקה", edit: "שינוי", close: "סגירה", revert: "החזר לערך המערכת", resetAll: "איפוס הכל", sysVal: "ערך מערכת: ", basis: "נקבע אוטומטית: ", basisMore: "נקבע אוטומטית — לפירוט", detail: "פירוט",
     valsSum: n => "ערכים שנקבעו אוטומטית (" + n + ") — הצג / שנה",
     nVals: n => (n === 1 ? "שונה ערך אחד" : "שונו " + n + " ערכים"),
     nChanged: n => (n === 1 ? "שינוי אחד של המטיס" : n + " שינויים של המטיס"), adv: "הגדרות מתקדמות (אופציונלי)", advAc: "כלי הטיס", advMit: "הפחתות סיכון קרקע", advTech: "פרמטרים טכניים", advUnlisted: "כלי טיס שאינו ברשימה: יש להזין מימד אופייני ומהירות מרבית (חובה) ומסת המראה (אופציונלי).",
     derived: "נגזר מ״מרחב אווירי מבוקר״ — לא רלוונטי כשהמרחב אינו מבוקר", yes: "כן", no: "לא", none: "—",
     ok: "אישרתי את הנתונים שנקבעו על ידי המערכת", changesNote: "בוצעו שינויים בערכי המערכת. בלחיצה על ״הכן נוהל סיכונים מורחב (Word)״ יוצג נוסח אחריות לאישור.",
-    dl: "הכן נוהל סיכונים מורחב (Word)", dlPrep: "מכין…", dlBackup: "מגבה…", dlDown: "מוריד…", zip: "כלול את נוהל הסיכונים המורחב גם בקובץ ה-ZIP (״שמור הכול במחשב״)", noteHint: "בסוף מסמך ה-Word מופיע קטע הערות של המערכת, מסומן בצבע, ובראש המסמך שורת תזכורת — יש לבדוק אותן ולמחוק אותן לפני שליחת המסמך.",
+    dl: "הכן נוהל סיכונים מורחב (Word)", dlPrep: "מכין…", dlBackup: "מגבה…", dlDown: "מוריד…", zip: "לצרף את נוהל הסיכונים לבקשה — יישלח במייל עם הבקשה, וייכלל גם בקובץ ״שמור הכול במחשב״", noteHint: "הנוהל מצורף כמו שהוא. כמה דברים כדאי לבדוק בו לפני השליחה — הפירוט תחת ״דברים לבדוק בנוהל״ למטה.", notes: "דברים לבדוק בנוהל",
     needOk: "יש לאשר את הנתונים (תיבת האישור) לפני ההכנה.", stale: "הטופס שונה מאז הרצת הבדיקות — הריצו אותן מחדש.", changed: "הבקשה או הערכים שונו בזמן ההכנה — לחצו שוב.",
     fail: "לא ניתן היה להכין את הקובץ — נסו שוב.", backupFail: "הגיבוי נכשל — הקובץ לא הורד.", dlFail: "ההורדה לא הושלמה — נסו שוב.", noDecl: "נוסח הצהרת האחריות חסר בהגדרות המערכת — לא ניתן להכין נוהל עם שינויים.",
     declChanged: "נוסח הצהרת האחריות שונה בזמן שהחלון היה פתוח — לחצו שוב על ״הכן נוהל סיכונים מורחב (Word)״.", backupTimeout: "הגיבוי לא הסתיים בזמן — הקובץ לא הורד. נסו שוב.", dlTimeout: "ההורדה לא הסתיימה בזמן — נסו שוב.",
     preparing: "מכין את הקובץ…", backingUp: "מגבה בדרייב…", downloading: "מוריד את הקובץ…", done: "הקובץ הורד.",
-    zipNeed: "הנוהל לא ייכלל ב-ZIP: יש לאשר את הנתונים (תיבת האישור) לפני ההכנה.", zipDecl: "הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות.", zipBad: "הנוהל לא ייכלל ב-ZIP: אי אפשר להכין נוהל כרגע.", zipStale: "הנוהל לא ייכלל ב-ZIP: הטופס שונה מאז הרצת הבדיקות.",
+    zipNeed: "הנוהל לא יצורף לבקשה: יש לאשר את הנתונים (תיבת האישור) לפני ההכנה.", zipDecl: "הנוהל לא יצורף לבקשה: יש קודם להכין אותו ולאשר את הצהרת האחריות.", zipBad: "הנוהל לא יצורף לבקשה: אי אפשר להכין נוהל כרגע.", zipStale: "הנוהל לא יצורף לבקשה: הטופס שונה מאז הרצת הבדיקות.", zipOn: "הנוהל מאושר ויצורף לבקשה.",
     dlgTitle: "הצהרת אחריות", dlgChanges: "השינויים שביצעתם בערכי המערכת:", dlgOk: "קראתי ואני מאשר/ת", dlgGo: "אישור והכנת הקובץ", dlgCancel: "ביטול",
     numBad: "יש להזין מספר עשרוני פשוט (למשל 12.5).", numReq: "שדה חובה.", numPos: "המספר חייב להיות גדול מ-0.", numMax: m => "הערך גדול מדי (עד " + m + ")."
   };
@@ -68,6 +70,41 @@
     dlBackup: "מכין…", backingUp: "מכין את הקובץ…",
     backupTimeout: "לא ניתן להוריד כרגע — נסו שוב בעוד כמה דקות; אם הבעיה נמשכת פנו לתמיכה.", backupFail: "לא ניתן להוריד כרגע — נסו שוב בעוד כמה דקות; אם הבעיה נמשכת פנו לתמיכה."
   };
+  // שורת הסיכום הבולטת (צבע: ירוק עומד / כתום יש סכנה / אדום לא עומד): נגזרת רק מ-m.blocked / m.feasible / m.warnings (ראו verdictOf)
+  STR.sum = {
+    ok: { head: "עומד בנוהל הסיכונים", sub: "לפי ה-SORA ניתן להכין נוהל סיכונים מורחב לפעילות הזו.", icon: "\u2714" },
+    warn: { head: "יש סכנה — יש אזהרות שחייבים לקרוא", sub: "ניתן להכין נוהל סיכונים, אך המערכת מצאה אזהרות. ראו אותן מתחת.", icon: "\u26A0" },
+    no: { head: "לא עומד בנוהל הסיכונים", icon: "\u2716", subNoAc: "לא נבחר כלי טיס, ולכן אי אפשר לבדוק. אפשר לשנות את הבקשה.", subBlocked: "הפעילות אינה ניתנת לביצוע בנוהל הזה: לפחות כלי טיס אחד מחוץ ל-SORA. אפשר לשנות ערכים או את הבקשה.", subCont: "הפעילות אינה ניתנת לביצוע בנוהל הזה (Containment מחוץ לתחום). אפשר לשנות ערכים או את הבקשה." }
+  };
+  // הסבר קצר בעברית לכל מונח וכל ערך אפשרי (שבב ← שורה): מפתח = מונח; שורות הטווחים [עד ערך, משפט] — השורה הראשונה שהערך קטן ממנה או שווה לה; none = הערך חסר ("לא נקבע" / "—").
+  // הסולמות מאומתים מול js/sora.js: GRC (IGRC_TABLE) 1 עד 10, ומעל 7 מחוץ ל-SORA (sailFor); ARC a-d (ARC_ORDER); SAIL I-VI (SAILS); Containment L/M/H/X (+NR ב-ROBUST_HE); OSO = מספר היעדים ברשימה (OSO) והנדרשים מהם (level שאינו NR)
+  STR.expl = {
+    grc: { none: "לא נקבע — אי אפשר לחשב את הסיכון לאנשים על הקרקע.", rows: [
+      [2, "סיכון נמוך מאוד לאנשים על הקרקע (סולם 1 עד 10)"], [3, "סיכון נמוך לאנשים על הקרקע (סולם 1 עד 10)"], [4, "סיכון נמוך עד בינוני לאנשים על הקרקע (סולם 1 עד 10)"], [5, "סיכון בינוני לאנשים על הקרקע (סולם 1 עד 10)"],
+      [6, "סיכון בינוני עד גבוה לאנשים על הקרקע (סולם 1 עד 10)"], [7, "סיכון גבוה לאנשים על הקרקע (סולם 1 עד 10)"], [Infinity, "סיכון גבוה מאוד לאנשים על הקרקע — מעל 7 מחוץ ל-SORA (סולם 1 עד 10)"]] },
+    arc: { none: "לא נקבע — אי אפשר לקבוע את הסיכון להתנגשות עם כלי טיס מאויש.",
+      vals: { a: "סיכון נמוך מאוד להתנגשות באוויר עם כלי טיס מאויש (סולם A עד D)", b: "סיכון נמוך להתנגשות באוויר עם כלי טיס מאויש (סולם A עד D)", c: "סיכון בינוני להתנגשות באוויר עם כלי טיס מאויש (סולם A עד D)", d: "סיכון גבוה להתנגשות באוויר עם כלי טיס מאויש (סולם A עד D)" } },
+    sail: { none: "לא נקבע — לא נבחר כלי טיס, או שלפחות אחד מהם מחוץ ל-SORA.",
+      vals: { I: "רמת דרישות נמוכה מאוד מהמפעיל (סולם I עד VI)", II: "רמת דרישות נמוכה מהמפעיל (סולם I עד VI)", III: "רמת דרישות בינונית מהמפעיל (סולם I עד VI)", IV: "רמת דרישות בינונית עד גבוהה מהמפעיל (סולם I עד VI)", V: "רמת דרישות גבוהה מהמפעיל (סולם I עד VI)", VI: "רמת דרישות גבוהה מאוד מהמפעיל (סולם I עד VI)" } },
+    cont: { none: "לא נקבע — נקבע רק אחרי שנקבע SAIL.",
+      vals: { NR: "לא נדרשת הגנה מיוחדת כדי שכלי הטיס לא ייצא מהאזור המותר", L: "נדרשת הגנה נמוכה כדי שכלי הטיס לא ייצא מהאזור המותר", M: "נדרשת הגנה בינונית כדי שכלי הטיס לא ייצא מהאזור המותר", H: "נדרשת הגנה גבוהה כדי שכלי הטיס לא ייצא מהאזור המותר", X: "מחוץ לתחום — האזור הסמוך צפוף מדי לפעילות הזו, ולכן אי אפשר לבצע אותה" } },
+    oso: { none: "לא נקבע — יעדי הבטיחות נקבעים לפי ה-SAIL, והוא עדיין לא נקבע.", some: (n, req) => n + " יעדי בטיחות שהמפעיל צריך להוכיח, " + (req >= n ? "וכולם נדרשים" : "ומתוכם " + req + " נדרשים") + " ב-SAIL הזה" },
+    ac: { out: "מחוץ ל-SORA — אי אפשר לחשב את הסיכון לאנשים על הקרקע.", same: g => "הסיכון לפני הפחתות (iGRC) ואחריהן (GRC) זהה: " + g + " — ההפחתות לא שינו אותו.", less: (i, g) => "הסיכון לפני הפחתות (iGRC) היה " + i + ", ואחרי ההפחתות (GRC) הוא " + g + ".", more: (i, g) => "הסיכון אחרי הפחתות (GRC) הוא " + g + ", גבוה מהסיכון לפני הפחתות (iGRC): " + i + "." }
+  };
+  const isN = v => typeof v === "number" && isFinite(v);
+  // מחזיר משפט הסבר לערך (אף פעם לא ריק): term = grc | arc | sail | cont | oso ; v = הערך כפי שבמודל (מספר / אות / רמה / null); ctx.req = מספר יעדי ה-OSO הנדרשים (ל-oso)
+  function explain(term, v, ctx) {
+    const E0 = STR.expl[term]; if (!E0) return "";
+    if (term === "grc") { if (!isN(v)) return E0.none; const r = E0.rows.find(x => v <= x[0]); return r ? r[1] : E0.none; }
+    if (term === "oso") return isN(v) && v > 0 ? E0.some(v, isN(ctx && ctx.req) ? ctx.req : v) : E0.none;
+    return typeof v === "string" && own(E0.vals, v) ? E0.vals[v] : E0.none;
+  }
+  // הסבר לכלי טיס אחד: iGRC (הסיכון לפני הפחתות) ← GRC (אחריהן); בלי ערך / מחוץ ל-SORA ← משפט "מחוץ ל-SORA"
+  function explainAc(u) {
+    const A = STR.expl.ac, i = u && u.igrc, g = u && u.final;
+    if (!isN(i) || !isN(g)) return A.out;
+    return g === i ? A.same(g) : g < i ? A.less(i, g) : A.more(i, g);
+  }
   const num = v => { const t = String(v == null ? "" : v).trim(); if (!/^\d{1,9}([.,]\d{1,6})?$/.test(t)) return null; const x = parseFloat(t.replace(",", ".")); return isFinite(x) ? x : null; };   // עשרוני פשוט בלבד: בלי אלפים, חזקות, רווחים פנימיים או טקסט
   const fmtNum = v => (v == null || !isFinite(v) ? "" : String(Math.round(v * 1e6) / 1e6));
   const h32 = s => { let x = 0x811c9dc5; for (let i = 0; i < s.length; i++) { x ^= s.charCodeAt(i); x = Math.imul(x, 0x01000193); } return (x >>> 0).toString(16).padStart(8, "0"); };
@@ -125,8 +162,8 @@
   let ask = false;        // שאלת "איפוס ובדיקה מחדש" פתוחה (רק כשיש שינויים של המטיס)
   let note = "", doneKey = "", runSeq = 0, flowSeq = 0, uid = 0;
   const mkView = () => ({ mkey: "", vm: null, sumKey: "", ann: "", annDone: false, rows: [], built: false, lastFail: "", names: [], mainKeys: null, nMain: 0, mainOpen: false, advOpen: false, work: false,
-    verdict: null, vnote: null, opline: null, chips: null, uas: null, warn: null, airNote: null, unlBox: null, errs: null, nchg: null, resetAll: null, conf: null, okLabel: null, ok: null, chgNote: null,
-    dl: null, zip: null, dlMsg: null, zipNote: null, hint: null, err: null, vals: null, valsSum: null, adv: null, info: null, valsTxt: null, valsChg: null });
+    verdict: null, vnote: null, opline: null, chips: null, exp: null, uas: null, warn: null, airNote: null, unlBox: null, errs: null, nchg: null, resetAll: null, conf: null, okLabel: null, ok: null, chgNote: null,
+    dl: null, zip: null, dlMsg: null, zipNote: null, hint: null, err: null, vals: null, valsSum: null, adv: null, info: null, notes: null, valsTxt: null, valsChg: null });
   let view = mkView();
   const isBusy = () => !!flow;
 
@@ -217,10 +254,30 @@
     return { v };
   }
 
+  /* ---------- עיצוב שורת הסיכום וההסברים (נטען עם הכרטיס; אותה שפת עיצוב כמו .banner / .schip ב-index.html) ---------- */
+  const CSS = [
+    "#soraBox #soraVerdict[data-sum]{display:flex;align-items:center;gap:14px;padding:16px 18px;border-radius:14px;border-width:2px;border-style:solid;font-weight:500;line-height:1.4}",
+    "#soraBox #soraVerdict[data-sum] .sic{flex:0 0 auto;font-size:34px;line-height:1;font-weight:900}",
+    "#soraBox #soraVerdict[data-sum] .sbody{min-width:0;overflow-wrap:anywhere}",
+    "#soraBox #soraVerdict[data-sum] .sh{font-size:22px;font-weight:900;line-height:1.3}",
+    "#soraBox #soraVerdict[data-sum] .ss{font-size:14px;font-weight:500;margin-top:3px}",
+    "#soraBox #soraVerdict[data-sum].ok{background:rgba(74,222,128,.14);border-color:#4ade80;color:#c8f7da}",
+    "#soraBox #soraVerdict[data-sum].warn{background:rgba(255,184,77,.14);border-color:#ffb84d;color:#ffe3b3}",
+    "#soraBox #soraVerdict[data-sum].no{background:rgba(255,59,59,.14);border-color:#ff3b3b;color:#ffd0d0}",
+    "#soraBox .sexp{list-style:none;margin:8px 0 0;padding:0;font-size:13px;color:var(--muted,#8fa0ba);line-height:1.7}",
+    "#soraBox .sexp li{margin:2px 0;overflow-wrap:anywhere}",
+    "#soraBox .sexp .sxk{color:var(--cyan,#5eead4);font-weight:800;white-space:nowrap}",
+    "#soraBox .suas .uasx{flex:1 0 100%;min-width:0;font-size:12.5px;font-weight:400;color:var(--muted,#8fa0ba);overflow-wrap:anywhere}",
+    "@media (max-width:420px){#soraBox #soraVerdict[data-sum]{padding:12px 14px;gap:10px}#soraBox #soraVerdict[data-sum] .sic{font-size:28px}#soraBox #soraVerdict[data-sum] .sh{font-size:18px}}"
+  ].join("\n");
+  function ensureCss() {   // פעם אחת לדף; כשל ← בלי עיצוב מיוחד (התוכן נשאר קריא)
+    safe(() => { const d = DOC(); if (!d || byId("soraCss")) return; (d.head || d.documentElement).appendChild(h("style", { id: "soraCss", text: CSS })); });
+  }
+
   /* ---------- בניית הכרטיס (פעם אחת, בעליית הדף: שורה + כפתור בלבד) ---------- */
   function buildShell() {
     return h("section", { id: "soraBox", class: "card nonprint sora", hidden: true, "aria-labelledby": "soraTitle" },
-      h("div", { class: "sorabar" }, h("div", { class: "soratxt" }, h("h2", { id: "soraTitle", text: STR.title }), h("span", { class: "small", text: STR.line })), h("button", { type: "button", class: "primary", id: "soraGo", text: STR.go, on: { click: onGo } })),
+      h("div", { class: "sorabar" }, h("div", { class: "soratxt" }, h("h2", { id: "soraTitle", text: STR.num + STR.title }), h("span", { class: "small", text: STR.line })), h("button", { type: "button", class: "primary", id: "soraGo", text: STR.go, on: { click: onGo } })),
       h("p", { id: "soraNote", class: "banner warn", hidden: true }),
       h("div", { id: "soraAsk", class: "banner warn", role: "group", "aria-labelledby": "soraAskT", hidden: true, on: { keydown: e => { if (e.key === "Escape") { e.preventDefault(); cancelAsk(); } } } },
         h("p", { id: "soraAskT", text: STR.askRescan }), h("div", { class: "row" }, h("button", { type: "button", class: "primary", id: "soraAskYes", text: STR.askYes, on: { click: doRescan } }), h("button", { type: "button", id: "soraAskNo", text: STR.askNo, on: { click: cancelAsk } }))),
@@ -288,6 +345,7 @@
     view.vnote = h("p", { id: "soraVNote", class: "small svnote" }, dashJoin(STR.vnote));   // שורה גלויה אחת מתחת לפסק הדין (נכון גם ל-SAIL VI, חסימה ואזהרה): זו בדיקה ראשונית, לא החלטת הרשות
     view.opline = h("p", { id: "soraOp", class: "small" });
     view.chips = h("div", { id: "soraChips", class: "schips", role: "group", "aria-label": "תוצאת הבדיקה" });
+    view.exp = h("ul", { id: "soraExp", class: "sexp", "aria-label": STR.expLabel });
     view.uas = h("ul", { id: "soraUas", class: "suas" });
     view.warn = h("div", { id: "soraWarn" });
     view.airNote = h("div", { id: "soraAirNote", class: "banner warn", hidden: !st.notes.length }, h("ul", {}, st.notes.map(x => h("li", { text: x }))));   // הערות גלויות (מרחב אווירי לא נטען וכד׳) — לא רק בתוך פירוט סגור
@@ -316,11 +374,12 @@
     view.zipNote = h("p", { class: "small", id: "soraZipNote" });   // הודעה מסבירה, לא שגיאה: ה-ZIP מסומן כברירת מחדל, ולכן ההודעה מופיעה מיד אחרי הבדיקה כל עוד הנוהל לא אושר
     view.err = h("div", { id: "soraErr", class: "banner no", role: "alert" });
     view.info = h("details", { class: "sinfo" }, h("summary", { text: STR.info }), h("ul", { class: "small" }, [S.TEXT.scanCaveat, S.TEXT.verify].map(x => h("li", { text: x }))));
-    rt.appendChild(h("div", {}, view.verdict, view.vnote, view.opline, view.chips, view.uas, view.warn, view.airNote, view.unlBox, view.errs,
+    view.notes = h("details", { class: "sinfo", id: "soraNotes" }, h("summary", { text: STR.notes }), h("ul", { class: "small" }, S.TEXT.pilotNotes.map(x => h("li", { text: x }))));   // מה שהיה פעם ״הערות מערכת״ בסוף הקובץ: רק כאן, לא בקובץ
+    rt.appendChild(h("div", {}, view.verdict, view.vnote, view.opline, view.chips, view.exp, view.uas, view.warn, view.airNote, view.unlBox, view.errs,
       h("div", { class: "row snchg" }, view.nchg, view.resetAll), view.conf,
       h("div", { class: "sdl" }, view.dl, view.dlMsg, view.err), view.hint,   // הכפתור, מה שקורה איתו (התקדמות / סיבת השבתה) והשגיאה — צמודים זה לזה
       h("label", { class: "small chk szip" }, view.zip, h("span", { text: STR.zip })), view.zipNote,
-      view.vals, view.adv, view.info));
+      view.vals, view.adv, view.notes, view.info));
     view.rows.forEach(fillBasis);
     // כלי טיס שאינו ברשימה: העורכים פתוחים מיד
     view.rows.forEach(rec => { if (rec.f.ac && unl.indexOf(rec.f.ac) >= 0) setEditor(rec, true); });
@@ -329,13 +388,27 @@
   /* ---------- תצוגה: מצב ← DOM (שינויים בלבד; אותה תוצאה ← אפס כתיבות ל-DOM) ---------- */
   const chip = (k, v, bad) => h("span", { class: "schip" + (bad ? " bad" : "") }, h("span", { class: "sk", text: k }), h("b", { dir: "ltr", text: v }));
   function containmentHe(m) { return m.cont ? (m.cont.level === "X" ? "מחוץ לתחום" : S.ROBUST_HE[m.cont.level]) : "—"; }
+  // פסק הדין הצבעוני (רק כשיש תוצאה תקפה ועדכנית): אדום = חסום / מחוץ לתחום, כתום = אפשר אך יש אזהרות, ירוק = עומד. נגזר אך ורק מ-m.blocked / m.feasible / m.warnings
+  function verdictOf(m) {
+    const S0 = STR.sum;
+    if (m.blocked || !m.feasible) return { kind: "no", icon: S0.no.icon, head: S0.no.head, sub: m.blocked ? (m.uas.length ? S0.no.subBlocked : S0.no.subNoAc) : S0.no.subCont };
+    return m.warnings.length ? { kind: "warn", icon: S0.warn.icon, head: S0.warn.head, sub: S0.warn.sub } : { kind: "ok", icon: S0.ok.icon, head: S0.ok.head, sub: S0.ok.sub };
+  }
+  // שורת חריג לדף הבדיקות (ב-Word ובמסך): רק כשנעשתה בדיקת SORA עדכנית והתוצאה אינה ירוקה (כתום = יש אזהרות, אדום = לא עומד בנוהל). ירוק / לא נבדק / בדיקה ישנה / שגיאות בטופס ← אין שורה
+  function exceptionRows() {
+    if (!st || staleNow()) return [];
+    const vm = safe(viewModel, null); if (!vm || vm.errs.length || !vm.m) return [];
+    const m = vm.m, V = verdictOf(m); if (V.kind === "ok") return [];
+    const warns = (Array.isArray(m.warnings) ? m.warnings : []).map(w => "• " + E(w));
+    return [["ניתוח נוהל הסיכונים SORA", "ניתוח SORA (אופציונלי)", "<b>" + E(V.head) + "</b> — " + E(V.sub) + (warns.length ? "<br>" + warns.join("<br>") : "")]];
+  }
   function renderSummary(vm, changes) {
     const m = vm.m, st0 = staleNow();
     const key = JSON.stringify([pilotJson(), vm.errs, !!m, m && [m.feasible, m.blocked, m.sail, m.finalMax, m.air.effective, m.warnings], st0, changes.length]);
     if (key === view.sumKey) return; view.sumKey = key;
-    clear(view.chips); clear(view.uas); clear(view.warn); clear(view.verdict);
-    const bad = vm.errs.length > 0, bn = bad || st0 ? "warn" : m.feasible ? "ok" : "no";   // הטופס שונה מאז הבדיקות ← אזהרה (לא "ירוק" כשהכפתור חסום)
-    view.verdict.className = "banner " + bn;
+    clear(view.chips); clear(view.exp); clear(view.uas); clear(view.warn); clear(view.verdict);
+    const bad = vm.errs.length > 0, V = bad || st0 ? null : verdictOf(m), bn = V ? V.kind : bad || st0 ? "warn" : m.feasible ? "ok" : "no";   // הטופס שונה מאז הבדיקות ← אזהרה בלי פסק דין צבעוני (לא "ירוק" כשהכפתור חסום)
+    view.verdict.className = "banner " + bn; if (V) view.verdict.setAttribute("data-sum", V.kind); else view.verdict.removeAttribute("data-sum");
     if (bad) {
       view.verdict.appendChild(DOC().createTextNode(vm.broken ? STR.dataStale : STR.badVals));
       setHidden(view.errs, false); clear(view.errs); view.errs.appendChild(h("ul", {}, vm.errs.map(e => h("li", {}, rich(e, view.names)))));
@@ -344,17 +417,25 @@
     setHidden(view.errs, true);
     const vt = m.blocked ? STR.blocked : m.feasible ? STR.feasible : STR.infeasible;
     if (st0) { view.verdict.appendChild(DOC().createTextNode(STR.stale)); view.verdict.appendChild(h("div", { class: "small", text: vt })); }
-    else view.verdict.appendChild(DOC().createTextNode(vt));
+    else { view.verdict.appendChild(h("span", { class: "sic", "aria-hidden": "true", text: V.icon })); view.verdict.appendChild(h("div", { class: "sbody" }, h("div", { class: "sh" }, dashJoin(V.head)), h("div", { class: "ss" }, dashJoin(V.sub)))); }   // appendChild מקבל צומת אחד בלבד
     setText(view.opline, STR.op + ": " + (m.bvlos ? "BVLOS" : "VLOS") + " · גובה מרבי " + Math.round(m.heightM) + " מ׳ AGL");
     view.chips.appendChild(chip("GRC", m.finalMax != null ? String(m.finalMax) : "—", false));
     view.chips.appendChild(chip("ARC", m.air.effective.toUpperCase(), false));
     view.chips.appendChild(chip("SAIL", m.sail || "לא נקבע", m.blocked));
     view.chips.appendChild(chip("Containment", containmentHe(m), m.cont && m.cont.level === "X"));
     view.chips.appendChild(chip("OSO", m.oso.length ? String(m.oso.length) : "—", false));
+    // הסבר קצר בעברית לכל שבב — מה המונח אומר ומה הערך שמוצג אומר (STR.expl; משפט לכל ערך אפשרי, גם "לא נקבע")
+    const nReq = m.oso.filter(o => o.level !== "NR").length, ex = (label, sentence) => view.exp.appendChild(h("li", {}, h("bdi", { dir: "ltr", class: "sxk", text: label }), " — " + sentence));
+    ex("GRC" + (m.finalMax != null ? " " + m.finalMax : ""), explain("grc", m.finalMax));
+    ex("ARC " + m.air.effective.toUpperCase(), explain("arc", m.air.effective));
+    ex("SAIL" + (m.sail ? " " + m.sail : ""), explain("sail", m.sail));
+    ex("Containment", explain("cont", m.cont && m.cont.level));
+    ex("OSO" + (m.oso.length ? " " + m.oso.length : ""), explain("oso", m.oso.length, { req: nReq }));
     // לכל כלי טיס: שם (span.uasn) ואחריו יחידה אחת שלא נשברת (span.uasm, nowrap): iGRC → GRC · SAIL — בלי "—" / "·" שנתקעים בקצה שורה (CSS: li הוא flex-wrap; היחידה יורדת כולה לשורה הבאה). בחסימה אין SAIL לאף כלי: sailHe הוא "לא נקבע" / "מחוץ ל-SORA" (עברית עם SORA לטינית ← bdi dir=rtl, אחרת "SAIL: מחוץ ל-SORA" מתערבב בתוך כיוון LTR; מספר רומי ← dir=ltr). המספרים בבידוד LTR כך שהחץ מצביע מ-iGRC אל GRC
     // SAIL: מספר רומי ← bdi LTR; כשהערך עברית ("מחוץ ל-SORA" / "לא נקבע") ← bdi RTL (בתוך LTR ה-SORA הלטיני היה מתערבב עם העברית: "SAIL: ל-SORA-מחוץ")
     m.uas.forEach(u => view.uas.appendChild(h("li", {}, h("span", { class: "uasn" }, h("bdi", { dir: "auto", text: u.name })), " ",   // רווח בין הפריטים: ב-flex הוא לא מוצג, אבל טקסט מועתק / נקרא לא נדבק
-      h("span", { class: "uasm" }, u.igrc == null ? S.TEXT.outOfSora : h("bdi", { dir: "ltr", text: "iGRC " + u.igrc + " → GRC " + (u.final == null ? "—" : u.final) }), " · ", h("bdi", { dir: /[א-ת]/.test(String(u.sailHe)) ? "rtl" : "ltr", text: "SAIL: " + u.sailHe })))));
+      h("span", { class: "uasm" }, u.igrc == null ? S.TEXT.outOfSora : h("bdi", { dir: "ltr", text: "iGRC " + u.igrc + " → GRC " + (u.final == null ? "—" : u.final) }), " · ", h("bdi", { dir: /[א-ת]/.test(String(u.sailHe)) ? "rtl" : "ltr", text: "SAIL: " + u.sailHe })),
+      h("span", { class: "uasx", text: explainAc(u) }))));
     m.warnings.forEach(w => view.warn.appendChild(h("div", { class: "banner warn" }, rich(w, view.names))));
   }
   function autoOpen(flag, d, work) { if (work && !view[flag] && d && !d.open) d.open = true; view[flag] = work; }   // נפתח לבד רק במעבר ל"יש שינוי / ערך לא תקין" — לא נסגר ולא נפתח מחדש בכל רענון
@@ -384,7 +465,7 @@
     if (staleNow()) return STR.zipStale;
     if (g) return STR.zipBad;
     const m = viewModel().m;
-    return m.changes.length ? (declValid(ck) ? "" : STR.zipDecl) : (confirmedPlain(ck) ? "" : STR.zipNeed);
+    return m.changes.length ? (declValid(ck) ? STR.zipOn : STR.zipDecl) : (confirmedPlain(ck) ? STR.zipOn : STR.zipNeed);
   }
   // השורה מתחת לכפתור ההכנה: מה קורה עכשיו (הכנה / גיבוי / הורדה), "הקובץ הורד." כל עוד דבר לא השתנה, או הסיבה שהכפתור מושבת
   function dlMsgText(g, ck) {
@@ -405,8 +486,9 @@
     setText(view.zipNote, zipNoteText(g, ck));
     setHidden(view.hint, !!g);   // רמז ההערות רלוונטי רק כשאפשר להכין את המסמך (לא כשהוא חסום / לא ישים / נדרשת הצהרה)
     // הכרזה אחת לכל שינוי אמיתי בתוצאה (לא בכל refresh, ולא בכל הקשה: מספרים מאומתים ביציאה מהשדה). "הבדיקה הושלמה." רק בהכרזה הראשונה אחרי הבדיקה; "0 שינויים" לא נאמר
-    const ann = vm.m ? (vm.m.blocked ? STR.blocked : (vm.m.feasible ? STR.feasible : STR.infeasible) + (vm.m.sail ? " · SAIL " + vm.m.sail : "") + (nch > 0 ? " · " + STR.nChanged(nch) : "")) : STR.needFix;
+    const ann = vm.m ? verdictOf(vm.m).head + (vm.m.blocked ? "" : (vm.m.sail ? " · SAIL " + vm.m.sail : "") + (nch > 0 ? " · " + STR.nChanged(nch) : "")) : STR.needFix;
     if (ann !== view.ann) { view.ann = ann; setStatus(vm.m && !view.annDone ? STR.done0 + " " + ann : ann); if (vm.m) view.annDone = true; }
+    pkgNotify();   // אישור / סימון / ערך / הצהרה שהשתנו (אינם משנים את H.rev): ui.js צריך לדעת שהקובץ בדרייב אינו עדכני
   }
   function render() {
     const box = byId("soraBox"); if (!box) return;
@@ -423,6 +505,7 @@
       fb.appendChild(h("b", { text: STR.failHead })); fb.appendChild(DOC().createTextNode(" " + STR.failSub)); fb.appendChild(h("ul", {}, fail.problems.map(p => h("li", { text: p }))));
     }
     if (st) renderResult(); else setText(go, STR.go);
+    pkgNotify();
   }
 
   /* ---------- שינויים של המטיס ---------- */
@@ -598,12 +681,17 @@
   /* ---------- בנייה, גיבוי והורדה ---------- */
   // טוקן הגיבוי: משתנה בכל שינוי בתוכן המסמך (חתימת הקלט, הבחירות, מצב ההצהרה והמידע מהבקשה); לא תלוי בזמן הבנייה (ה-Word אינו דטרמיניסטי)
   const backupToken = (decl, info) => "s." + sigNow() + "." + h32(pilotJson()) + "." + (decl ? decl.v + "-" + h32(JSON.stringify(decl)) : "0") + "." + h32(JSON.stringify(info || {}));
+  // הקובץ האחרון שנבנה: אותו מסמך (אותו מודל, בהשוואה מלאה) = אותם בייטים בדיוק, גם אם נבנה פעמיים. חותמת הזמן שבתוך קובץ ה-Word הייתה מבדילה ביניהם בבייטים, אף שהתוכן זהה; כך הקובץ בתיקיית הבקשה, במייל, ב-ZIP, בגיבוי ובהורדה הוא עותק אחד זהה. המודל נבנה ונבדק בכל פעם (חסימה, הצהרה חסרה), רק בניית ה-Word נחסכת
+  let built = null;
   async function buildFile(decl) {
-    const info = Object.assign({}, H.info()), base = H.base();
+    const info = Object.assign({}, H.info()), base = H.base(), name = base + " — נוהל סיכונים SORA 2.5.docx", token = backupToken(decl, info);
     const m = S.buildModel(res, { system: st.system, pilot: st.pilot, auto: st.auto, declaration: decl || null }, cfg, info);
     if (m.blocked || !m.feasible || m.needsDeclaration) throw new Error("not allowed");
-    const bytes = await G().ReqDocx.buildSora(S.docModel(m), { creator: info.org || "" });
-    return { bytes, name: base + " — נוהל סיכונים SORA 2.5.docx", token: backupToken(decl, info) };
+    const dm = S.docModel(m), creator = info.org || "", key = JSON.stringify([dm, creator]);
+    if (built && built.key === key) return { bytes: built.bytes, name, token };
+    const bytes = await G().ReqDocx.buildSora(dm, { creator });
+    built = { key, bytes };
+    return { bytes, name, token };
   }
   // ההקשר שהבנייה והורדה צריכות לשמור: אותה תוצאה, אותה בקשה (res + H.rev + המידע מהטופס), אותו מפתח אישור (חתימה + בחירות), הצהרה תקפה כשיש שינויים
   const stamp = decl => ({ st, res, key: confKey(), rev: revNow(), decl: decl || null });
@@ -654,13 +742,33 @@
     if (!confirmedPlain()) { setErr(STR.needOk); return; }       // אין שינויים: תיבת האישור הבודדת
     await proceed(null);
   }
-  // לקובץ ה-ZIP האישי: רק אם סומן, התוצאה תקפה והאישור (או ההצהרה) בתוקף; כשל — null (ה-ZIP לא נעצר; הסיבה מוצגת בכרטיס). אותו קובץ ואותו טוקן כמו בהורדה
+  // האם הנוהל נכלל עכשיו בחבילת הבקשה (דרייב / מייל / ZIP / טיוטה): הסימון דולק, התוצאה תקפה, והאישור (או ההצהרה, כשיש שינויים של המטיס) בתוקף. מחזיר {decl} (decl = null כשאין שינויים) או null.
+  // סינכרוני וללא תופעות לוואי; אותם תנאים בדיוק של zipFile, מלבד ההתחברות (ui.js בודק אותה בעצמו)
+  function included() {
+    if (!enabled() || !st || !res || !st.incZip || gate()) return null;
+    const m = viewModel().m, decl = m.changes.length ? (declValid() ? st.decl.decl : null) : null;
+    if (m.changes.length ? !decl : !confirmedPlain()) return null;
+    return { decl };
+  }
+  // אסימון החבילה: "" = הנוהל לא בחבילה; אחרת אסימון התוכן (אותו backupToken של הקובץ עצמו) — משתנה בכל שינוי בתוכן המסמך (חתימת הקלט, הבחירות, מצב ההצהרה והמידע מהבקשה), וגם כשהסימון, האישור או התוצאה משתנים (ריק ↔ אסימון).
+  // ui.js משווה אותו לאסימון שנשמר עם הקבצים בדרייב: שינוי בכרטיס שאינו שינוי בבקשה (אישור, הסרת הסימון) אינו מקדם את H.rev, ולכן זו הדרך היחידה לדעת שהקובץ בדרייב אינו עדכני
+  function pkgToken() {
+    try { const inc = included(); return inc ? backupToken(inc.decl, H.info()) : ""; } catch (e) { return ""; }
+  }
+  // הדיווח ל-ui.js (H.pkg) בכל שינוי באסימון: נקרא בסוף כל ציור של הכרטיס / איפוס — כל נתיב שמשנה אישור, סימון, ערך או מצב ההצהרה עובר שם. כפילות (אותו אסימון) אינה מדווחת; כשל ב-hook נבלע
+  let lastPkg = "";
+  function pkgNotify() {
+    let t = ""; try { t = pkgToken(); } catch (e) { t = ""; }
+    if (t === lastPkg) return;
+    lastPkg = t;
+    try { if (H && typeof H.pkg === "function") H.pkg(t); } catch (e) { /* תוספת */ }
+  }
+  // לחבילת הבקשה (ZIP, דרייב, טיוטה): אותו קובץ ואותו טוקן כמו בהורדה; כשל — null (ה-ZIP לא נעצר; הסיבה מוצגת בכרטיס)
   async function zipFile() {
     try {
-      if (!enabled() || !st || !res || !st.incZip || !authed() || gate()) return null;
-      const m = viewModel().m, decl = m.changes.length ? (declValid() ? st.decl.decl : null) : null;
-      if (m.changes.length ? !decl : !confirmedPlain()) return null;
-      const a = stamp(decl), f = await buildFile(decl);
+      if (!authed()) return null;
+      const inc = included(); if (!inc) return null;
+      const a = stamp(inc.decl), f = await buildFile(inc.decl);
       if (!same(a)) return null;
       return { name: f.name, mime: DOCX_MIME, b64: bytesToB64(f.bytes), token: f.token };
     } catch (e) { return null; }
@@ -672,7 +780,7 @@
     if (mounted || byId("soraBox")) return false;   // הרכבה כפולה: אינה מחליפה את ההגדרות שכבר בשימוש
     cfg = c; if (!enabled()) return false;
     const anchor = byId("actions"); if (!anchor || !anchor.parentNode) return false;
-    anchor.parentNode.insertBefore(buildShell(), anchor);
+    ensureCss(); anchor.parentNode.insertBefore(buildShell(), anchor);
     mounted = true; return true;
   }
   function update(r) {
@@ -687,14 +795,15 @@
   function refresh() { try { if (mounted && enabled() && res) sync(); } catch (e) { reset(); } }
   function reset() {
     if (run) { run.aborted = true; if (run.ctl) safe(() => run.ctl.abort()); }
-    run = null; st = null; fail = null; res = null; flow = null; ask = false; note = ""; doneKey = ""; closeModal(false); resetResultView();
+    run = null; st = null; fail = null; res = null; flow = null; ask = false; note = ""; doneKey = ""; built = null; closeModal(false); resetResultView();
     const box = byId("soraBox");
     if (box) {
       box.hidden = true; setText(byId("soraStatus"), ""); setText(byId("soraProgTxt"), ""); setText(byId("soraNote"), ""); setHidden(byId("soraNote"), true); setHidden(byId("soraAsk"), true);
       setHidden(byId("soraProg"), true); setHidden(byId("soraFail"), true); setHidden(byId("soraRes"), true); const go = byId("soraGo"); setDis(go, false); setText(go, STR.go);
     }
+    pkgNotify();
   }
   const peek = () => ({ mounted, hasRes: !!res, scanning: !!run, failed: !!(fail && !run && !st), ready: !!st, busy: isBusy(), modal: !!modal, confirmed: !!st && (confirmedPlain() || declValid()), rows: view.rows.length });
   peek.refs = () => Object.keys(view).filter(k => view[k] && typeof view[k] === "object" && view[k].nodeType === 1).length + view.rows.length + view.names.length;   // כמה הפניות לצמתי DOM / שמות של התוצאה נשמרות (אחרי reset: 0)
-  return { hook, mount, update, refresh, reset, zipFile, E, STR, tune, peek };
+  return { hook, mount, update, refresh, reset, zipFile, pkgToken, exceptionRows, E, STR, tune, peek };
 });

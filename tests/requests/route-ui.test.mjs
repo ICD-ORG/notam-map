@@ -23,7 +23,7 @@ test("index.html: מתג סוג האזור (רדיו, מעגל כברירת מח
 });
 
 test("index.html: כותרת המפה והמקרא — נוסח המעגל בדיוק כמו תמיד (עם מזהים להחלפה), פס הכלים מעל המפה מחוץ להדפסה, ו-e_route בתוך תיבת הנתיב ליד שדות הקלט", () => {
-  assert.ok(html.includes('<h2 id="mapTitle">2 · מפה — לחצו כדי לסמן את מרכז הסגירה</h2>'));
+  assert.ok(html.includes('<h2 id="mapTitle">1 · מפה — לחצו כדי לסמן את מרכז הסגירה</h2>'));
   assert.ok(html.includes('<span><i style="background:#22c55e"></i><span id="lgGreen">רדיוס הסגירה</span></span><span><i style="background:#ff9500"></i><span id="lgOrange">עד פי 2 מהרדיוס</span></span>'));
   const iBar = html.indexOf('id="routeBar"'), iMap = html.indexOf('<div id="map">'), iSum = html.indexOf('id="pointSummary"');
   assert.ok(iBar > 0 && iBar < iMap && iMap < iSum, "הפס מעל המפה"); assert.match(html, /<div id="routeBar" class="nonprint" hidden>/);
@@ -120,9 +120,9 @@ test("ui.js: האזור בהרצה — שאילתות Overpass על הקו הש�
   assert.ok(er.includes("const key = ridKeyOf(i0);") && er.includes("if (!S.rid || (S.ridKey && S.ridKey !== key)) S.rid = newRid();") && er.includes("S.ridKey = key;"), "ensureRid: בקשה אחרת (מפתח שונה) — מזהה חדש, אותה בקשה — אותו מזהה");
   const pd = fnSrc("persistToDrive");
   // המזהה (וגם שם המבקש והיום) נקבעים בתחילת השמירה דרך bkCtx (שקורא ל-ensureRid, המזהה היחיד) ונשלחים כפי שנקבעו — גם ל-saveBegin וגם לכל הגיבויים
-  assert.ok(/ensureRid\(\)/.test(fnSrc("bkCtx")) && pd.includes("c = bkCtx();") && pd.includes('A.call("saveBegin", { folderName: baseName(), rid: c.rid })') && !/\bnewRid\(/.test(pd) && !/\bkey = i0\./.test(pd) && !/\bensureRid\(/.test(pd), "persistToDrive משתמש במזהה היחיד דרך bkCtx (ensureRid) ולא בונה מזהה בעצמו, ואינו מחשב אותו מחדש בזמן ההעלאה");
+  assert.ok(/ensureRid\(\)/.test(fnSrc("bkCtx")) && pd.includes("c = bkCtx();") && pd.includes('A.call("saveBegin", { folderName: baseName(), rid: c.rid, twin })') && pd.includes("const twin = O.twinKey(S.res);") && !/\bnewRid\(/.test(pd) && !/\bkey = i0\./.test(pd) && !/\bensureRid\(/.test(pd), "persistToDrive משתמש במזהה היחיד דרך bkCtx (ensureRid) ולא בונה מזהה בעצמו, ואינו מחשב אותו מחדש בזמן ההעלאה");
   assert.ok(pd.includes('begin.error === "already_sent"') && pd.includes("renewRid();") && pd.includes("c.rid = nb.rid;") && !/\bS\.rid = /.test(pd), "already_sent: החלפת המזהה דרך renewRid (מנקה את מפתח הבקשה ואת who/day של הגיבוי), לא השמה ישירה, ורק כשהבקשה שבדף עדיין אותה בקשה (bkSameReq)");
-  assert.ok(pd.includes("bkSameReq(c)") && /backupGate\(\[f\], c, \{ bound: true \}\)/.test(pd), "הגיבוי בשמירה: ההקשר של תחילת השמירה (c), האסימון קשור לתוכן, ובלי abort — הקבצים שנשמרו מגובים במזהה הבקשה שהתחילה את השמירה");
+  assert.ok(pd.includes("bkSameReq(c)") && /backupGate\(\[bkEntry\(f, sf, c\.token\)\], c, \{ bound: true \}\)/.test(pd), "הגיבוי בשמירה: ההקשר של תחילת השמירה (c), האסימון קשור לתוכן, ובלי abort — הקבצים שנשמרו מגובים במזהה הבקשה שהתחילה את השמירה");
 });
 
 test("ui.js: הרשומה השמורה ושחזורה — inputsForRecord מוחק lat/lon/radius בנתיב (לקוח ישן נכשל סגור); myreqLoadBase מחליף מצב, משחזר נקודות ורוחב ולא כותב undefined לרדיוס; ״בקשה בעבודה״ כולל נתיב", () => {
@@ -393,7 +393,7 @@ test("ui.js [1/4/12]: הפס הכתום מושמט מהמפה כשהטבעת ה�
 test("הדפסה [11]: שדה 8 של נתיב רשאי להישבר בין עמודים — CSS ב-@media print אחרי כלל ה-avoid, ו-renderReport מעתיק את מחלקת השורה מהמודל (cls) בלי לשנות את שורות המעגל", () => {
   const pr = html.slice(html.indexOf("@media print")), iAvoid = pr.indexOf(".paper table.t tr,.paper table.f tr{break-inside:avoid;page-break-inside:avoid}"), iF8 = pr.indexOf(".paper table.f tr.f8route{break-inside:auto !important;page-break-inside:auto !important}");
   assert.ok(iAvoid > 0 && iF8 > iAvoid, "כלל f8route אחרי כלל ה-avoid (ובתוך @media print)");
-  assert.ok(pr.includes(".paper table.f td{padding:1.5px 8px !important;font-size:10.4px !important;line-height:1.18 !important}"), "כללי ההדפסה של המעגל (התאמה לעמוד אחד) כלשונם");
+  assert.ok(pr.includes(".paper table.f td{padding:1.5px 8px !important;font-size:10px !important;line-height:1.16 !important}"), "כללי ההדפסה של המעגל (התאמה לעמוד אחד) כלשונם");
   const expr = /const rowsHtml = (mdl\.rows\.map\(r => [^\n]*?\.join\(""\));/.exec(fnSrc("renderReport"))[1], f = new Function("mdl", "esc", "return " + expr);
   const esc2 = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;");
   assert.equal(f({ rows: [{ n: 1, label: "א", sub: "", html: "x" }] }, esc2), "<tr><td class='k'>1. א</td><td>x</td></tr>", "שורת מעגל — אותו HTML כמו תמיד");

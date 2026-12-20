@@ -33,12 +33,12 @@ const noComments = src => src.replace(/\/\/[^\n]*/g, "").replace(/\/\*[^]*?\*\//
 const block = (() => { const i = ui.indexOf(BEGIN), j = ui.indexOf(END); assert.ok(i > 0 && j > i, "סימוני BEGIN / END של הבלוק"); return ui.slice(i + BEGIN.length, j); })();
 
 /* =============== (1) מבנה המקור =============== */
-test("index.html: #advBox מוסתר כברירת מחדל, בתוך #reviewBox ומיד לפני #declBox (מחוץ לו); #declBox נשאר עם שלוש פסקאות; סדר הסקריפטים וגרסת ui.js", () => {
+test("index.html: #advBox מוסתר כברירת מחדל, בתוך כרטיס 5 (#advCard) שמיד לפני כרטיס 6 (#declBox); #declBox נשאר עם שלוש פסקאות; סדר הסקריפטים וגרסת ui.js", () => {
   assert.equal((html.match(/id="advBox"/g) || []).length, 1);
-  assert.match(html, /<div id="advBox" hidden><\/div>\s*<div class="decl" id="declBox"/, "מיד לפני #declBox");
-  const rb = html.indexOf('id="reviewBox"'), ab = html.indexOf('id="advBox"'), db = html.indexOf('id="declBox"'), ac = html.indexOf('id="actions"');
-  assert.ok(rb > 0 && rb < ab && ab < db && db < ac, "reviewBox < advBox < declBox < actions");
-  const decl = /<div class="decl" id="declBox"[^]*?<\/label>\s*<\/div>/.exec(html)[0];
+  assert.match(html, /<div class="card nonprint" id="advCard">\s*<h2>5 · הודעות ותזכורות לידיעת המבקש<\/h2>\s*<div id="advBox" hidden><\/div>/, "#advBox בתוך כרטיס 5");
+  const rb = html.indexOf('id="reviewBox"'), cd = html.indexOf('id="advCard"'), ab = html.indexOf('id="advBox"'), db = html.indexOf('id="declBox"'), ac = html.indexOf('id="actions"');
+  assert.ok(rb > 0 && rb < cd && cd < ab && ab < db && db < ac, "reviewBox < advCard(advBox) < declBox < actions");
+  const decl = /<div class="card decl nonprint" id="declBox"[^]*?<\/label>\s*<\/div>/.exec(html)[0];
   assert.equal((decl.match(/<p\b/g) || []).length, 3, "#declBox: בדיוק שלוש פסקאות (ההצהרה); משפט האחריות להודעות יושב ב-#advBox, לא בה");
   assert.ok(!decl.includes("advBox") && !decl.includes("adv-"), "אין בהצהרה דבר מההודעות");
   const order = ["js/backup.js?v=", "js/airspace.js?v=", "js/advisory.js?v=", "js/docx.js?v=", "js/ui.js?v="].map(s => html.indexOf('<script src="' + s));   // מספרי הגרסה אינם מקובעים כאן (wiring.test.mjs: ?v=N מספרי ועולה מול הבסיס)
@@ -96,7 +96,7 @@ test("ui.js: מה שעובר ל-O.docxModel ולרשומה — modelOpts מוס�
   assert.ok(/const pr = partiesRecord\(\); if \(pr\) rec\.parties = pr;/.test(ifr) && ifr.indexOf("rec.parties") < ifr.indexOf("return myreqSnapRecord(rec)"), "הרשומה כמו קודם");
   // אסימון הגיבוי כולל את ההודעות והאישורים; S.rev ו-bkCtx כמו קודם
   const tok = lineOf(/const bkToken = [^\n]*/);
-  assert.ok(/S\.rev, S\.buildSeq/.test(tok) && /advTok\(\)\]\.join\("\."\)/.test(tok), "bkToken");
+  assert.ok(/S\.rev, S\.buildSeq/.test(tok) && /advTok\(\), soraTok\(\)\]\.join\("\."\)/.test(tok), "bkToken");
   assert.ok(/rev: S\.rev, res: S\.res, token: bkToken\(\)/.test(fnSrc("bkCtx")));
 });
 
@@ -106,12 +106,7 @@ test("ui.js: איפוס וחיבורים — resetPage ו-myreqLoadBase מנקי
   const ml = fnSrc("myreqLoadBase");
   assert.ok(/"limits", "advBox", "mailInfo"/.test(ml) && /\n    advReset\(\);/.test(ml), "myreqLoadBase");
   assert.ok(/\$\("advBox"\); if \(ab\) ab\.addEventListener\("change", onAdvChange\);/.test(fnSrc("init")), "מאזין delegated יחיד");
-  // advPlace() חייב להיות הוראה שמורצת: ההשוואה על המקור בלי הערות (״// advPlace();״ או ״/* advPlace(); */״ לא נספרים — מוטציה שמעירה את הקריאה שרדה פעם את הבדיקה הזו) והשורה היא הוראה עצמאית בגוף init (לא בתוך תנאי / try)
-  const ini = noComments(fnSrc("init")), at = x => { const k = ini.indexOf(x); assert.ok(k >= 0, x + " ב-init (בלי הערות)"); return k; };
-  assert.ok(/\n    advPlace\(\);[ \t]*\n/.test(ini), "advPlace(); — הוראה עצמאית בגוף init");
-  assert.equal(ini.split(/\badvPlace\(/).length - 1, 1, "קריאה אחת בלבד ל-advPlace ב-init");
-  assert.ok(at("U.mount(S.cfg)") < at("advPlace();") && at("PUI()") < at("advPlace();") && at("advPlace();") < at("const U = SUI()"), "advPlace אחרי החיבור של עורך הגורמים (partiesui מוסיף את שלו לפני #declBox) — #advBox נשאר צמוד להצהרה");
-  assert.ok(!/advPlace/.test(noComments(ui).replace(noComments(fnSrc("init")), "").replace(/function advPlace\([^\n]*\n/, "")), "advPlace אינו נקרא מחוץ ל-init (ההגדרה בלבד)");
+  assert.ok(!/advPlace/.test(ui), "advPlace הוסר: #advBox ו-#declBox כרטיסים נפרדים בסדר קבוע ב-HTML (בלי העברת צמתים בזמן ריצה)");
   assert.equal((ui.match(/onAdvChange/g) || []).length, 2, "הגדרה + רישום");
   const ls = fnSrc("loadStatic");
   assert.ok(/\n    try \{ advLoadData\(\); \} catch/.test(ls) && !/await advLoadData/.test(ui) && /Promise\.race\(\[advLoadData\(\)/.test(ui), "ברקע: בלי await ב-loadStatic; ב-run בלבד race עם תקרה");
@@ -145,7 +140,7 @@ const SYM = ["S", "$", "esc", "wait", "ridKeyOf", "clearOutcome", "renderReport"
 // השעון של הבלוק (Date.now() => nowMs של ReqAdvisory.compute, ובדיקת התיישנות של airspace.json — מעל 120 ימים) מוצמד לתאריך השליפה של הקובץ שבמאגר + 3 ימים: הבדיקה לא תלויה בשעון המכונה ולא נשברת כשהקובץ מזדקן
 // (בדיקות ההתיישנות עצמן נמצאות ב-advisory.test.mjs ומקבלות nowMs מפורש)
 const PIN_MS = Date.parse(airData.fetched + "T12:00:00Z") + 3 * 86400000, PIN_DATE = { now: () => PIN_MS };
-const factory = new Function(...SYM, block + "\nreturn { advOn, advLoadData, advCompute, advRender, advOpts, advTok, advReset, advClear, advPlace, onAdvChange };");
+const factory = new Function(...SYM, block + "\nreturn { advOn, advLoadData, advCompute, advRender, advOpts, advTok, advReset, advClear, onAdvChange };");
 const ridKeyOf = i0 => i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts]) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);
 
 // צומת #advBox מדומה: innerHTML מפוענח ל-input[data-adv] ו-details; מיקוד דרך document.activeElement
@@ -254,7 +249,7 @@ test("גיבוי ושמירה אוטומטית: אחרי סימון — אסימ
   const e = mkEnv({ airspace: true }); e.advCompute(false); e.advRender();
   // bkToken ו-autoDue כפי שהם ב-ui.js (שורות מקור, מורצות עם S מדומה)
   const tokSrc = lineOf(/const bkToken = [^\n]*/).replace(/^const bkToken = /, "").replace(/;$/, "");
-  const bkToken = new Function("S", "$", "isAdv", "advTok", "return (" + tokSrc + ");")(e.S, id => (id === "incChecks" ? { checked: true } : null), () => true, e.advTok);
+  const bkToken = new Function("S", "$", "isAdv", "advTok", "soraTok", "return (" + tokSrc + ");")(e.S, id => (id === "incChecks" ? { checked: true } : null), () => true, e.advTok, () => "");
   const autoDue = new Function("S", "autoDelay", "window", "return " + lineOf(/function autoDue\(rev\) \{[^\n]*\}/).replace(/^function autoDue/, "function"))(e.S, () => 1500, { ReqAuth: { loggedIn: () => true } });
   const calls = []; const bk = B.create({ call: async (a, p) => { calls.push(p); return { ok: true, status: "created", name: p.name, folder: "f" }; }, ensureRid: () => "0123456789abcdef01234567", who: "x", day: "2026-12-17" });
   const word = n => ({ name: "בקשה.docx", mime: "application/x-docx", b64: Buffer.from("word-" + n).toString("base64") });
@@ -404,19 +399,6 @@ test("ה-API של הבלוק: advClear / advReset / advOn — מצב ברירת 
   assert.equal(mkEnv({ cfg: Object.assign({}, cfg, { features: {} }) }).advOn(), true, "מפתח חסר = פעיל");
   e.advCompute(false); e.advRender(); assert.equal(e.box.hidden, false);
   e.advClear(); assert.deepEqual([e.S.adv, e.S.advAck, e.S.advKey, e.box.hidden], [[], {}, "", true]);
-});
-
-test("advPlace: #advBox מוזז להיות מיד לפני #declBox גם כשעורך אחר נכנס ביניהם; אידמפוטנטי; אין חריגה כשחסר צומת", () => {
-  const order = [];   // רשימת אחים מדומה בתוך הורה אחד
-  const parent = { insertBefore(n, ref) { const k = order.indexOf(n); if (k >= 0) order.splice(k, 1); order.splice(order.indexOf(ref), 0, n); } };
-  const mkNode = name => ({ name, get parentNode() { return parent; }, get nextElementSibling() { return order[order.indexOf(this) + 1] || null; } });
-  const [adv, parties, decl, actions] = ["adv", "parties", "decl", "actions"].map(mkNode);
-  order.push(adv, parties, decl, actions);   // partiesui: insertBefore(declBox) — אחרי advBox שב-index.html
-  const placeWith = (a, d) => new Function(...SYM, block + "\nreturn advPlace;")({}, id => (id === "advBox" ? a : id === "declBox" ? d : null), C.esc, u => u, () => {}, ridKeyOf, () => {}, () => {}, () => {}, () => {}, {}, {}, () => {}, setTimeout, clearTimeout);
-  const names = () => order.map(n => n.name);
-  placeWith(adv, decl)(); assert.deepEqual(names(), ["parties", "adv", "decl", "actions"], "מיד לפני ההצהרה");
-  placeWith(adv, decl)(); assert.deepEqual(names(), ["parties", "adv", "decl", "actions"], "אידמפוטנטי");
-  for (const [a, d] of [[null, decl], [adv, null], [null, null], [adv, { parentNode: null }]]) assert.doesNotThrow(() => placeWith(a, d)());
 });
 
 test("חוזה מול ReqAdvisory: compute מקבל את הניתוח, airspace.json (או null), ההגדרות ו-{rules09, nowMs}; כשל חישוב מאפס; carryAck מקבל את הרשימה הקודמת; pruneAck מנקה", () => {

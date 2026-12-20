@@ -773,3 +773,28 @@ test("coordDoc: פרטי קשר ארוכים אינם נקטעים — רשימ�
   assert.ok(contact.length >= 2 && contact[1][0] === "פרטי קשר (המשך)", "מתפצל");
   assert.ok(contact.every(r => r[1].length <= 3000), "כל תא מתחת לתקרת בונה ה-Word");
 });
+
+/* ================= טופס התיאומים: כל הגורמים בטווח של עד 1 ק״מ מקצה הסגירה, עם הטלפונים כלשונם ================= */
+// אתר ליד סרדין / תל אביב (נתוני zones.json הנוכחיים, כמו שאר בדיקות האתרים): LLU71 חופף לסגירה, LLU50 חופף, LLU20 במרחק 906 מ׳ מהקצה. הכלל: near_zone_m = 1000 מ׳ מקצה הסגירה (כולל הגבול)
+const SDARIN = (lat, lon) => { const inp = Object.assign({}, baseInput, { lat, lon, radius: 300 }), data = { zones, inpa, agri: { airstrips: [] }, notams: [], notamFetchedIso: "2027-01-01T00:00:00Z", near: { elements: [] }, far: { elements: [] }, ext: { elements: [] } }, res = C.analyze(inp, data, cfg, new Date("2027-01-01T10:00:00Z")); return { res, rows: P.build(res, cfg, data) }; };
+test("טופס התיאומים: כל גורם בטווח של עד 1 ק״מ מקצה הסגירה מופיע (LLU71, LLU50, LLU20) עם הטלפונים כלשונם מהפמ״ת; גורם מעבר ל-1 ק״מ אינו מופיע; הטופס נבנה לקובץ Word", async () => {
+  const lim = cfg.thresholds.near_zone_m; assert.equal(lim, 1000, "כלל הקילומטר");
+  const { res, rows } = SDARIN(32.1255, 34.7990), keys = rows.map(r => r.key);
+  assert.deepEqual(res.zones.inside.map(z => z.id).sort(), ["LLU50", "LLU71"], "שני האזורים חופפים לסגירה"); assert.deepEqual(res.zones.near.map(z => z.id), ["LLU20"]);
+  for (const id of ["LLU71", "LLU50", "LLU20"]) assert.ok(keys.includes("z:" + id), id + " ברשימת הגורמים");
+  res.zones.near.forEach(z => assert.ok(z.edge <= lim, z.id + " עד 1 ק״מ מהקצה: " + z.edge)); assert.ok(res.zones.near.some(z => z.id === "LLU20" && z.edge > 800), "LLU20 במרחק 906 מ׳ — בתוך הטווח");
+  const d = P.coordDoc(rows, COORD_CTX), t = coordTxt(d); assert.equal(d.count, 3, "שלושה גורמים בטופס");
+  assert.ok(t.includes("052-9265944"), "הטלפון של LLU71 (סרדין)"); assert.ok(t.includes("074-7833333"), "טלפון מהציטוט של LLU50 כלשונו"); for (const id of ["LLU71", "LLU50", "LLU20"]) assert.ok(t.includes(id), id + " בטופס");
+  const phones = rows.find(r => r.key === "z:LLU71").contacts.phones.map(p => p.display); assert.deepEqual(phones, ["052-9265944"]);
+  // 450 מ׳ מערבה: LLU20 מעבר ל-1 ק״מ מקצה הסגירה ← לא ברשימה ולא בטופס; LLU71 ו-LLU50 נשארים
+  const far = SDARIN(32.1255, 34.7940), farKeys = far.rows.map(r => r.key); assert.ok(!farKeys.includes("z:LLU20") && farKeys.includes("z:LLU71") && farKeys.includes("z:LLU50"), farKeys.join());
+  assert.ok(!coordTxt(P.coordDoc(far.rows, COORD_CTX)).includes("LLU20"), "גורם מעבר ל-1 ק״מ אינו בטופס");
+  // הטופס הוא קובץ Word תקין (אותו בונה כמו נוהל הסיכונים) ושמו נשאר מתחת לתקרת השרת
+  globalThis.JSZip = require(path.join(ROOT, "members-k38p/requests/vendor/jszip.min.js")); const D = require(path.join(ROOT, "members-k38p/requests/js/docx.js"));
+  const z = await globalThis.JSZip.loadAsync(await D.buildSora(d, { creator: "בדיקה" })), xml = await z.file("word/document.xml").async("string"); assert.ok(xml.includes("052-9265944") && xml.includes("074-7833333"));
+});
+test("טופס התיאומים: הנוסח למטיס — נשמר עם הבקשה ובגיבוי ואינו נשלח במייל למודיעין טיס (בלי כתובת הארגון, בלי אזכור משפטי)", () => {
+  const all = JSON.stringify([P.COORD, P.COORD.note]); assert.ok(P.COORD.note.includes("נשמר עם הבקשה") && P.COORD.note.includes("אינו נשלח במייל למודיעין טיס"), P.COORD.note);
+  assert.ok(!/office@|עורך דין|עורכי דין|עו״ד|אישור משפטי/.test(all), "בלי כתובת הארגון ובלי אזכור משפטי");
+  const ui = fs.readFileSync(path.join(ROOT, "members-k38p/requests/js/partiesui.js"), "utf8"); assert.ok(ui.includes("נשמר עם הבקשה ובגיבוי, ואינו נשלח במייל למודיעין טיס"), "גם ברמז שעל המסך");
+});

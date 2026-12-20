@@ -92,6 +92,79 @@
     return out;
   }
 
+  /* ---------- שדה 8 וכל תאי הטופס: פסקה לכל שורה, וכל אסימון לטיני/מספרי בריצה נפרדת עם כיוון מפורש ----------
+     למה: בפסקה אחת ארוכה הסימנים הניטרליים (סוגריים, מקפים, פסיקים, נקודות) נתפסים בין ריצות בכיוונים שונים ומתהפכים, וסוגר שנפתח בריצה אחת ונסגר באחרת מוצג הפוך; ומספרים בלי אות לטינית לא נעטפו כלל.
+     כאן: (א) כל שורה (<br> ב-HTML) היא פסקה משלה, כך ששום סימן לא "זולג" משורה לשורה; (ב) אסימון לטיני/מספרי — קוד, מספר, טווח גובה, קואורדינטה — הוא ריצה אחת בלי w:rtl, והסימנים הניטרליים שביניהם נשארים בתוכו; אסימון שנפתח בספרה או בסימן (17:00–20:00, 32°08׳, -530) מוקף LRE…PDF, כי בלי זה הסימנים שבין הספרות מתהפכים; אסימון שנפתח באות לטינית (LLU71, GND – 300 ft AGL) לא צריך LRE — האות היא L חזק והשאר מתיישר אחריה — ובלעדיו LibreOffice לא שובר אותו באמצע מילה בסוף שורה; אחרי כל אסימון כזה RLM;
+     (ג) כל מה שמחוץ לאסימון (עברית, רווחים, פיסוק, סוגריים) הוא ריצת RTL, כך שאין סימן ניטרלי בין שני כיוונים בלי עוגן (ה-RLM שאחרי כל אסימון). אסימון שמופיע ב-HTML בתוך <bdi dir='ltr'> / <span dir='ltr'> נכתב כיחידה אחת (גבולותיו נקבעו ב-output.js);
+     טקסט אחר נחלק אוטומטית (ltrSplit). סוגר ששני צדדיו לא באותו אסימון נשאר מחוץ לו. המפריד fs (" — ") נכתב כטקסט, לא כטאב עם קו מנחה. עמודי שלב ב׳ וכל שאר התאים בטופס לא משתמשים בזה */
+  const CTRL = /[\u200e\u200f\u202a-\u202e\u2066-\u2069\u061c]/g;   // סימוני כיוון שהגיעו בקלט — מוסרים; הכיוון נקבע כאן
+  const GAP = /[\s.,:;/\\\-–—−°'"′″‘’“”+=%&@#_×·•()[\]{}*|!?~^<>]/, SIGN = /[+\-−]/;   // סימנים ניטרליים שמותר להם להחזיק שני חלקים לטיניים/מספריים באותו אסימון
+  const PLAIN_NUM = /^[0-9]+(?:[.,:/-][0-9]+)*[%°]?$/;
+  function ltrSplit(str) {
+    const c = Array.from(String(str == null ? "" : str).replace(CTRL, "")), n = c.length, out = [];
+    let text = "", i = 0;
+    const flush = () => { if (text) { out.push({ s: text, ltr: false }); text = ""; } };
+    while (i < n) {
+      if (!LAT.test(c[i])) { text += c[i++]; continue; }
+      let end = i, k = i + 1, sign = "";
+      if (text && SIGN.test(text[text.length - 1]) && (text.length === 1 || /[\s([{]/.test(text[text.length - 2]))) { sign = text[text.length - 1]; text = text.slice(0, -1); }   // סימן צמוד לפני מספר ("-530") נשאר איתו
+      for (;;) {
+        if (k < n && LAT.test(c[k])) { end = k++; continue; }
+        let g = k; while (g < n && GAP.test(c[g])) g++;
+        if (g > k && g < n && LAT.test(c[g])) { end = g; k = g + 1; continue; }
+        break;
+      }
+      const stack = []; let cut = -1;   // סוגריים: רק זוגות שנפתחים ונסגרים בתוך האסימון; אחרת האסימון נחתך לפני הסוגר
+      for (let q = i; q <= end; q++) { const ch = c[q]; if (ch === "(" || ch === "[") stack.push(q); else if (ch === ")" || ch === "]") { if (stack.length) stack.pop(); else { cut = q; break; } } }
+      if (cut < 0 && stack.length) cut = stack[0];
+      if (cut >= 0) { let e2 = cut - 1; while (e2 > i && !LAT.test(c[e2])) e2--; end = e2; }
+      while (end + 1 < n && /[°%]/.test(c[end + 1])) end++;   // יחידה צמודה אחרי מספר (45°, 80%)
+      flush();
+      out.push({ s: sign + c.slice(i, end + 1).join(""), ltr: true });
+      i = end + 1;
+    }
+    flush();
+    return out;
+  }
+  // HTML מצומצם -> פסקאות (מחרוזת XML): פסקה לכל <br>. o: {size, line, before (ריווח לפני שורה מודגשת כולה — כותרת בלוק, לא בשורה הראשונה)}. bdi/span עם dir='ltr' = אסימון מפורש; שאר הטקסט — ltrSplit
+  function robustParas(html, o) {
+    o = o || {};
+    const base = o.size || 22, ltrStack = [], paras = [];
+    let bold = !!o.bold, italic = false, small = false, runs = "", plain = false, any = false;
+    const rpr = rtl => "<w:rPr>" + FONT + (bold ? "<w:b/><w:bCs/>" : "") + (italic ? "<w:i/><w:iCs/>" : "") + (o.color ? '<w:color w:val="' + o.color + '"/>' : "") +
+      '<w:sz w:val="' + (small ? Math.max(16, base - 4) : base) + '"/><w:szCs w:val="' + (small ? Math.max(16, base - 4) : base) + '"/>' + (rtl ? "<w:rtl/>" : "") + "</w:rPr>";
+    // מספר "נקי" (ספרות עם נקודה / פסיק / נקודתיים / לוכסן / מקף בין ספרות, ואחריו ° או %: 412, 1.1, 20.10.2026, 050-0000001) נשאר ריצה נפרדת בלי w:rtl וללא תווי כיוון בטקסט — הסדר שלו נכון גם כך, וטקסט המסמך נשאר נקי למי שקורא אותו במכונה.
+    // אסימון שנפתח באות לטינית (LLU71, GND – 300 ft AGL, m/feet): ריצה בלי w:rtl ואחריה RLM; כל אסימון אחר (טווח עם –, מעלות/דקות/שניות, זוג מספרים עם פסיק ורווח, מספר עם סימן): נעטף LRE…PDF + RLM
+    const put = (t, ltr) => {
+      if (!t) return;
+      any = true; if (!bold && /\S/.test(t)) plain = true;
+      const mark = ltr && !PLAIN_NUM.test(t), lead = mark && /^[A-Za-z]/.test(t);   // lead: אסימון שנפתח באות לטינית — האותיות הן "L" חזק, ולכן הספרות והסימנים שבתוכו מתיישרים כ-LTR בלי LRE (ובלי שבירת שורה באמצע מילה ב-LibreOffice); רק RLM אחריו
+      runs += "<w:r>" + rpr(!ltr) + '<w:t xml:space="preserve">' + esc(lead ? t + RLM : mark ? LRE + t + PDF + RLM : t) + "</w:t></w:r>";
+    };
+    const text = (raw) => {
+      const t = decode(raw).replace(CTRL, "");
+      if (ltrStack.some(Boolean)) { const m = /^(\s*)([\s\S]*?)(\s*)$/.exec(t); put(m[1], false); put(m[2], true); put(m[3], false); }
+      else ltrSplit(t).forEach(p => put(p.s, p.ltr));
+    };
+    const endPara = () => {
+      if (any) paras.push(paraS(runs, { before: paras.length && !plain && o.before ? o.before : 0, after: 0, line: o.line || 245 }));
+      runs = ""; plain = false; any = false;
+    };
+    String(html).split(/(<[^>]+>)/).forEach(tok => {
+      if (!tok) return;
+      if (tok[0] !== "<") { text(tok); return; }
+      const tag = tok.toLowerCase();
+      if (/^<br\s*\/?>/.test(tag)) endPara();
+      else if (tag === "<b>") bold = true; else if (tag === "</b>") bold = !!o.bold;
+      else if (tag === "<i>") italic = true; else if (tag === "</i>") italic = false;
+      else if (tag === "<small>") small = true; else if (tag === "</small>") small = false;
+      else if (/^<(span|bdi)\b/.test(tag)) ltrStack.push(/dir=['"]ltr['"]/.test(tag));
+      else if (tag === "</span>" || tag === "</bdi>") ltrStack.pop();
+    });
+    endPara();
+    return paras.join("");
+  }
+
   const para = (runs, o) => {
     o = o || {};
     // o.tabEnd: טאב ימני עם קו מנחה בקצה השורה (twips מתחילת הפסקה). בפסקה מימין לשמאל "ימני" הוא קצה השורה (שמאל חזותי) — כך המרחק בשורת פריט נצמד לקצה (ראו htmlRuns)
@@ -144,7 +217,7 @@
   }
 
   const PAGE_W = 11906, PAGE_H = 16838, MARGIN = 1000, CONTENT_W = PAGE_W - 2 * MARGIN; // twips
-  const NOTE_FILL = "FFF2CC", NOTE_BOX = "D97706", NOTE_HEAD = "B00020", NOTE_TEXT = "7C2D12";   // הערות מערכת למחיקה: רקע צהוב בהיר, מסגרת כתומה, כותרת אדומה, טקסט חום-כהה
+  const NOTE_FILL = "FFF2CC", NOTE_BOX = "D97706", NOTE_HEAD = "B00020", NOTE_TEXT = "7C2D12";   // צבעי דף הבדיקות שבבקשה (״לא חלק מהטופס הרשמי״): רקע צהוב בהיר, מסגרת כתומה, כותרת אדומה, טקסט חום-כהה. נוהל הסיכונים (buildSora) אינו משתמש בהם
   // דף הבדיקות שבקובץ הבקשה: מסומן באותו אופן כהערות המערכת של נוהל הסיכונים — צבעוני ו"למחיקה לפני שליחה" — ושורת תזכורת בראש המסמך; רק כש-m.markChecks (O.docxModel, מ-ui.js) וכש-includeChecks. בלי m.markChecks הפלט זהה לשלב א׳ בייט-בבייט. דוח הבדיקה החוזרת (strict) מסומן באנר משלו
   const CHECKS_HEAD_FILL = "FDE7B0";
   const CHECKS_MARK = "למחיקה לפני השליחה — דף עזר לבדיקה בלבד, ואינו חלק מהטופס. יש לעבור עליו ואז למחוק אותו.";
@@ -157,7 +230,7 @@
   async function build(m) {
     const body = [];
     // תזכורת בראש המסמך כשדף הבדיקות כלול (נמחקת יחד איתו לפני השליחה)
-    if (m.includeChecks && m.markChecks) body.push(textParaS(m.checksRemind || CHECKS_REMIND, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 120 }));
+    if (m.includeChecks && m.markChecks && !m.checksNone) body.push(textParaS(m.checksRemind || CHECKS_REMIND, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 120 }));
     // ----- עמוד 1: הטופס -----
     if (m.draftText) body.push(textPara(m.draftText, { bold: true, color: "8A1010", shade: "FFE3E3", after: 100 }));
     body.push(tableXml([CONTENT_W * 0.55 | 0, CONTENT_W - (CONTENT_W * 0.55 | 0)], [{ cells: [
@@ -166,8 +239,8 @@
     body.push(para("", { after: 80 }));
     const wl = (CONTENT_W * 0.40) | 0, wv = CONTENT_W - wl;
     body.push(tableXml([wl, wv], m.rows.map(r => ({ split: !!r.split, cells: [
-      cell(para(runsOf(r.n + ". " + r.label, { bold: true, size: 19 }), { after: r.sub ? 20 : 0 }) + (r.sub ? textPara(r.sub, { size: 14, color: "444444", after: 0 }) : ""), wl, r.split ? { fill: "EFEFEF", valign: "top" } : { fill: "EFEFEF" }),
-      cell(htmlPara(r.html, { size: 19, after: 0, line: 245, tabEnd: /class=['"]fs['"]/.test(r.html) ? wv - 200 : 0 }), wv)] }))));   // שורות פריט בשדה 8: הטאב הימני בקצה התא (רוחב התא פחות שולי התא)
+      cell(para(runsOf(r.n + ". " + r.label, { bold: true, size: 19 }), { after: r.sub ? 20 : 0 }) + (r.sub ? (LAT.test(r.sub) ? robustParas(esc(r.sub), { size: 14, color: "444444", line: 264 }) : textPara(r.sub, { size: 14, color: "444444", after: 0 })) : ""), wl, r.split ? { fill: "EFEFEF", valign: "top" } : { fill: "EFEFEF" }),
+      cell(robustParas(r.html, { size: 19, line: 245, before: r.n === 8 ? 60 : 0 }), wv)] }))));   // תא הערך: פסקה לכל שורה (<br>) ואסימונים לטיניים/מספריים עם כיוון מפורש (robustParas) — בכל שדות הטופס. הערת התווית (sub) עם אותיות/ספרות לטיניות — באותו מנגנון, אותו טקסט בדיוק
     body.push(htmlPara((m.attachLine || "<b>חובה לצרף מפה/תצ״א</b>") + "<br>" + esc(m.mailLine || ""), { size: 20, before: 100 }));
     body.push(textPara(m.formFooter || "", { size: 16, color: "555555" }));
 
@@ -199,7 +272,7 @@
     // ----- דיווח לגורמים נוספים (שלב ב׳, features.parties): עמוד נלווה אחרי הטופס והתמונות ולפני דף הבדיקות; נכלל תמיד כשיש מודל (גם כש-includeChecks כבוי) -----
     if (m.parties) partiesBody(m.parties).forEach(x => body.push(x));
     // ----- דף בדיקות -----
-    if (m.includeChecks) checksPages(body, m);
+    if (m.includeChecks && !m.checksNone) checksPages(body, m);   // checksNone (חריגים בלבד ואין חריגים): אין דף בדיקות
     body.push(textPara(m.footer || "", { size: 16, color: "555555", before: 120 }));
 
     return pack(body, imgs, m);
@@ -219,14 +292,16 @@
       body.push(textParaS(m.checksTitle || "דף בדיקות — לא חלק מהטופס הרשמי", { bold: true, size: 26, pageBreakBefore: true, after: 0, color: NOTE_HEAD, shade: NOTE_FILL, box: NOTE_BOX, keepNext: true }));
       body.push(textParaS(m.checksMark || CHECKS_MARK, { bold: true, size: 19, color: NOTE_TEXT, shade: NOTE_FILL, box: NOTE_BOX, after: 80 }));
     } else body.push(tp(m.checksTitle || "דף בדיקות — לא חלק מהטופס הרשמי", { bold: true, size: 26, pageBreakBefore: true, after: 80 }));
-    body.push(secHeading(m.pointHeading || "הנקודה"));
-    String(m.checkPoint || "").split("\n").forEach(ln => body.push(tp(ln, { size: 20 })));   // נתיב: checkPoint בכמה שורות (סיכום / התחלה / סוף), פסקה לכל שורה; במעגל שורה אחת — כמו תמיד
+    if (!m.exceptionsOnly) { body.push(secHeading(m.pointHeading || "הנקודה"));
+    String(m.checkPoint || "").split("\n").forEach(ln => body.push(tp(ln, { size: 20 }))); }   // נתיב: checkPoint בכמה שורות (סיכום / התחלה / סוף), פסקה לכל שורה; במעגל שורה אחת — כמו תמיד
     if (m.visitNote) body.push(hp(m.visitNote, { size: 20 }));
-    body.push(secHeading("הבדיקות שבוצעו"));
+    const showTable = !m.exceptionsOnly || (m.checks || []).length > 0;   // חריגים בלבד ובלי שורות (רק הערת סיור) ← בלי טבלה ריקה
+    if (showTable) body.push(secHeading(m.checksHead || "הבדיקות שבוצעו"));   // חריגים בלבד: ״חריגים שנמצאו״
     // עמודה ראשונה צרה "#" = מספר השורה; שאר העמודות: בדיקה / מקור / תוצאה
     const nw = 560, cw = [nw, CONTENT_W * 0.20 | 0, CONTENT_W * 0.16 | 0, CONTENT_W - nw - (CONTENT_W * 0.20 | 0) - (CONTENT_W * 0.16 | 0)];
-    body.push(tb(cw, [{ header: true, cells: ["#", "בדיקה", "מקור", "תוצאה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), cw[i], { fill: headFill })) }]
+    if (showTable) body.push(tb(cw, [{ header: true, cells: ["#", "בדיקה", "מקור", "תוצאה"].map((t, i) => cell(tp(t, { bold: true, size: 19, after: 0 }), cw[i], { fill: headFill })) }]
       .concat((m.checks || []).map((r, k) => ({ cells: [cell(tp(String(k + 1), { size: 19, after: 0 }), cw[0], cellO({ valign: "top" })), cell(tp(r[0], { size: 19, after: 0 }), cw[1], cellO({ valign: "top" })), cell(tp(r[1], { size: 17, after: 0 }), cw[2], cellO({ valign: "top" })), cell(hp(r[2], { size: 19, after: 0 }), cw[3], cellO({ valign: "top" }))] })))));
+    if (m.checksCaveat) body.push(tp(m.checksCaveat, { size: 19, bold: true, before: 120 }));   // חריגים בלבד: שורת הסתייגות כללית אחת
     if (m.coverage) {
       body.push(secHeading("מצאי לפי קבוצות"));
       const gw = [CONTENT_W * 0.40 | 0, 1200, 1400, 1400, CONTENT_W - (CONTENT_W * 0.40 | 0) - 4000];
@@ -331,11 +406,10 @@
     if (d.subtitle) out.push(T(one(d.subtitle), { size: 22, color: "444444", after: 100 }));
     needArr(d.blocks, "blocks חסר").forEach(b => {
       if (!b || typeof b !== "object") bad("בלוק אינו אובייקט");
-      // note: הערות המערכת למבקש (קטע בסוף המסמך + שורת תזכורת בראשו) — מסומנות בצבע (רקע + מסגרת), כדי שיהיה ברור מה למחוק לפני השליחה; pageBreak: הכותרת בעמוד חדש
-      const nt = b.note ? { shade: NOTE_FILL, box: NOTE_BOX } : {};
-      if (b.t === "h") out.push(b.note ? headingS(one(b.text), Object.assign({ pullOpen: true, color: NOTE_HEAD, pageBreakBefore: !!b.pageBreak }, nt)) : HD(one(b.text)));
-      else if (b.t === "p") out.push(T(one(b.text), Object.assign({ size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color) || (b.note ? NOTE_TEXT : undefined), after: 80, keepNext: !!b.keep }, nt)));
-      else if (b.t === "list") needArr(b.items, "items חסר").forEach(x => out.push(T("• " + one(x), Object.assign({ size: b.note ? 19 : 20, after: 40, color: b.note ? NOTE_TEXT : undefined }, nt))));
+      // אין עיצוב של "הערות מערכת למחיקה": קובץ נוהל הסיכונים הוא גרסה אחת נקייה, בלי קטע הערות ובלי שורת תזכורת (מה שהמבקש צריך לבדוק מוצג בכרטיס שעל המסך). שדה note שמגיע במודל נתעלם ממנו — הבלוק נכתב כרגיל
+      if (b.t === "h") out.push(HD(one(b.text)));
+      else if (b.t === "p") out.push(T(one(b.text), { size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color), after: 80, keepNext: !!b.keep }));
+      else if (b.t === "list") needArr(b.items, "items חסר").forEach(x => out.push(T("• " + one(x), { size: 20, after: 40 })));
       else if (b.t === "kv") {
         const cw = scale([3000, 6300]), rows = needArr(b.rows, "rows חסר").map(r => { needArr(r, "שורת kv אינה מערך"); return { cells: [cell(cellLines(lines(r[0], { b: true }), 19, true), cw[0], { valign: "top", fill: "F2F2F2" }), cell(cellLines(lines(r[1]), 19, true), cw[1], { valign: "top" })] }; });
         if (rows.length) { out.push(tableXml(cw, rows, { strict: true })); out.push(T("", { size: 8, after: 40 })); }   // טבלה בלי שורות אינה תקינה ב-Word — לא נכתבת
@@ -347,9 +421,6 @@
         out.push(T("", { size: 8, after: 40 }));
       } else bad("סוג בלוק לא מוכר: " + clipT(b.t));
     });
-    // הערות המערכת בסוף המסמך: פסקה רגילה (בלי רקע ומסגרת) אחריהן — מחיקה "מהכותרת עד סוף המסמך" משאירה ב-Word את סימן הפסקה האחרון, וכך לא נשארת פס צהוב-כתום ריק
-    const lastB = (d.blocks || [])[d.blocks.length - 1];
-    if (lastB && lastB.note) out.push(T("", { size: 8, after: 0 }));
     return out;
   }
   const clipT = v => String(v).replace(/[^\w.-]/g, "?").slice(0, 20);
@@ -378,5 +449,5 @@
     return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
   }
 
-  return { build, buildRecheck, buildSora, pack, runsOf, htmlRuns, sClean, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
+  return { build, buildRecheck, buildSora, pack, runsOf, htmlRuns, sClean, ltrSplit, robustParas, helpers: { para, textPara, htmlPara, heading, cell, tableXml, CONTENT_W, paraS, textParaS, partiesBody, recheckBody } };
 });

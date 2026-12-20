@@ -212,7 +212,7 @@ if (typeof window !== "undefined") window.ReqRecheckUIBackupGate = 1;   /* סי�
   async function wordBytes(deps, view) {
     const O = deps && deps.O, D = deps && deps.D;
     if (!O || !D || typeof O.recheckDocxModel !== "function" || typeof D.buildRecheck !== "function") throw new Error("wordBytes: חסרים מודולים");
-    const model = O.recheckDocxModel(view.res, view.data, view.cfg, view.since, { now: view.now, includeChecks: true, creator: STR.creator });
+    const model = O.recheckDocxModel(view.res, view.data, view.cfg, view.since, { now: view.now, includeChecks: true, creator: STR.creator, name: view.row && typeof view.row.name === "string" ? view.row.name : "" });   // name: שם הבקשה השמורה (שם התיקייה: מבקש - מקום - תאריך) — זהות הבקשה בדוח
     if (!model) throw new Error("wordBytes: דגל הבדיקה החוזרת כבוי");
     return D.buildRecheck(model);
   }
@@ -333,7 +333,9 @@ if (typeof window !== "undefined") window.ReqRecheckUIBackupGate = 1;   /* סי�
     return v.bytes;
   }
   const bytesToB64 = bytes => { let s = ""; const CH = 0x8000; for (let i = 0; i < bytes.length; i += CH) s += String.fromCharCode.apply(null, bytes.subarray(i, i + CH)); return btoa(s); };
-  const fileName = v => { const O = window.ReqOut; let base = ""; try { base = O && O.fileBase ? O.fileBase(v.res) : ""; } catch (e) { base = ""; } return (O && O.safeName ? O.safeName("בדיקה חוזרת — " + base, 120) : "בדיקה חוזרת") + ".docx"; };   // כמו שאר ההורדות: שם האתר והתאריך
+  // כמו שאר ההורדות: שם הבקשה השמורה (שם התיקייה בדרייב: ״<שם המבקש> - <מקום> - <תאריך הבקשה>״) ואחריו ״ — בדיקה חוזרת״. בלי שם שמור (שורה חסרה) — שם לפי נתוני הבקשה
+  const reqBase = v => { const O = window.ReqOut; let base = ""; try { base = O && O.safeName && v.row ? O.safeName(v.row.name, 100) : ""; if (!base && O && O.fileBase) base = O.fileBase(v.res, { login: A_().user_() }); } catch (e) { base = ""; } return base; };
+  const fileName = v => { const O = window.ReqOut, base = reqBase(v); return (base && O && O.safeName ? O.safeName(base + " — בדיקה חוזרת", 120) : "בדיקה חוזרת") + ".docx"; };
 
   /* ----- גיבוי מלא בדרייב (features.backup; js/backup.js) ----- */
   // דוח הבדיקה החוזרת נשמר גם בעץ הגיבוי של השרת — לפני שההורדה מתחילה ולפני שמירתו בתיקיית הבקשה (נכשל סגור: כשל גיבוי = הדוח לא יורד ולא נשמר, וההודעה בעברית בחלון).
@@ -348,11 +350,12 @@ if (typeof window !== "undefined") window.ReqRecheckUIBackupGate = 1;   /* סי�
     if (!M) return { ok: false, message: sup(NO_BK_MODULE) };
     try {
       if (!v.bk) {
-        const bk = { rid: M.newRid(), who: clean(A.user_(), 60), day: M.ilDay(new Date()) };
+        const O = window.ReqOut, pt = O && O.baseParts ? O.baseParts(v.res, { login: A.user_() }) : null;   // תיקיית הגיבוי: ״<חשבון> - <מקום> - <תאריך>״ (המבקש אינו נשמר בקובץ הנתונים, ולכן החשבון המחובר)
+        const bk = { rid: M.newRid(), who: pt ? pt.who : clean(A.user_(), 60), place: pt ? pt.place : "", day: M.ilDay(new Date()) };
         bk.inst = M.create({ call: (a, p) => A.call(a, p), ensureRid: () => bk.rid, who: () => bk.who, day: () => bk.day, enabled: bkOn, timeoutMs: A.cfg && A.cfg.backup_timeout_ms });
         v.bk = bk;
       }
-      const r = await v.bk.inst.backupFiles([{ name: fileName(v), mime: DOCX_MIME, bytes }], "", { rid: v.bk.rid, who: v.bk.who, day: v.bk.day });
+      const r = await v.bk.inst.backupFiles([{ name: fileName(v), mime: DOCX_MIME, bytes }], "", { rid: v.bk.rid, who: v.bk.who, place: v.bk.place, day: v.bk.day });
       return { ok: !!r.ok, message: r.ok ? "" : sup(r.message) };
     } catch (e) { return { ok: false, message: sup(M.GENERIC) }; }
   }

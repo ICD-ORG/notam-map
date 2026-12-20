@@ -436,10 +436,76 @@ test("Word: דף הבדיקות שבבקשה מסומן בצבע ל״למחיק�
   const t2 = txt(await xmlOf(m2)); assert.ok(t2.includes(m2.roadLine), "השורה ב-Word"); assert.ok(t2.indexOf(m2.roadLine) > t2.indexOf("מכשולים, אתרים ותשתיות המסומנים במפה"), "מתחת לטבלת הפריטים");
 });
 
-test("שם קובץ/תיקייה: מיקום + תאריך, בלי תווים אסורים", () => {
-  const res = C.analyze(Object.assign({}, baseInput, { siteName: 'פארק/הירקון: "גבעה" <1>' }), mkData(fixture("yarkon")), cfg, now);
-  const f = O.fileBase(res);
-  assert.ok(f.startsWith("פארק הירקון גבעה 1") && f.includes("20.10.2026") && !/[\\/:*?"<>|]/.test(f), f);
+test("שם קובץ/תיקייה: שם המבקש, מקום ותאריך הבקשה (dd.mm.yy) עם ' - ', בלי תווים אסורים", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now);
+  // הדוגמה מהבעלים
+  assert.equal(O.fileBase(mk({ siteName: "חיפה", requesterName: "איציק בן שבת" }), { day: "2026-12-25" }), "איציק בן שבת - חיפה - 25.12.26");
+  const res = mk({ siteName: 'פארק/הירקון: "גבעה" <1>', requesterName: "איציק בן שבת" });
+  const f = O.fileBase(res, { day: "2026-12-25" });
+  assert.equal(f, "איציק בן שבת - פארק הירקון גבעה 1 - 25.12.26", f); assert.ok(!/[\\/:*?"<>|]/.test(f), f);
+  // התאריך הוא תאריך הבקשה — לא יום הפעילות (baseInput: 20.10.2026 עד 20.10.2026) — ובשעון ישראל: 22:30 UTC בחורף כבר למחרת בישראל
+  assert.ok(!f.includes("20.10"), "בלי תאריך הפעילות");
+  assert.equal(O.fileBase(res, { now: new Date("2026-12-18T22:30:00Z") }), "איציק בן שבת - פארק הירקון גבעה 1 - 19.12.26");
+  assert.equal(O.fileBase(res, { now: new Date("2026-12-18T21:30:00Z") }), "איציק בן שבת - פארק הירקון גבעה 1 - 18.12.26");
+  assert.equal(O.fileBase(res, { day: "2026-12-25", now: new Date("2030-01-01T00:00:00Z") }), "איציק בן שבת - פארק הירקון גבעה 1 - 25.12.26", "day גובר על now");
+  assert.match(O.fileBase(res), /^איציק בן שבת - פארק הירקון גבעה 1 - \d{2}\.\d{2}\.\d{2}$/, "בלי day ו-now: היום");
+  for (const bad of ["", "x", "2026-13-01", "2026-12-32", "25.12.2026", null, 5]) assert.match(O.fileBase(res, { day: bad }), / - \d{2}\.\d{2}\.\d{2}$/, "day לא תקין ← היום: " + bad);
+  // החלקים: who (מהדף) גובר על שם הבקשה; login רק כשאין שם
+  const p = O.baseParts(res, { who: "מי שמילא", login: "ICD admin", day: "2026-12-25" });
+  assert.deepEqual([p.who, p.place, p.day, p.dayText], ["מי שמילא", "פארק הירקון גבעה 1", "2026-12-25", "25.12.26"]);
+  assert.equal(O.baseParts(res, { who: "", login: "ICD admin" }).who, "איציק בן שבת");
+});
+test("שם קובץ/תיקייה: שם מבקש חסר ← שם החשבון המחובר (בלי @ ומה שאחריו) ← ״ללא שם״; מקום חסר ← ״ללא מקום״", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now), D0 = { day: "2026-12-25" };
+  const noName = mk({ requesterName: "   ", siteName: "חיפה" });
+  assert.equal(O.fileBase(noName, Object.assign({ login: "ICD admin" }, D0)), "ICD admin - חיפה - 25.12.26");
+  assert.equal(O.fileBase(noName, Object.assign({ login: "dan.cohen@example.org" }, D0)), "dan.cohen - חיפה - 25.12.26", "כתובת מייל כשם חשבון: בלי הדומיין");
+  assert.equal(O.fileBase(noName, Object.assign({ login: "@icd.org.il" }, D0)), "ללא שם - חיפה - 25.12.26", "אין מה לשמור אחרי הסרת הדומיין");
+  assert.equal(O.fileBase(noName, D0), "ללא שם - חיפה - 25.12.26");
+  assert.equal(O.fileBase(noName, Object.assign({ login: "" }, D0)), "ללא שם - חיפה - 25.12.26");
+  const noPlace = mk({ requesterName: "דנה", siteName: "" });
+  assert.equal(O.fileBase(noPlace, D0), "דנה - ללא מקום - 25.12.26");
+  assert.equal(O.fileBase({ inp: {} }, D0), "ללא שם - ללא מקום - 25.12.26", "תוצאה בלי נתונים — לא זורק");
+  assert.equal(O.fileBase(null, D0), "ללא שם - ללא מקום - 25.12.26", "בלי תוצאה כלל — לא זורק");
+});
+test("שם קובץ/תיקייה: ניקוי — תווים בלתי נראים וכיווניות, נקודות ורווחים בקצוות, חיתוך לפי תווים (30 / 36), בלי חצי זוג חלופי", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now), D0 = { day: "2026-12-25" };
+  const hid = "\u200f\u202e\u2066\u200b\u00ad\ufeff";
+  assert.equal(O.fileBase(mk({ requesterName: hid + "דנה" + hid + " כהן" + hid, siteName: "חיפה" + hid }), D0), "דנה כהן - חיפה - 25.12.26", "תווים בלתי נראים הופכים לרווח ולא נשארים בשם");
+  assert.equal(O.fileBase(mk({ requesterName: "..דנה.. ", siteName: " ת״א. " }), D0), "דנה - ת״א - 25.12.26", "נקודות/רווחים בקצוות מוסרים (Windows דוחה שם שמסתיים בנקודה)");
+  assert.equal(O.fileBase(mk({ requesterName: "א\tב\nג", siteName: "ד\u0001ה" }), D0), "א ב ג - ד ה - 25.12.26", "תווי בקרה ורווחים מכווצים");
+  const long = O.baseParts(mk({ requesterName: "ש".repeat(80), siteName: "מ".repeat(90) }), D0);
+  assert.deepEqual([long.who.length, long.place.length], [30, 36]);
+  const emoji = O.baseParts(mk({ requesterName: "😀".repeat(40), siteName: "x" }), D0), lone = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
+  assert.equal(Array.from(emoji.who).length, 30); assert.ok(!lone.test(emoji.who), "אין חצי זוג חלופי אחרי חיתוך");
+  assert.equal(O.fileBase(mk({ requesterName: "דנה", siteName: "<>:\"/\\|?*" }), D0), "דנה - ללא מקום - 25.12.26", "שם שכולו תווים אסורים ← ללא מקום");
+});
+test("שם קובץ/תיקייה: כל הסיומות נשארות מתחת לתקרת השרת לשם קובץ (110 תווים לפני הסיומת) גם בשם הארוך ביותר, והשרת מזהה את סיומת נתוני הבקשה", () => {
+  const res = C.analyze(Object.assign({}, baseInput, { requesterName: "ש".repeat(80), siteName: "מקום ארוך מאוד ".repeat(20) }), mkData(fixture("yarkon")), cfg, now), base = O.fileBase(res, { day: "2026-12-25" });
+  assert.ok(base.length <= 30 + 3 + 36 + 3 + 8, "השם המלא: " + base.length);
+  for (const tail of [" — בקשה לסגירה אווירית", " — תצ״א תקריב", " — מפת רחובות תקריב", " — הדמיה מבט כללי", " — מפת אזור", " — נתוני הבקשה", " — טופס תיאומים ואישורים", " — נוהל סיכונים SORA 2.5", " — טיוטת מייל", " — בקשה לסגירה אווירית"]) assert.ok((base + tail).length <= 110, tail + " " + (base + tail).length);
+  const srv = fs.readFileSync(path.join(ROOT, "apps-script/Code.gs"), "utf8"), m = /var RECORD_SUFFIX_ = '([^']+)'/.exec(srv);
+  assert.equal(m && m[1], " — נתוני הבקשה.json", "הסיומת שהשרת מזהה (RECORD_SUFFIX_) זהה לזו שהדף כותב");
+});
+test("שם קובץ/תיקייה: twinKey = ״<מקום> — <תאריך הפעילות>״ כמו שם הבסיס הקודם (מפתח הכפילות בשרת: בלי שם מבקש ובלי תאריך הבקשה)", () => {
+  const mk = over => C.analyze(Object.assign({}, baseInput, over), mkData(fixture("yarkon")), cfg, now);
+  assert.equal(O.twinKey(mk({ siteName: "רמת גן", dateFrom: "2027-01-10", dateTo: "2027-01-10" })), "רמת גן — 10.01.2027");
+  assert.equal(O.twinKey(mk({ siteName: "רמת גן", dateFrom: "2027-01-10", dateTo: "2027-01-12" })), "רמת גן — 10.01.2027 עד 12.01.2027");
+  const k1 = O.twinKey(mk({ siteName: "רמת גן", requesterName: "אחד" })), k2 = O.twinKey(mk({ siteName: "רמת גן", requesterName: "שניים" }));
+  assert.equal(k1, k2, "לא תלוי בשם המבקש"); assert.ok(!/ - /.test(k1), "בלי המפריד החדש: " + k1);
+});
+test("שם קובץ/תיקייה: נתיב — אותו שם בסיס (המקום = שם האתר שהוזן, למשל ״מחיפה לנתניה״), וכותרת ה-Word נושאת אותו שם", async () => {
+  const pts = [[32.80, 34.98], [32.60, 34.90], [32.33, 34.86]], a = C.routeInfo(pts).anchor;
+  const inp = Object.assign({}, baseInput, { lat: a[0], lon: a[1], area: { kind: "route", pts, halfWidth: 60 }, siteName: "מחיפה לנתניה", requesterName: "איציק בן שבת" }, { radius: undefined });
+  const res = C.analyze(inp, mkData(fixture("yarkon")), cfg, now);
+  assert.equal(O.fileBase(res, { day: "2026-12-25" }), "איציק בן שבת - מחיפה לנתניה - 25.12.26");
+  assert.equal(O.twinKey(res), "מחיפה לנתניה — 20.10.2026 עד 23.10.2026");
+  assert.equal(O.docxModel(res, mkData(fixture("yarkon")), cfg, { now, base: "איציק בן שבת - מחיפה לנתניה - 25.12.26" }).docTitle, "בקשה לסגירה אווירית — איציק בן שבת - מחיפה לנתניה - 25.12.26");
+});
+test("שם קובץ/תיקייה: כותרת המסמך ב-Word = ״בקשה לסגירה אווירית — <שם בסיס>״ — o.base כשנמסר, אחרת לפי הבקשה (שם המבקש, המקום ויום ה-now)", () => {
+  const res = C.analyze(Object.assign({}, baseInput, { requesterName: "דנה", siteName: "חיפה" }), mkData(fixture("yarkon")), cfg, now), data = mkData(fixture("yarkon"));
+  assert.equal(O.docxModel(res, data, cfg, { now: new Date("2026-12-25T10:00:00Z") }).docTitle, "בקשה לסגירה אווירית — דנה - חיפה - 25.12.26");
+  assert.equal(O.docxModel(res, data, cfg, { now, base: 'אחר/נוסף: "x" - מקום - 01.01.27' }).docTitle, "בקשה לסגירה אווירית — אחר נוסף x - מקום - 01.01.27", "o.base עובר ניקוי תווים אסורים");
 });
 
 /* ===== פרק ב-09: אזורי טיסה לכטב״ם ===== */
@@ -646,7 +712,7 @@ test("נוסח המייל: שורה אחת למצורפים (Word, KML וארב�
   assert.ok(m.body.split("\n").includes("קבצים מצורפים: טופס הבקשה (Word), קובץ KML וארבע תמונות מפה — תצ״א ומפת רחובות בתקריב, הדמיה וסימונים במבט כללי ומפת אזור מרוחקת."), "שורת המצורפים");
   assert.ok(!/תצ״א נקי|תצ״א עם סימון|הדמיות עם סימון/.test(m.body));
   const long = C.analyze(Object.assign({}, baseInput, { siteName: "מקום ארוך מאוד ".repeat(20) }), mkData(fixture("yarkon")), cfg, now), base = O.fileBase(long);
-  for (const tail of [" — בקשה לסגירה אווירית.docx", " — תצ״א תקריב.png", " — מפת רחובות תקריב.png", " — הדמיה מבט כללי.png", " — מפת אזור.png", " — נתוני הבקשה.json"]) assert.ok((base + tail).length <= 110, tail + " " + (base + tail).length);
+  for (const tail of [" — בקשה לסגירה אווירית.docx", " — תצ״א תקריב.png", " — מפת רחובות תקריב.png", " — הדמיה מבט כללי.png", " — מפת אזור.png", " — נתוני הבקשה.json"]) assert.ok((base + tail).length <= 110, tail + " " + (base + tail).length);   // (בדיקה מפורטת יותר: ״שם קובץ/תיקייה: כל הסיומות נשארות מתחת לתקרת השרת״)
 });
 
 test("ימי עבודה: הניסוח אינו טוען שחגים נוכו; אזהרת המערכת מציינת זאת", () => {
@@ -1781,10 +1847,10 @@ test("הצהרת המבקש: output.js DECLARATION נושא את הנוסח המ
 });
 
 test("הצהרת המבקש: index.html — #declBox זהה לנוסח המאושר (כותרת, שלוש פסקאות, תווית מודגשת), reviewOk נשאר, CSS בולט (מסגרת ענבר 2px, רקע מוטה, תיבה ≥28px, טקסט ≥15px), והודעת השער #declGate בסעיף 5 ליד הכפתורים", () => {
-  const html = readReq("index.html"), m = html.match(/<div class="decl" id="declBox"([^>]*)>([\s\S]*?)<\/label>\s*<\/div>/);
+  const html = readReq("index.html"), m = html.match(/<div class="card decl nonprint" id="declBox"([^>]*)>([\s\S]*?)<\/label>\s*<\/div>/);
   assert.ok(m, "#declBox");
   assert.match(m[1], /role="group"/); assert.match(m[1], /aria-labelledby="declTitle"/);
-  assert.equal((m[2].match(/<h3 id="declTitle">([^<]*)<\/h3>/) || [])[1], DECL.title);
+  assert.equal((m[2].match(/<h2 id="declTitle">6 · ([^<]*)<\/h2>/) || [])[1], DECL.title);   // "6 · " = מספר הכרטיס בדף בלבד, לא חלק מהנוסח המאושר
   assert.deepEqual([...m[2].matchAll(/<p id="declP\d">([^<]*)<\/p>/g)].map(x => x[1]), DECL.ps, "שלוש הפסקאות כלשונן");
   const lab = m[2].match(/<label class="declok" for="reviewOk"><input ([^>]*)><b>([^<]*)<\/b>$/);
   assert.ok(lab, "תווית עם תיבת סימון"); assert.match(lab[1], /type="checkbox"/); assert.match(lab[1], /id="reviewOk"/); assert.match(lab[1], /aria-required="true"/); assert.match(lab[1], /aria-describedby="declP1 declP2 declP3"/, "תיבת הסימון מקושרת לנוסח ההצהרה (קורא מסך)"); assert.equal(lab[2], DECL.label);
@@ -1853,7 +1919,8 @@ test("טופס שדה 8: כותרת מודגשת לכל קבוצה ופריט ב
   assert.ok(!/\): \d+\. |מ׳; \d+\. |; ועוד/.test(f.text), "לא פסקה רצופה עם ״; ״");
   assert.equal(lines.find(l => /^1\. /.test(l)), "1. קו מתח עליון 161 ק״ו — 109 מ׳"); assert.ok(lines.includes("12. מתקן שעשועים — 312 מ׳ · גובה 11 מ׳"), "גובה אחרי המרחק, כמו ב-itemText");
   // HTML: כותרת מודגשת לכל קבוצה, שורת פריט (fl) לכל פריט עם שם (fn), מפריד (fs) ומרחק (fd) — ללא טבלה
-  assert.deepEqual([...f.html.matchAll(/<b>([^<]*):<\/b>/g)].map(x => x[1] + ":"), groups.map(g => g[0]));
+  // (כותרת ״תשתית אווירית מושפעת:״ מודגשת אף היא: אחריה בלוק לכל אזור — ראו הבדיקה על בלוקי התשתית האווירית)
+  assert.deepEqual([...f.html.matchAll(/<b>([^<]*):<\/b>/g)].map(x => x[1] + ":"), ["תשתית אווירית מושפעת:"].concat(groups.map(g => g[0])));
   assert.equal((f.html.match(/<span class='fl'>/g) || []).length, groups.reduce((a, g) => a + g[1].length, 0));
   assert.ok(f.html.includes("<b>מכשולים ותשתיות בתוך האזור (עד 200 מ׳):</b><br><span class='fl'><span class='fn'>1. קו מתח עליון 161 ק״ו</span><span class='fs'> — </span><span class='fd'>109 מ׳</span></span><br><span class='fl'><span class='fn'>2. עמוד חשמל 1491</span>"));
   assert.ok(f.html.includes("<span class='fn'>12. מתקן שעשועים</span><span class='fs'> — </span><span class='fd'>312 מ׳ · גובה 11 מ׳</span>"));
@@ -1882,34 +1949,101 @@ test("טופס שדה 8: תקרת הרשימה (25 פריטים לקבוצה) נ
   assert.equal((f.html.match(/<span class='fl'>/g) || []).length, 25 + Math.min(25, ns.ring.length) + Math.min(25, ns.near.length));
 });
 
-test("Word שדה 8: כל פריט בפסקה אחת עם טאב ימני וקו מנחה בקצה התא (טאב אחד לכל פריט), כותרות מודגשות, בלי טבלה בתוך התא, ה-XML תקין והטקסט כפי שבמסך", async () => {
+/* ===== שדה 8 ב-Word: סידור הטקסט לבודק — שורה (פסקה) לכל פרט, וכיוון מפורש לכל אסימון לטיני/מספרי (docx.js robustParas / ltrSplit) ===== */
+const SKEL_PIN = ["3c5e074ac795077e", "07657476099dcd44"];   // [שלד טבלת הטופס מוסווה, כל מה שמחוץ לטבלה] — חושב מהעץ שלפני השינוי ויצא זהה גם אחריו
+const f8Cell = xml => { const c = xml.split("<w:tc>").find(x => x.includes("קו רוחב:") || x.includes("נתיב") && x.includes("פינות") || x.includes("מכשולים ותשתיות בתוך האזור")); assert.ok(c, "תא שדה 8"); return c.split("</w:tc>")[0]; };
+const paras = cellX => cellX.split("<w:p>").slice(1).map(p => ({ xml: p, text: p.replace(/<[^>]+>/g, "").replace(BIDI_MARKS, "").replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&"),
+  runs: [...p.matchAll(/<w:r>(.*?)<\/w:r>/gs)].map(m => ({ rtl: /<w:rtl\/>/.test(m[1]), bold: /<w:b\/>/.test(m[1]), t: (m[1].match(/<w:t[^>]*>(.*?)<\/w:t>/s) || [, ""])[1].replace(/&quot;/g, '"').replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&") })) }));
+const LRE_ = fcc(0x202a), PDF_ = fcc(0x202c), RLM_ = fcc(0x200f), HEBL = /[֐-׿]/, LATD = /[A-Za-z0-9]/;
+// הטענה המרכזית: אף ריצה לא מערבבת כיוונים — ריצה עם עברית היא RTL ואין בה אות/ספרה לטינית; ריצה עם אות/ספרה לטינית היא בלי w:rtl ואין בה עברית; סוגריים בריצה לטינית מאוזנים
+const noMixedRuns = (ps, what) => ps.forEach(p => p.runs.forEach(r => {
+  const body = r.t.replace(BIDI_MARKS, "");
+  assert.ok(!(HEBL.test(body) && LATD.test(body)), what + ": ריצה מערבבת עברית ולטינית/ספרות: " + JSON.stringify(r.t));
+  if (HEBL.test(body)) assert.ok(r.rtl, what + ": ריצה עם עברית בלי w:rtl: " + JSON.stringify(r.t));
+  if (LATD.test(body)) { assert.ok(!r.rtl, what + ": ריצה לטינית/מספרית עם w:rtl: " + JSON.stringify(r.t)); assert.equal((body.match(/\(/g) || []).length, (body.match(/\)/g) || []).length, what + ": סוגריים לא מאוזנים בריצה לטינית: " + JSON.stringify(r.t)); }
+}));
+
+test("Word שדה 8: פסקה לכל שורה (בלי טאב ובלי קו מנחה), כותרות מודגשות, בלי טבלה בתוך התא, ה-XML תקין והטקסט כפי שבמסך", async () => {
   const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), ns = res.nearScan, items = [].concat(ns.inside, ns.ring, ns.near);
   const z = await JSZipNode.loadAsync(await D.build(O.docxModel(res, data, cfg, { includeChecks: false }))), xml = await z.file("word/document.xml").async("string");
   assert.ok(wellFormed(xml)); const lint = xmllint(xml); if (lint !== null) assert.equal(lint, "", "xmllint: " + lint);
-  const cellX = xml.split("<w:tc>").find(c => c.includes("מכשולים ותשתיות בתוך האזור")), plain = cellX.replace(/<[^>]+>/g, "").replace(BIDI_MARKS, "");
-  assert.ok(cellX, "תא שדה 8");
-  assert.match(cellX, /<w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="(\d+)"\/><\/w:tabs><w:bidi\/>/, "טאב ימני עם קו מנחה לפני bidi (סדר הסכמה)");
-  const pos = +cellX.match(/w:pos="(\d+)"/)[1], wv = D.helpers.CONTENT_W - ((D.helpers.CONTENT_W * 0.40) | 0);
-  assert.ok(pos < wv - 180 && pos > wv - 400, "הטאב בקצה התא (רוחב התא פחות שולי התא): " + pos + " מתוך " + wv);
-  assert.equal((cellX.match(/<w:tab\/>/g) || []).length, items.length, "טאב אחד לכל פריט"); assert.equal((xml.match(/<w:tab\/>/g) || []).length, items.length, "אין טאבים במקום אחר בטופס");
+  const cellX = f8Cell(xml), ps = paras(cellX), f8 = O.buildForm(res, cfg)[7], lines = f8.text.split("\n");
   assert.ok(!/<w:tbl>/.test(cellX), "בלי טבלה מקוננת");
-  for (const h of ["מכשולים ותשתיות בתוך האזור (עד", "בקרבת האזור (עד", "אתרים ותשתיות נוספים בקרבת האזור (עד"]) { const run = cellX.split("</w:r>").find(r => r.replace(/<[^>]+>/g, "").includes(h)); assert.ok(run && /<w:b\/>/.test(run), "כותרת מודגשת: " + h); }
-  let at = 0; for (const it of items) { const p = O.itemText(it).split(" — "), i = plain.indexOf(p[0] + p.slice(1).join(" — "), at); assert.ok(i >= 0, "פריט חסר או שלא לפי הסדר ב-Word: " + O.itemText(it)); at = i + 1; }
-  assert.ok(!plain.includes(" — 109 מ׳"), "המפריד ״ — ״ אינו נכתב ב-Word (במקומו הטאב)");
-  // פסקאות אחרות בטופס — בלי טאבים: tabEnd רק כשיש שורת פריט
-  assert.ok(!/<w:tabs>/.test(xml.replace(cellX, "")), "tabs רק בתא שדה 8");
-  // htmlRuns: מפריד fs => טאב בלי הטקסט שבו; para: tabEnd
-  const r = D.htmlRuns("<span class='fl'><span class='fn'>1. א</span><span class='fs'> — </span><span class='fd'>9 מ׳</span></span>");
-  assert.equal((r.match(/<w:tab\/>/g) || []).length, 1); assert.ok(!r.includes(" — ") && !r.includes("—"));
-  assert.ok(D.helpers.para("", { tabEnd: 5000 }).startsWith('<w:p><w:pPr><w:tabs><w:tab w:val="right" w:leader="dot" w:pos="5000"/></w:tabs><w:bidi/>')); assert.ok(!/<w:tabs>/.test(D.helpers.para("", {})));
+  assert.ok(!/<w:tab\/>|<w:tabs>|w:leader/.test(xml), "אין טאב וקו מנחה בטופס (המרחק אחרי שם הפריט, באותה שורה)");
+  assert.equal(ps.length, lines.length, "פסקה לכל שורה של הטקסט שבמסך (בלי <w:br/>)"); assert.ok(!/<w:br\/>/.test(cellX));
+  assert.deepEqual(ps.map(p => p.text.replace(/\s+/g, " ").trim()), lines.map(l => l.replace(/\s+/g, " ").trim()), "הטקסט ב-Word שורה אחר שורה כמו הטקסט הפשוט של הטופס (המסך)");
+  assert.ok(ps.every(p => /<w:pPr><w:bidi\/><w:spacing /.test(p.xml)), "כל פסקה RTL, ובסדר אלמנטי הסכמה");
+  for (const h of ["תשתית אווירית מושפעת:", "מכשולים ותשתיות בתוך האזור (עד", "בקרבת האזור (עד", "אתרים ותשתיות נוספים בקרבת האזור (עד"]) { const p = ps.find(x => x.text.startsWith(h)); assert.ok(p && p.runs.every(r => r.bold), "כותרת מודגשת בפסקה משלה: " + h); }
+  for (const it of items) { const p = O.itemText(it).split(" — "), line = ps.find(x => x.text.startsWith(p[0] + " — ")); assert.ok(line, "פריט בפסקה משלו: " + O.itemText(it)); assert.equal(line.text, p[0] + " — " + p.slice(1).join(" — ")); }
+  noMixedRuns(ps, "שדה 8 (מעגל)");
 });
 
-// בדיקת ההצגה בפועל (כמו בדיקת LibreOffice הקיימת): בכל שורת פריט המספר והשם מימין, המרחק בקצה השמאלי, וכל המרחקים מסתיימים באותו קו. מדלג אם soffice/pdftotext לא מותקנים
-test("Word + LibreOffice: שורות הפריטים בשדה 8 — המספר והשם מימין, המרחק בקצה השמאלי של התא וכל המרחקים באותו קו (מדלג בלי soffice/pdftotext)", async t => {
+// שלד טופס נספח ג׳ (הפורמט והעיצוב של הרשות): הטבלה, הרוחבים, הגבולות, שורות (cantSplit), מילוי התוויות וכל מה שמחוץ לטבלה. המסכה מוחקת רק את תוכן התאים (הפסקאות) — אותו גיבוב חושב מהקוד שלפני סידור שדה 8 (git HEAD של אותו יום)
+test("Word: שלד טבלת הטופס (רוחבים, גבולות, cantSplit, מילוי תוויות) וכל מה שמחוץ לטבלה זהים בייט-בבייט לגרסה שלפני סידור שדה 8 — רק הטקסט שבתאים השתנה", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), sha = x => crypto.createHash("sha256").update(x).digest("hex").slice(0, 16);
+  const model = O.docxModel(res, data, cfg, { includeChecks: false, now }); model.formFooter = "פוטר"; model.footer = "פוטר";   // התאריכים תלויי אזור זמן — מנוטרלים
+  const xml = await (await JSZipNode.loadAsync(await D.build(model))).file("word/document.xml").async("string");
+  const tbls = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g), formTbl = tbls[1], mask = t => t.replace(/(<\/w:tcPr>)[\s\S]*?(<\/w:tc>)/g, "$1$2");
+  assert.equal((formTbl.match(/<w:tr>/g) || []).length, 17, "17 שדות"); assert.equal(formTbl.includes("קו רוחב:"), true);
+  assert.deepEqual([sha(mask(formTbl)), sha(xml.replace(formTbl, "<FORM/>"))], SKEL_PIN, "שלד טבלת הטופס / מה שמחוץ לטבלה");
+  // התוויות (העמודה האפורה): טקסט ותוכן זהים — רק הערות התווית עם אותיות/ספרות לטיניות עוברות לאותו מנגנון כיווניות (אותו טקסט בדיוק)
+  const labelOf = r => (r.match(/<w:tc>[\s\S]*?<\/w:tc>/)[0]).replace(/<[^>]+>/g, "").replace(BIDI_MARKS, "");
+  assert.deepEqual(formTbl.match(/<w:tr>[\s\S]*?<\/w:tr>/g).map(labelOf), O.buildForm(res, cfg).map(r => r.n + ". " + r.label + (r.sub || "")), "טקסט התוויות כלשונו");
+});
+
+test("Word שדה 8: בלוק לכל אזור — קוד ושם בשורה הראשונה, ואחריה מרחק מהנקודה, מרחק מקצה הסגירה, סוג וטווח גובה, כל פרט בפסקה משלו; בלי ״;״ ובלי סוגריים שנדבקים", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), z0 = res.zones.near[0];
+  assert.ok(z0, "תנאי הבדיקה: אזור בקרבה"); assert.ok(res.zones.near.concat(res.zones.inside).every(z => z.alt), "תנאי: לכל אזור טווח גובה");
+  const xml = await (await JSZipNode.loadAsync(await D.build(O.docxModel(res, data, cfg, { includeChecks: false })))).file("word/document.xml").async("string"), ps = paras(f8Cell(xml));
+  const heads = ps.map((p, i) => ({ p, i })).filter(x => x.p.runs.length && x.p.runs.every(r => r.bold));
+  for (const z of res.zones.near) {
+    const i = ps.findIndex(p => p.text === z.label); assert.ok(i >= 0, "שורת הקוד והשם: " + z.label); assert.ok(ps[i].runs.every(r => r.bold), "מודגשת");
+    assert.deepEqual(ps.slice(i + 1, i + 5).map(p => p.text), ["מרחק מהנקודה: " + C.fmtDist(z.d), "מרחק מקצה הסגירה המבוקשת: " + C.fmtDist(z.edge), "סוג: " + z.kind, "טווח גובה: " + z.alt], "ארבע שורות קצרות אחרי " + z.label);
+    // הקוד (LLU20) בריצה לטינית משלו עם כיוון מפורש; הטווח (GND – 1,000 ft AGL) אסימון אחד — לא מתפצל ולא מתהפך
+    const codeRun = ps[i].runs.find(r => !r.rtl); assert.equal(codeRun.t, z.id + RLM_, "הקוד בריצת LTR נפרדת (נפתח באות — בלי LRE, רק RLM אחריו)");
+    const altRun = ps[i + 4].runs.find(r => !r.rtl); assert.equal(altRun.t, z.alt + RLM_, "טווח הגובה אסימון LTR אחד");
+    const kindRuns = ps[i + 3].runs; assert.ok(kindRuns.some(r => r.rtl && /^\)/.test(r.t.replace(BIDI_MARKS, ""))) || kindRuns.some(r => r.rtl && r.t.includes(")")), "הסוגר הסוגר נשאר בריצת ה-RTL, לא בתוך הריצה הלטינית");
+  }
+  assert.ok(!ps.some(p => /; | — במרחק | — אזור אסור/.test(p.text) && /מהנקודה/.test(p.text)), "אין שורה ארוכה אחת עם כל הפרטים");
+  assert.ok(heads.length >= 1 + res.zones.near.length, "כותרת + שורת פתיחה לכל אזור");
+  noMixedRuns(ps, "בלוקי אזור");
+});
+
+test("Word שדה 8: קואורדינטות — שורה לקו רוחב ושורה לקו אורך, כל ערך בריצה לטינית נפרדת (DMS עם LRE…PDF, עשרוני כמספר נקי), בלי ריצה שמחזיקה את שניהם", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), inp = res.inp;
+  const xml = await (await JSZipNode.loadAsync(await D.build(O.docxModel(res, data, cfg, { includeChecks: false })))).file("word/document.xml").async("string"), ps = paras(f8Cell(xml));
+  const lat = ps.find(p => p.text.startsWith("קו רוחב:")), lon = ps.find(p => p.text.startsWith("קו אורך:"));
+  assert.ok(lat && lon && lat !== lon, "שתי פסקאות נפרדות");
+  assert.equal(lat.text, "קו רוחב: " + C.dmsLat(inp.lat) + " · עשרוני: " + inp.lat); assert.equal(lon.text, "קו אורך: " + C.dmsLon(inp.lon) + " · עשרוני: " + inp.lon);
+  assert.deepEqual(lat.runs.filter(r => !r.rtl).map(r => r.t), [LRE_ + C.dmsLat(inp.lat) + PDF_ + RLM_, String(inp.lat)], "בקו הרוחב רק שני אסימונים לטיניים/מספריים, כל אחד בריצה משלו");
+  assert.deepEqual(lon.runs.filter(r => !r.rtl).map(r => r.t), [LRE_ + C.dmsLon(inp.lon) + PDF_ + RLM_, String(inp.lon)]);
+  assert.ok(!lat.text.includes("E") && !lon.text.includes("N"), "אין חצי אורך בשורת הרוחב ולהפך");
+  assert.ok(ps.findIndex(p => p === lat) + 1 === ps.findIndex(p => p === lon), "קו האורך מיד אחרי קו הרוחב");
+  noMixedRuns([lat, lon], "קואורדינטות");
+});
+
+test("docx.js ltrSplit: חלוקת טקסט מעורב לאסימונים לטיניים/מספריים — טווחים וקודים כיחידה, סוגריים ופיסוק סוגר מחוץ לאסימון, סימן מינוס צמוד, בלי סוגר חתוך", () => {
+  const sp = t => D.ltrSplit(t).map(p => (p.ltr ? "[" + p.s + "]" : p.s));
+  assert.deepEqual(sp("GND – 300 ft AGL"), ["[GND – 300 ft AGL]"]);
+  assert.deepEqual(sp("אזור אסור לטיסת כטב״ם וטיסן (LLU)"), ["אזור אסור לטיסת כטב״ם וטיסן (", "[LLU]", ")"], "סוגר פותח וסוגר סוגר נשארים בעברית");
+  assert.deepEqual(sp("מרחק מהנקודה: 412 מ׳"), ["מרחק מהנקודה: ", "[412]", " מ׳"]);
+  assert.deepEqual(sp("LLU71 ״סרדין״"), ["[LLU71]", " ״סרדין״"]);
+  assert.deepEqual(sp("32.133681, 34.807019"), ["[32.133681, 34.807019]"], "זוג מספרים עם פסיק — אסימון אחד, הסדר נשמר");
+  assert.deepEqual(sp("32°08'01.25\"N"), ["[32°08'01.25\"N]"]);
+  assert.deepEqual(sp("GND – ‎(-530)‎ ft (מתחת לפני הים)"), ["[GND – (-530) ft]", " (מתחת לפני הים)"], "סוגריים מאוזנים בתוך האסימון נשארים בו; סימני כיוון מהמקור מוסרים");
+  assert.deepEqual(sp("גובה -530 רגל"), ["גובה ", "[-530]", " רגל"], "מינוס צמוד למספר נשאר איתו");
+  assert.deepEqual(sp("(ENR 5.1)"), ["(", "[ENR 5.1]", ")"]);
+  assert.deepEqual(sp("17:00–20:00"), ["[17:00–20:00]"]); assert.deepEqual(sp("45° מצפון"), ["[45°]", " מצפון"]);
+  assert.deepEqual(sp("א) LLU), GND"), ["א) ", "[LLU]", "), ", "[GND]"], "סוגר סוגר בלי פותח באותו אסימון — נחתך לפניו, לא נשאר בתוך ריצה לטינית");
+  assert.deepEqual(sp("בלי לטינית"), ["בלי לטינית"]);
+});
+
+// בדיקת ההצגה בפועל ב-LibreOffice (pdftotext -bbox): סדר הקריאה החזותי — קואורדינטות, אזור, טווח גובה ושורות הפריטים. מדלג אם soffice/pdftotext לא מותקנים
+test("Word + LibreOffice: שדה 8 מוצג בסדר הנכון — קו רוחב וקו אורך, מרחק האזור מימין למספר, טווח הגובה משמאל לימין, ושורת פריט: מספר ושם מימין והמרחק משמאל (מדלג בלי soffice/pdftotext)", async t => {
   const has = (c, a) => { const r = spawnSync(c, a, { encoding: "utf8", timeout: 20000 }); return !r.error && r.status === 0; };
   if (!has("soffice", ["--version"]) || !has("pdftotext", ["-v"])) return t.skip("soffice/pdftotext לא מותקנים");
-  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), first = res.nearScan.inside.slice(0, 4);
-  assert.equal(first.length, 4, "תנאי המבחן: ארבעה פריטים בתוך האזור");
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now), first = res.nearScan.inside.slice(0, 4), z0 = res.zones.near[0], inp = res.inp;
+  assert.equal(first.length, 4, "תנאי המבחן: ארבעה פריטים בתוך האזור"); assert.ok(z0 && z0.alt === "GND – 1,000 ft AGL", "תנאי המבחן: אזור בקרבה עם טווח גובה ב-AGL");
   const bytes = await D.build(O.docxModel(res, data, cfg, { includeChecks: false })), tmp = fs.mkdtempSync(path.join(os.tmpdir(), "reqlist-"));
   try {
     fs.writeFileSync(path.join(tmp, "r.docx"), bytes);
@@ -1917,16 +2051,25 @@ test("Word + LibreOffice: שורות הפריטים בשדה 8 — המספר ו
     if (!fs.existsSync(path.join(tmp, "r.pdf"))) return t.skip("LibreOffice לא הפיק PDF: " + (cv.error ? cv.error.message : String(cv.stderr).slice(0, 120)));
     assert.equal(spawnSync("pdftotext", ["-bbox", path.join(tmp, "r.pdf"), path.join(tmp, "r.html")], { encoding: "utf8" }).status, 0, "pdftotext");
     const html = fs.readFileSync(path.join(tmp, "r.html"), "utf8"), re = /<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="[\d.]+">([^<]*)<\/word>/g;
-    const ws = [...html.split("<page ")[1].matchAll(re)].map(m => ({ x0: +m[1], y: +m[2], x1: +m[3], t: m[4] }));
-    // שורה = כל המילים באותו גובה (±2 נק׳); נקודות הקו המנחה אינן נספרות. האסימונים: המרחק (למשל 109) והמספר 161 שבשם הפריט הראשון
-    const lineOf = tok => { const w = ws.find(v => v.t === tok); assert.ok(w, "חסר ב-PDF: " + tok); return ws.filter(v => Math.abs(v.y - w.y) < 2 && !/^\.+$/.test(v.t)).sort((a, b) => a.x0 - b.x0); };
-    const lines = first.map(it => lineOf(O.dLabel(it.d).split(" ")[0]));
-    const left = lines.map(l => l[0].x0), right = lines.map(l => l[l.length - 1].x1);
-    assert.ok(Math.max(...left) - Math.min(...left) <= 1.5, "המרחקים מסתיימים באותו קו שמאלי: " + left.join(", "));
-    assert.ok(Math.max(...right) - Math.min(...right) <= 1.5, "המספרים והשמות מתחילים באותו קו ימני: " + right.join(", "));
-    const l1 = lines[0], x = tok => { const w = l1.find(v => v.t === tok); assert.ok(w, "חסר בשורה: " + tok + " | " + l1.map(v => v.t).join(" ")); return w.x0; };
-    assert.ok(x("109") < x("161"), "המרחק משמאל לשם (בקריאה מימין לשמאל: שם ואז מרחק): " + l1.map(v => v.t).join(" "));
-    assert.ok(Math.min(...left) < Math.max(...right) - 150, "המרחק רחוק מהשם — בקצה התא, לא צמוד אליו");
+    const ws = [...html.split("<page ")[1].matchAll(re)].map(m => ({ x0: +m[1], y: +m[2], x1: +m[3], t: m[4].replace(/&quot;/g, '"').replace(/&apos;|&#39;/g, "'").replace(/&amp;/g, "&") }));
+    // שורה = כל המילים באותו גובה (±2 נק׳), ממוינות משמאל לימין
+    const lineOf = (tok, from) => { const w = ws.find(v => v.t === tok && (from == null || v.y >= from)); assert.ok(w, "חסר ב-PDF: " + tok); return ws.filter(v => Math.abs(v.y - w.y) < 2).sort((a, b) => a.x0 - b.x0); };
+    // pdftotext מחזיר מילה עברית בסדר חזותי (הפוך); מחפשים את שתי הצורות
+    const rev = k => Array.from(k).reverse().join(""), xs = (line, tok) => { const w = line.find(v => v.t === tok || v.t === rev(tok)); assert.ok(w, "חסר בשורה: " + tok + " | " + line.map(v => v.t).join(" ")); return w.x0; };
+    // קואורדינטות: שורת הרוחב — התווית מימין, ה-DMS משמאלה, ואז ״עשרוני:״ והמספר בקצה השמאלי; כל אסימון שלם (לא מתפצל)
+    const latDms = C.dmsLat(inp.lat), lonDms = C.dmsLon(inp.lon), L1 = lineOf(latDms), L2 = lineOf(lonDms);
+    assert.ok(L1 !== L2 && L1[0].y !== L2[0].y, "קו רוחב וקו אורך בשורות נפרדות");
+    for (const [L, dms, dec] of [[L1, latDms, String(inp.lat)], [L2, lonDms, String(inp.lon)]]) assert.ok(xs(L, dec) < xs(L, "עשרוני:") && xs(L, "עשרוני:") < xs(L, dms) && xs(L, dms) < xs(L, "קו"), "סדר מימין לשמאל: קו, DMS, עשרוני, מספר: " + L.map(v => v.t).join(" "));
+    xs(L1, "רוחב:"); xs(L2, "אורך:");
+    // אזור בקרבה: ״מרחק מהנקודה: N מ׳״ — המספר משמאל לתווית (בקריאה מימין לשמאל: תווית ואז מספר)
+    const dline = lineOf(String(Math.round(z0.d))); assert.ok(xs(dline, String(Math.round(z0.d))) < xs(dline, "מהנקודה:") && xs(dline, "מהנקודה:") < xs(dline, "מרחק"), "מרחק מהנקודה: " + dline.map(v => v.t).join(" "));
+    // טווח הגובה נקרא משמאל לימין כמו באנגלית: GND – 1,000 ft AGL
+    const gl = lineOf("GND"); assert.deepEqual(["GND", "–", "1,000", "ft", "AGL"].map(k => xs(gl, k)).every((x, i, a) => i === 0 || a[i - 1] < x), true, "GND – 1,000 ft AGL משמאל לימין: " + gl.map(v => v.t).join(" "));
+    // שורות הפריטים: כל פריט בשורה משלו; מספר ושם מימין, ״—״, ואחריהם המרחק משמאל
+    const lines = first.map(it => lineOf(O.dLabel(it.d).split(" ")[0], z0 ? 0 : null));
+    assert.equal(new Set(lines.map(l => Math.round(l[0].y))).size, 4, "ארבע שורות נפרדות");
+    const l1 = lines[0]; assert.ok(xs(l1, "109") < xs(l1, "—") && xs(l1, "—") < xs(l1, "161"), "מרחק, מקף, שם (משמאל לימין): " + l1.map(v => v.t).join(" "));
+    assert.ok(l1.every(v => !/^\.{3,}$/.test(v.t)), "בלי קו מנחה מנוקד");
   } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
 
@@ -1972,7 +2115,9 @@ const pbPhone = (display, kind) => ({ raw: display, display, text: display, kind
 /* ---------- Phase A זהה כשהדגלים כבויים: טביעת אצבע (מודל JSON, document.xml, מייל) שחושבה מהקוד שלפני שלב ב׳ (HEAD 0c82775) ---------- */
 // ה-footer של מודל ה-Word תלוי באזור הזמן/ICU — לכן toLocale* מוחלפות זמנית בפורמט קבוע; ההשוואה לא תלויה במכונה. שינוי מכוון בפלט של שלב א׳ מחייב לעדכן את PB_GOLD (הריצה מדפיסה את הערכים החדשים)
 // עדכון מכוון (תזכורות תקופתיות, תיקון 4): בהערת 5-מול-7 ימי עבודה שבדף הבדיקות (submissionHtml) נוסח 7(ח) כבר אינו מצוטט שוב — הוא מופיע פעם אחת בשורת RULE_ROWS ״הפעלה שמחייבת בקשת סגירה אווירית״ והערה זו מפנה אליה; הפניית א-11 סעיף 6.ב מופיעה פעם אחת בלבד (במשפט הימים, או בהערה כשאין ספירת ימים); רק טביעת checks השתנתה, plain/images/mail נשארו כפי שהיו (נבדק: עם השורה המקורית ב-output.js הערכים הישנים חוזרים)
-const PB_GOLD = { checks: ["a8b778dcb8884fbb", "8204685d392699c0", 28], plain: ["e42154bb5d9aab35", "83d2e90a57a58386", 28], images: ["eb83fa6d9be01443", "4d795955d253fd7e", 28], mail: "7c4f9ff7ca158346" };
+// עדכון מכוון (שמות קבצים): docTitle במודל (כותרת המסמך ב-core.xml) הוא "בקשה לסגירה אווירית — <שם המבקש> - <מקום> - <תאריך הבקשה>" במקום "<מקום> — <תאריך הפעילות>", ולכן רק גיבוב המודל (האיבר הראשון) השתנה בשלושת הווריאנטים; גיבוב document.xml והמייל — בדיוק כמו קודם
+// עדכון מכוון (סידור שדה 8 וערכי הטופס ל-Word): גם גיבוב המודל (rows[7].html נבנה בשורות קצרות) וגם גיבוב document.xml (פסקה לכל שורה, אסימונים לטיניים/מספריים בריצה נפרדת, תווי הערך בכל שדות הטופס) השתנו בשלושת הווריאנטים; גיבוב המייל — בדיוק כמו קודם
+const PB_GOLD = { checks: ["2aa0d871d5c8fc2c", "beef5eb86ee457fc", 28], plain: ["880cdada2c2c2ebf", "8c3eef6cae553a8b", 28], images: ["a1c93b6f43abd750", "afdd9f1555a9fba6", 28], mail: "7c4f9ff7ca158346" };
 async function pbFingerprint(c, extra) {
   extra = extra || {};
   const img = k => ({ bytes: new Uint8Array([0xff, 0xd8, 0xff, 0xd9, k]), w: 800, h: 600 }), sha = s => crypto.createHash("sha256").update(s).digest("hex").slice(0, 16);
@@ -2214,6 +2359,8 @@ const pbDocXml0 = async bytes => (await JSZipNode.loadAsync(bytes)).file("word/d
 
 /* ---------- דוח "בדיקה חוזרת" (Word נפרד) ---------- */
 const PB_t2 = new Date(+now + 7 * 864e5), PB_proj = new C.Proj(PB_res.inp.lat, PB_res.inp.lon);
+// שם הבקשה בדוח כשאין שם שמור (o.name): לפי המקום ויום הבדיקה, ובלי שם המבקש מקלט הניתוח (הוא אינו נשמר בבדיקה חוזרת) — ״ללא שם״
+const PB_rcName = res => O.fileBase({ inp: Object.assign({}, res.inp, { requesterName: "" }) }, { now: PB_t2 });
 async function pbRecheckScenario(o) {
   o = o || {};
   const stamp = x => Object.assign({}, x, { osm3s: Object.assign({}, x.osm3s, { timestamp_osm_base: "2026-10-23T05:00:00Z" }) });
@@ -2240,8 +2387,8 @@ test("דוח בדיקה חוזרת: באנר 'לא צורף לבקשה שנשל�
   assert.equal(lines[0], since.banner.text); assert.equal(lines[0], "דוח זה לא צורף לבקשה שנשלחה למודיעין טיס ב-" + PB_RC.fmtDate(now) + ".");
   assert.equal(lines[1], since.banner.sub); assert.equal(lines[2], since.banner.resend);
   assert.match(xml.split("</w:p>")[0], /<w:pBdr>.*<\/w:pBdr><w:shd w:val="clear" w:color="auto" w:fill="FFF3CD"\/>/, "הבאנר בקופסה צהובה עם מסגרת");
-  assert.equal(lines[3], "בדיקה חוזרת — " + O.fileBase(s.res2), "כותרת: זהות הבקשה");
-  const idt = pbPlain(pbTable(xml, ">הבקשה<")); for (const t of [O.fileBase(s.res2), C.dmsLat(PB_res.inp.lat), "200 מ׳", ...since.dates.map(d => d.label), ...since.dates.map(d => d.value)]) assert.ok(idt.includes(t), "זהות/תאריכים: " + t);
+  assert.equal(lines[3], "בדיקה חוזרת — " + PB_rcName(s.res2), "כותרת: זהות הבקשה"); assert.equal(PB_rcName(s.res2), "ללא שם - בדיקה - 24.10.26");
+  const idt = pbPlain(pbTable(xml, ">הבקשה<")); for (const t of [PB_rcName(s.res2), C.dmsLat(PB_res.inp.lat), "200 מ׳", ...since.dates.map(d => d.label), ...since.dates.map(d => d.value)]) assert.ok(idt.includes(t), "זהות/תאריכים: " + t);
   assert.ok(lines.includes(since.title) && lines.includes(since.summary) && lines.includes(since.checkedLine) && lines.includes(since.limitation), "סעיף השינויים: כותרת, סיכום, נבדקו, הגבלה");
   since.notes.forEach(n => assert.ok(lines.includes(n), n));
   const srcT = pbPlain(pbTable(xml, ">" + PB_RC.STR.srcCols[1] + "<")); since.sources.forEach(sr => assert.ok(srcT.includes(sr.label) && srcT.includes(sr.after), sr.label));
@@ -2278,9 +2425,17 @@ test("דוח בדיקה חוזרת: מצבי 'אין שינוי', 'אין בסי
   // עוין: באנר/שורות/מקורות עם HTML ובקרה; ה-XML תקין והטקסט כלשונו
   const hx = await pbDocXml0(await D.buildRecheck(await pbRecheckModel({ hostile: true })));
   assert.ok(wellFormed(hx) && !XML_BAD.test(hx) && !hx.includes("<script") && !hx.includes("<i>") && !hx.includes("<w:evil"), "עוין: XML תקין");
-  const hsc = await pbRecheckScenario({ hostile: true }); assert.ok(pbPlain(hx).includes("בדיקה חוזרת — " + C.xmlClean(O.fileBase(hsc.res2))) && !/<w:evil|<b>/.test(hx), "שם האתר העוין (אחרי safeName ו-xmlClean) מוצג כטקסט: " + O.fileBase(hsc.res2));
+  const hsc = await pbRecheckScenario({ hostile: true }); assert.ok(pbPlain(hx).includes("בדיקה חוזרת — " + C.xmlClean(PB_rcName(hsc.res2))) && !/<w:evil|<b>/.test(hx), "שם האתר העוין (אחרי safeName ו-xmlClean) מוצג כטקסט: " + PB_rcName(hsc.res2));
   const hz = await JSZipNode.loadAsync(await D.buildRecheck(await pbRecheckModel({ hostile: true }))); assert.ok(wellFormed(await hz.file("docProps/core.xml").async("string")) && !(await hz.file("docProps/core.xml").async("string")).includes("<w:evil"), "core.xml של דוח עוין"); assert.ok(pbPlain(hx).includes("<script>alert(1)</script>") && pbPlain(hx).includes("<i>חדש</i>"), "עוין: כלשונו");
   const lint = xmllint(hx); if (lint !== null) assert.equal(lint, "", "xmllint: " + lint);
+});
+test("דוח בדיקה חוזרת: o.name (שם תיקיית הבקשה השמורה) הוא זהות הבקשה — בכותרת, בטבלת הזהות ובכותרת המסמך; מנוקה מתווים אסורים; בלעדיו שם לפי המקום והתאריך", async () => {
+  const s = await pbRecheckScenario(), since = PB_RC.sinceModel(s.diff, { sentAt: now, checkedAt: PB_t2, cfg: PB_ON }), nm = "איציק בן שבת - חיפה - 25.12.26";
+  const m = O.recheckDocxModel(s.res2, s.d2, PB_ON, since, { now: PB_t2, name: nm });
+  assert.equal(m.recheck.title, "בדיקה חוזרת — " + nm); assert.equal(m.docTitle, "בדיקה חוזרת — " + nm); assert.deepEqual(m.recheck.identity[0], ["הבקשה", nm]);
+  const x = pbPlain(await pbDocXml0(await D.buildRecheck(m))); assert.ok(x.includes("בדיקה חוזרת — " + nm));
+  assert.equal(O.recheckDocxModel(s.res2, s.d2, PB_ON, since, { now: PB_t2, name: 'א/ב:"ג" - ד (2)' }).recheck.title, "בדיקה חוזרת — א ב ג - ד (2)");
+  for (const bad of ["", null, undefined, 5]) assert.equal(O.recheckDocxModel(s.res2, s.d2, PB_ON, since, { now: PB_t2, name: bad }).recheck.title, "בדיקה חוזרת — " + PB_rcName(s.res2), "בלי שם תקין — לפי הבקשה: " + bad);
 });
 test("דוח בדיקה חוזרת: דגל כבוי / מודל חסר / מודל לא תקין — אין מודל; buildRecheck בלי מודל נכשל במפורש; שדות הסריקה נלקחים מהניתוח", async () => {
   const s = await pbRecheckScenario(), since = PB_RC.sinceModel(s.diff, { sentAt: now, checkedAt: PB_t2, cfg: PB_ON });
@@ -2797,7 +2952,7 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     assert.ok(/clearUpdate\(\);/.test(/function myreqLoadBase\(inp\) \{[^]*?\n  \}\n/.exec(ui)[0]) && /function clearUpdate\(\) \{ S\.update = null; try \{ const U = RUI\(\); if \(U && U\.clearNote\) U\.clearNote\(\); \} catch \(e\) \{ \/\* ignore \*\/ \} \}/.test(ui), "טעינת בסיס אחרת מבטלת את הקשר לבקשה מעודכנת ואת ההודעה בדף");
     const ui2 = /function updateInfo\(\) \{[^]*?\n  \}\n/.exec(ui); assert.ok(ui2 && /!U\.enabled\(S\.cfg\) \|\| !U\.sameScan\(u\.scan, S\.res\.inp\)\) return null;/.test(ui2[0]) && /catch \(e\) \{ return null; \}/.test(ui2[0]), "updateInfo: דגל, סריקה זהה, נכשל סגור");
     assert.ok(/const withUpdate = o => \{ const u = updateInfo\(\); return u \? Object\.assign\(\{\}, o \|\| \{\}, \{ update: \{ sentAt: u\.sentAt \} \}\) : o; \};/.test(ui), "withUpdate: בלי update בתוקף — o כמות שהוא");
-    assert.ok((ui.match(/O\.mail\(S\.res, S\.cfg, withUpdate\(mailOpts\(\)\)\)/g) || []).length >= 3, "כל נקודות הקריאה ל-O.mail (תצוגה מקדימה, חלון שליחה, העתקה) עוברות withUpdate");
+    assert.ok((ui.match(/O\.mail\(S\.res, S\.cfg, withUpdate\(mailOpts\([^)]*\)\)\)/g) || []).length >= 4, "כל נקודות הקריאה ל-O.mail (תצוגה מקדימה, חלון שליחה, העתקה) עוברות withUpdate");
     assert.ok(!/O\.mail\(S\.res, S\.cfg(?!, withUpdate)/.test(ui), "אין קריאה ל-O.mail בלי withUpdate");
     assert.ok(/subject: mail\.subjectFull \|\| mail\.subject, body: mail\.body, again: !!again/.test(ui), "השרת אינו מוסיף את הקידומת — הלקוח שולח את הנושא המלא");
     assert.ok(/await doSend\(target, false\);/.test(ui) && /upd = updateInfo\(\);/.test(ui) && /if \(upd && target === "office" && !again && r\.similar === true\)/.test(ui), "again רק במעבר אוטומטי לבקשה מעודכנת מול הבקשה שמוחלפת, ורק ליעד משרד");
@@ -3080,15 +3235,15 @@ test("Word + LibreOffice: עמוד הגורמים בעמוד נפרד אחרי �
     const html = rdq("index.html"), ui = rdq("js/ui.js"), pui = rdq("js/partiesui.js");
     const at = f => html.indexOf('<script src="js/' + f + '?v=');
     assert.ok(at("output.js") > 0 && at("parties.js") > at("output.js") && at("partiesui.js") > at("parties.js") && at("ui.js") > at("partiesui.js"), "סדר הטעינה");
-    assert.ok(html.includes('<script src="js/parties.js?v=5"></script>') && html.includes('<script src="js/partiesui.js?v=4"></script>'));
+    assert.ok(/<script src="js\/parties\.js\?v=\d+"><\/script>/.test(html) && /<script src="js\/partiesui\.js\?v=\d+"><\/script>/.test(html));
     assert.ok(!/id="partiesBox"|ptyList|partiesStyle/.test(html), "אין DOM של העורך ב-index.html (נוצר רק כשהדגל פעיל)");
     assert.ok(/function partiesRebuild\(data\) \{ try \{ const U = PUI\(\); if \(U && S\.res\) U\.rebuild\(S\.res, data, S\.cfg\); \} catch \(e\)/.test(ui), "partiesRebuild: try/catch, רק עם ניתוח");
     const run = /async function run\(\) \{[^]*?\n  \}\n/.exec(ui)[0], rea = /async function reanalyze\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
     assert.ok(/S\.res = res; S\.scanKey = scanKeyOf\(inp0\);[^]*?partiesRebuild\(data\);[^]*?await buildMapImage\(steps, st\);/.test(run), "run: הבנייה אחרי S.res ולפני תמונות המפה והדוח");
     assert.ok(/S\.res = C\.analyze\(inp, data, S\.cfg, new Date\(\)\);[^]*?partiesRebuild\(data\);[^]*?clearOutcome\(\);/.test(rea), "reanalyze: הבנייה אחרי הניתוח החדש");
     assert.ok(/const mo = \{ images: images \|\| \{\}, providerName:[^]*?adv: isAdv\(\) \};[^]*?return Object\.assign\(mo, partiesOpts\(\), advOpts\(\)\);/.test(ui), "modelOpts מוסיף partiesOpts (ואחריו advOpts: הודעות ותזכורות)");
-    assert.ok(/\$\("report"\)\.innerHTML = p1 \+ pImgs \+ \(mdl\.parties \? O\.partiesHtml\(mdl\.parties\) : ""\) \+ p3;/.test(ui), "העמוד בדוח: אחרי התמונות ולפני דף הבדיקות");
-    assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\(\)/g) || []).length, 4, "ארבעת הקוראים: renderAll, sendToNotamOpen, copyMail, downloadDraft (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
+    assert.ok(/\$\("report"\)\.innerHTML = p1 \+ pImgs \+ \(mdl\.parties \? O\.partiesHtml\(mdl\.parties\) : ""\) \+ \(mdl\.exceptionsOnly \? p3ex : p3\);/.test(ui), "העמוד בדוח: אחרי התמונות ולפני דף הבדיקות");
+    assert.equal((ui.match(/O\.mail\(S\.res, S\.cfg, (?:withUpdate\()?mailOpts\([^)]*\)/g) || []).length, 4, "ארבעת הקוראים: renderAll, sendToNotamOpen, copyMail, downloadDraft (אפשר לעטוף ב-withUpdate של הבדיקה החוזרת)"); assert.ok(!/O\.mail\(S\.res, S\.cfg\)/.test(ui), "אין קורא ישן");
     const rec = /function inputsForRecord\(\) \{[^]*?\n  \}\n/.exec(ui)[0];
     assert.ok(/const pr = partiesRecord\(\); if \(pr\) rec\.parties = pr;[^]*?return myreqSnapRecord\(rec\);/.test(rec) && rec.indexOf("rec.parties") < rec.indexOf("myreqSnapRecord(rec)"), "הבלוק נכנס לרשומה לפני תמונת המצב (הגודל נבדק עם הבלוק)");
     const rp = ui.slice(ui.indexOf("function resetPage()"), ui.indexOf("function onPageShow"));
@@ -3237,8 +3392,92 @@ test("טיוטת מייל: ui.js — כפתור #btnDraft בסוף רשימת ה
   assert.ok(/<button type="button" id="btnDraft" disabled>[^<]+<\/button>\s*<\/div>/.test(html) && html.indexOf('id="btnRegion"') < html.indexOf('id="btnDraft"'), "הכפתור אחרי btnRegion בלוח ההורדות");
   assert.ok(ui.includes('$("btnDraft").onclick = downloadDraft;') && ui.includes('"btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend"'), "חיווט והשבתה");
   const fn = ui.slice(ui.indexOf("async function downloadDraft()"), ui.indexOf("// שומר את כל קבצי הבקשה בתיקייה בדרייב"));
-  assert.ok(/O\.eml\(Object\.assign\(\{\}, m, \{ body \}\), list, \{ bcc: S\.cfg\.support_email \? \[S\.cfg\.support_email\] : \[\] \}\)/.test(fn), "Bcc = support_email בלבד");
+  assert.ok(/O\.eml\(m, list, \{ bcc: S\.cfg\.support_email \? \[S\.cfg\.support_email\] : \[\] \}\)/.test(fn), "Bcc = support_email בלבד");
+  assert.ok(/mailOpts\(!!sf\)/.test(fn) && !/replace\(\/\^\(קבצים מצורפים/.test(fn), "אזכור נוהל הסיכונים בנוסח בא מ-O.mail (sora) ולא מהחלפת טקסט, ורק כשהקובץ מצורף");
+  assert.ok(/\(sf \? sf\.token : ""\) !== pkgNow\(\)/.test(fn), "הנוהל שאושר / הוסר בזמן ההכנה — הטיוטה אינה נשמרת");
   assert.ok(/backupGate\(files, c, \{ bound: true, abort: true \}\)/.test(fn) && fn.indexOf("backupGate(") < fn.indexOf("O.eml("), "גיבוי לפני בניית הטיוטה");
   assert.ok(/requestFiles\(false\)/.test(fn) && /soraZipFile\(\)/.test(fn) && !/coordFile/.test(fn), "קבצי הבקשה + נוהל הסיכונים; לא טופס התיאומים");
   assert.ok(!fn.includes(ORG_ADDR), "כתובת הארגון לא נחשפת");
+});
+
+/* ================= חבילת הבקשה: נוהל הסיכונים (SORA) וטופס התיאומים ================= */
+test("נוסח המייל: נוהל הסיכונים מוזכר בשורת המצורפים רק כשהוא באמת בחבילה (opts.sora); בלי האפשרות הנוסח זהה בייט-בבייט למה שהיה; טופס התיאומים אינו מוזכר לעולם", () => {
+  const res = C.analyze(baseInput, mkData(fixture("yarkon")), cfg, now), plain = O.mail(res, cfg), withSora = O.mail(res, cfg, { sora: true });
+  const LINE = "קבצים מצורפים: טופס הבקשה (Word), קובץ KML וארבע תמונות מפה — תצ״א ומפת רחובות בתקריב, הדמיה וסימונים במבט כללי ומפת אזור מרוחקת";
+  assert.ok(plain.body.split("\n").includes(LINE + "."), "בלי SORA: השורה כמו קודם"); assert.ok(withSora.body.split("\n").includes(LINE + ", וכן נוהל סיכונים (SORA 2.5)."), "עם SORA: מוזכר בשורת המצורפים");
+  assert.deepEqual(O.mail(res, cfg, { sora: false }), plain, "sora:false = בלי אפשרות"); assert.deepEqual(O.mail(res, cfg, {}), plain); assert.deepEqual(O.mail(res, cfg, { parties: null }), plain);
+  assert.equal(withSora.body.replace(", וכן נוהל סיכונים (SORA 2.5).", "."), plain.body, "ההבדל היחיד הוא האזכור"); assert.equal(withSora.subject, plain.subject); assert.deepEqual(withSora.to, plain.to);
+  assert.ok(withSora.mailto.includes(encodeURIComponent("נוהל סיכונים (SORA 2.5)")) && !plain.mailto.includes(encodeURIComponent("נוהל סיכונים")), "גם בקישור mailto");
+  for (const m of [plain, withSora]) assert.ok(!/טופס תיאומים/.test(m.body) && !/טופס תיאומים/.test(decodeURIComponent(m.mailto)), "טופס התיאומים (למטיס) לא מוזכר במייל למשרד");
+  const upd = O.mail(res, cfg, { sora: true, update: { sentAt: Date.parse("2026-10-20T08:00:00Z") } }); assert.ok(upd.body.includes("וכן נוהל סיכונים (SORA 2.5)."), "גם בשליחה מחדש כעדכון");
+});
+
+test("חבילת הבקשה — ui.js: persistToDrive שומר את נוהל הסיכונים עם ה-Word (לפי אסימון החבילה), את טופס התיאומים רק כשהשרת מדווח mailSkipsCoord, ורושם S.saved עם rev / pkg / cap", () => {
+  const ui = readReq("js/ui.js"), A = readReq("js/auth.js"), pd = ui.slice(ui.indexOf("async function persistToDrive("), ui.indexOf("function saveToDrive") >= 0 ? ui.indexOf("async function saveToDrive") : undefined);
+  assert.ok(/const pkg0 = pkgNow\(\), cap = coordInFolder\(\);/.test(pd), "אסימון החבילה והיכולת נקבעים בתחילת השמירה");
+  assert.ok(/const sf = await soraZipFile\(\), cf = cap \? await coordFile\(\) : null;/.test(pd), "טופס התיאומים נבנה רק כש-cap");
+  assert.ok(/if \(!sf && pkg0 !== ""\) throw/.test(pd), "נוהל מבוקש שלא נבנה = שגיאה גלויה, לא השמטה שקטה"); assert.ok(/if \(sf && sf\.token !== pkg0\) throw changedErr\(\);/.test(pd), "קובץ שאינו האסימון שאושר אינו נשמר");
+  assert.ok(/if \(sf\) files\.push\(sf\);/.test(pd) && /if \(cf\) files\.push\(\{ name: cf\.name, mime: cf\.mime, b64: cf\.b64 \}\);/.test(pd), "שני הקבצים נשמרים ונסרקים לגיבוי כמו שאר הקבצים");
+  assert.ok(pd.indexOf("files.push(sf)") > pd.indexOf("requestFiles(true)") && pd.indexOf("saveFile") > pd.indexOf("files.push(cf") , "נוהל וטופס נוספים לפני שמירת הקבצים");
+  assert.ok(/const changed = S\.rev !== rev0 \|\| pkgNow\(\) !== pkg0;/.test(pd) && /ready: !!S\.ready && !changed/.test(pd), "שינוי של הבקשה או של הנוהל בזמן השמירה — לא מסומנת מוכנה");
+  assert.ok(/S\.saved = \{ rev: rev0, pkg: pkg0, cap, folder: saved \};/.test(pd), "S.saved נושא גרסה, חבילה ויכולת");
+  assert.ok(/mailSkipsCoord/.test(ui) && /hasFeature\("mailSkipsCoord"\)/.test(ui), "הלקוח קורא את דגל השרת"); assert.ok(/hasFeature/.test(A), "auth.js חושף hasFeature");
+  const rf = ui.slice(ui.indexOf("async function requestFiles("), ui.indexOf("\n  }\n", ui.indexOf("async function requestFiles(")) + 4); assert.ok(rf.length > 200 && rf.length < 1500 && !/soraZipFile|coordFile|sora|coord/i.test(rf), "requestFiles אינו נוגע בנוהל / בטופס — הם נוספים רק ב-persistToDrive וב-ZIP");
+});
+
+test("חבילת הבקשה — ui.js: שליחה לא משתמשת בשמירה ישנה כשהחבילה או יכולת השרת השתנו; שמירה אוטומטית מזהה שינוי חבילה; הכרטיס מדווח אסימון; ביטול החבילה מבטל את ״נשמר״", () => {
+  const ui = readReq("js/ui.js");
+  assert.ok(/S\.saved && S\.saved\.rev === S\.rev && S\.saved\.pkg === pkgNow\(\) && S\.saved\.cap === coordInFolder\(\)/.test(ui), "שימוש חוזר בשמירה רק כשהכול זהה");
+  assert.ok(/\(S\.driveTry !== rev \|\| S\.driveTryPkg !== S\.pkg\)/.test(ui), "autoDue: גם שינוי חבילה מפעיל שמירה אוטומטית");
+  assert.ok(/pkg: onSoraPkg/.test(ui), "חיבור הכרטיס"); const op = ui.slice(ui.indexOf("function onSoraPkg("), ui.indexOf("function onSoraPkg(") + 1500);
+  assert.ok(/if \(t === S\.pkg\) return;/.test(op) && /S\.pkg = t;/.test(op) && /S\.saved && S\.saved\.pkg !== t/.test(op) && /renderMailLink\(\)/.test(op) && /scheduleAutoSave\(\)/.test(op), "onSoraPkg: מטמון, ביטול ״נשמר״, קישור המייל, שמירה אוטומטית");
+  const pn = ui.slice(ui.indexOf("const pkgNow"), ui.indexOf("\n", ui.indexOf("const pkgNow"))).replace(/\/\/.*$/, ""); assert.ok(/window\.ReqAuth\.loggedIn\(\)/.test(pn) && !/authed\(\)/.test(pn) && /U\.pkgToken\(\)/.test(pn), "pkgNow קורא לכרטיס ואינו פותח חלון כניסה");
+  const st = ui.slice(ui.indexOf("async function sendToNotam("), ui.indexOf("async function sendToNotam(") + 9000);
+  assert.ok(/const rev0 = S\.rev, pkg0 = pkgNow\(\);/.test(st) && /mailOpts\(pkg0 !== ""\)/.test(st), "המייל והרשימה בחלון נבנים לפי החבילה בעת הפתיחה"); assert.ok(/pkg0 !== "" \? \["נוהל סיכונים \(SORA 2\.5\)"\] : \[\]/.test(st), "נוהל הסיכונים ברשימת הקבצים רק כשהוא בחבילה");
+  assert.ok(!/coordFile|COORD_NAME|טופס תיאומים/.test(st.slice(0, st.indexOf("IMGS.map(m => m.send)") + 400)), "טופס התיאומים אינו ברשימת הקבצים שנשלחים למשרד");
+  assert.equal((ui.match(/\|\| pkgNow\(\) !== pkg0/g) || []).length >= 4, true, "בדיקות חבילה לפני / אחרי שמירה ושליחה");
+});
+
+test("חבילת הבקשה — ZIP / גיבוי / טיוטה: אותו נוהל (אסימון זהה) ו-bkEntry אחד לכל הקבצים; טופס התיאומים ב-ZIP וגיבוי אך לא בטיוטה (נוסח המשרד)", () => {
+  const ui = readReq("js/ui.js"), zip = ui.slice(ui.indexOf("async function downloadZip("), ui.indexOf("async function downloadDraft(")), dr = ui.slice(ui.indexOf("async function downloadDraft("), ui.indexOf("// שומר את כל קבצי הבקשה בתיקייה בדרייב"));
+  const be = ui.slice(ui.indexOf("function bkEntry("), ui.indexOf("\n  }\n", ui.indexOf("function bkEntry(")) + 4); assert.ok(/"sora:" \+ tk \+ "@" \+ tok/.test(be) && /bound: isSora \? tk !== "" : true/.test(be), "bkEntry: לנוהל אסימון משלו, ושאר הקבצים קשורים ללחיצה");
+  assert.ok(/\(sf \? sf\.token : ""\) !== pkgNow\(\)/.test(zip), "ZIP: נוהל שאושר / הוסר בזמן ההכנה — לא נשמר"); assert.ok(/coordFile\(\)/.test(zip) && /soraZipFile\(\)/.test(zip), "ZIP: נוהל + טופס תיאומים");
+  assert.ok(/token: isSora && tk !== "" \? "sora:" \+ tk \+ "@" \+ tok : undefined/.test(zip) && /list\.map\(f => bkEntry\(f, sf, tok\)\)/.test(dr), "גיבוי ZIP (לפי הנקרא מהארכיון) וגיבוי הטיוטה — אותה כוונה: אסימון הנוהל קשור לתוכנו");
+  assert.ok(!/coordFile/.test(dr) && /mailOpts\(!!sf\)/.test(dr), "טיוטה: בלי טופס תיאומים (נשלחת למשרד), נוהל הסיכונים מוזכר בנוסח רק כשמצורף");
+  const bs = readReq("index.html"); const v = n => Number((new RegExp("js/" + n.replace(".", "\\.") + "\\?v=(\\d+)").exec(bs) || [])[1]);
+  assert.ok(v("docx.js") >= 11 && v("parties.js") >= 6 && v("partiesui.js") >= 5 && v("sora.js") >= 6 && v("soraui.js") >= 6 && v("ui.js") >= 26 && v("output.js") >= 15, "גרסאות הסקריפטים שהשתנו");
+});
+
+/* ===== דף הבדיקות — חריגים בלבד (docxModel עם exceptionsOnly; docx.js: checksNone / checksHead / checksCaveat) ===== */
+test("דף הבדיקות — חריגים בלבד: רק שורות מסומנות + הודעות + שורת SORA; בלי המצאי ויום/לילה וההגשה; הסתייגות אחת; בלי האפשרות המודל זהה למלא; buildChecks נשאר בשלושה איברים", async () => {
+  const data = mkData(fixture("yarkon")), res = C.analyze(baseInput, data, cfg, now);
+  const full = O.docxModel(res, data, cfg, { includeChecks: true }), ex = O.docxModel(res, data, cfg, { includeChecks: true, exceptionsOnly: true });
+  assert.ok(O.buildChecks(res, data, cfg).every(r => r.length === 3), "buildChecks: שלושה איברים, כמו תמיד");
+  assert.ok(!("exceptionsOnly" in full) && !("checksNone" in full) && full.coverage && full.dayNight.length > 0, "בלי האפשרות — המודל המלא, בלי שדות חדשים");
+  assert.ok(ex.exceptionsOnly === true && ex.checks.length > 0 && ex.checks.length < full.checks.length, "חריגים בלבד: תת-קבוצה של השורות");
+  const fullNames = full.checks.map(r => r[0]);
+  assert.ok(ex.checks.every(r => fullNames.includes(r[0])), "כל שורה חריגה היא שורה מהדף המלא");
+  assert.ok(ex.checks.some(r => /^אזורים אסורים/.test(r[0])) && ex.checks.some(r => /^בקשת חריגה/.test(r[0])), "בנקודה שבתוך אזור א-17: שורת האזורים ושורות בקשת החריגה");
+  assert.ok(!ex.checks.some(r => /^(קשר עין|קרבה לגבול|שדות תעופה)/.test(r[0])), "שורות שאינן חריגות לא נכנסות");
+  assert.equal(ex.coverage, null); assert.deepEqual(ex.dayNight, []); assert.deepEqual(ex.summary, []); assert.equal(ex.submission, "");
+  assert.equal(ex.checksNone, false); assert.equal(ex.checksHead, "חריגים שנמצאו"); assert.ok(/לעבור על כל הבקשה/.test(ex.checksCaveat));
+  // בלי קשר עין — שורת קשר עין היא חריג
+  const nv = O.docxModel(C.analyze(Object.assign({}, baseInput, { vlos: false }), data, cfg, now), data, cfg, { exceptionsOnly: true });
+  assert.ok(nv.checks.some(r => /^קשר עין/.test(r[0])), "בלי קשר עין: שורת קשר עין");
+  // שורת SORA (soraRows) נכנסת בסוף; בלי exceptionsOnly היא מתעלמת
+  const sr = [["ניתוח נוהל הסיכונים SORA", "ניתוח SORA (אופציונלי)", "<b>לא עומד</b>"]];
+  assert.deepEqual(O.docxModel(res, data, cfg, { exceptionsOnly: true, soraRows: sr }).checks.slice(-1), sr);
+  assert.equal(O.docxModel(res, data, cfg, { soraRows: sr }).checks.length, full.checks.length, "soraRows בלי exceptionsOnly — אין השפעה");
+  // ה-Word: עם חריגים — כותרת ״חריגים שנמצאו״ + הסתייגות, בלי מצאי / יום-לילה / הנקודה; הדף המסומן נשאר מסומן
+  const plainOf = async m => { const z = await JSZipNode.loadAsync(await D.build(m)); return (await z.file("word/document.xml").async("string")).replace(/<[^>]+>/g, ""); };
+  const mk = Object.assign({}, ex, { markChecks: true }), pw = await plainOf(mk);
+  assert.ok(pw.includes("חריגים שנמצאו") && pw.includes("לעבור על כל הבקשה") && pw.includes("אזורים אסורים") && pw.includes("תזכורת למבקש"), "Word: חריגים + הסתייגות + תזכורת");
+  assert.ok(!pw.includes("הבדיקות שבוצעו") && !pw.includes("מצאי לפי קבוצות") && !pw.includes("יום ולילה בחלון הפעילות") && !pw.includes("סיכום והגשה"), "Word: בלי הסעיפים הרגילים");
+  const pf = await plainOf(Object.assign({}, full, { markChecks: true }));
+  assert.ok(pf.includes("הבדיקות שבוצעו") && pf.includes("מצאי לפי קבוצות"), "בלי exceptionsOnly: הדף המלא כמו קודם");
+  // בלי חריגים: אין דף בדיקות כלל ואין תזכורת בראש המסמך
+  const none = O.docxModel(C.analyze(Object.assign({}, baseInput, { lat: 32.2, lon: 34.9 }), data, cfg, now), data, cfg, { includeChecks: true, markChecks: true, exceptionsOnly: true });
+  assert.equal(none.checks.length, 0); assert.equal(none.checksNone, true);
+  const pn = await plainOf(none);
+  assert.ok(!pn.includes("דף בדיקות") && !pn.includes("תזכורת למבקש") && !pn.includes("חריגים שנמצאו") && !pn.includes("לעבור על כל הבקשה"), "בלי חריגים: אין דף בדיקות ואין תזכורת");
 });

@@ -100,15 +100,20 @@ input.bad,select.bad,textarea.bad{border-color:var(--red)}
 .hint{color:var(--muted);font-size:12px;line-height:1.6}
 .checks{display:flex;flex-wrap:wrap;gap:8px 14px}
 .checks label{display:flex;gap:6px;align-items:center;font-size:14px;color:var(--ink)}
-/* הצהרה ואישור המבקש (סעיף 4): תיבה בולטת וחובה — מסגרת ענבר, רקע מוטה, טקסט 15.5px, תיבת סימון 30px ושורת סימון לחיצה בכל הרוחב (טלפון). #declGate: הודעת השער ליד כפתורי ההפקה כל עוד לא סומנה */
+/* הצהרה ואישור המבקש (כרטיס 6, #declBox הוא הכרטיס עצמו): תיבה בולטת וחובה — מסגרת ענבר, רקע מוטה, טקסט 15.5px, תיבת סימון 30px ושורת סימון לחיצה בכל הרוחב (טלפון). #declGate: הודעת השער ליד כפתורי ההפקה כל עוד לא סומנה */
 .decl{margin-top:18px;padding:14px 16px 16px;border:2px solid var(--amber);border-radius:12px;background:rgba(255,184,77,.10)}
-.decl h3{font-size:18px;font-weight:900;color:var(--amber);line-height:1.4}
+.card.decl{margin-top:0}
+.decl h2{font-size:18px;font-weight:900;color:var(--amber);line-height:1.4}
 .decl p{font-size:15.5px;line-height:1.8;color:var(--ink);margin-top:8px;overflow-wrap:anywhere}
 .declok{display:flex;align-items:center;gap:14px;margin-top:14px;padding:12px 14px;min-height:56px;border:1px solid rgba(255,184,77,.65);border-radius:10px;background:rgba(255,184,77,.12);cursor:pointer;font-size:16px;line-height:1.5;color:var(--ink)}
 .declok input{width:30px;height:30px;flex:none;margin:0;accent-color:var(--amber);cursor:pointer}
 .declok input:focus{outline:none}
 .declok:focus-within{outline:2px solid var(--cyan);outline-offset:2px}
 .declok b{min-width:0;overflow-wrap:anywhere}
+/* כרטיס 5, הודעות ותזכורות: הפאנל (ui.js advRender) בלי מסגרת כפולה ובלי כותרת כפולה (הכותרת של הכרטיס); בלי הודעות — השורה #advNone */
+#advCard #advBox .adv-panel{margin:0;padding:0;border:0;background:none}
+#advCard #advBox .adv-panel>h3{display:none}
+#advBox:not([hidden])+#advNone{display:none}
 .declgate{color:#ffd27a;font-weight:700;font-size:14.5px;line-height:1.6;margin-top:10px}
 .declgate:empty{display:none}
 .declgate::before{content:"⚠ " / ""}
@@ -255,8 +260,8 @@ body.pendDraft #report .paper::before{content:"טיוטה — לא מוכן לש
   #reportHost .nonprint{display:none !important}
   .paper{box-shadow:none;border-radius:0;max-width:none;margin:0;padding:0;page-break-after:always;break-after:page}
   .paper:last-child{page-break-after:auto;break-after:auto}
-  .paper table.f td{padding:1.5px 8px !important;font-size:10.4px !important;line-height:1.18 !important}   /* מוקטן כדי שטופס עם 3 אנשי קשר, 3 משתתפים ו-2 מכשולים ידועים ייכנס לעמוד אחד (ולא יישפכו למשרד עמוד כמעט ריק) */
-  .paper td.k small{font-size:9.3px !important}
+  .paper table.f td{padding:1.5px 8px !important;font-size:10px !important;line-height:1.16 !important}   /* מוקטן כדי שטופס עם 3 אנשי קשר, 3 משתתפים ו-2 מכשולים ידועים ייכנס לעמוד אחד (ולא יישפכו למשרד עמוד כמעט ריק) */
+  .paper td.k small{font-size:9px !important}
   .paper .hdr{margin-bottom:5px}
   .paper table.t tr,.paper table.f tr{break-inside:avoid;page-break-inside:avoid}
   .paper table.f tr.f8route{break-inside:auto !important;page-break-inside:auto !important}   /* שדה 8 בנתיב ארוך מעמוד: השורה רשאית להישבר בין עמודים (output.js: cls "f8route" בשורה; ui.js renderReport מעתיק למחלקת ה-tr). מעגל: אין המחלקה — ללא שינוי */
@@ -321,8 +326,30 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <div id="syncBanner" class="banner no" style="display:none" role="alert"></div>
 <div id="selftestBanner" class="banner warn" style="display:none"></div>
 
+<section class="card">
+  <h2 id="mapTitle">1 · מפה — לחצו כדי לסמן את מרכז הסגירה</h2>
+  <div class="lyrbar nonprint" id="layerBar">
+    <span class="lyrit"><label class="lyrchk"><input autocomplete="off" type="checkbox" id="lyrZones" checked> איסורים (פמ״ת)</label><span class="lyrnote" id="lyrZonesNote"></span></span>
+    <span class="lyrit"><label class="lyrchk"><input autocomplete="off" type="checkbox" id="lyrNotams" checked> נוטמים</label><span class="lyrnote" id="lyrNotamsNote"></span></span>
+    <div class="lyrkey" id="lyrKey">
+      <span data-lyr="zones"><i style="background:#ff3b30"></i>א-17 (אסור/מוגבל)</span><span data-lyr="zones"><i style="background:#3b82f6"></i>ב-09 (אזורי טיסה לכטב״ם)</span><span data-lyr="zones"><i style="background:#a855f7"></i>שמורות וגנים (רט״ג)</span><span data-lyr="zones">קו מקווקו = שרטוט בקירוב</span>
+      <span data-lyr="notams"><i style="background:#ffd400"></i>נוטמים</span>
+    </div>
+  </div>
+  <div id="routeBar" class="nonprint" hidden>
+    <div class="row"><button type="button" id="rtUndo">מחק נקודה אחרונה</button><button type="button" id="rtClear">נקה נתיב</button></div>
+    <div class="hint" id="rtInfo" role="status" aria-live="polite"></div>
+    <div id="rtMsg" role="status"></div>
+  </div>
+  <div id="map"></div>
+  <div id="pointSummary" class="psum nonprint" role="status" aria-live="polite" aria-label="סיכום מקדים לנקודה שנבחרה"></div>
+  <div class="legend"><span><i style="background:#22c55e"></i><span id="lgGreen">רדיוס הסגירה</span></span><span><i style="background:#ff9500"></i><span id="lgOrange">עד פי 2 מהרדיוס</span></span>
+    <span class="row" style="gap:6px"><button type="button" id="baseSat" style="min-height:30px;padding:3px 10px;font-size:12px">צילום אוויר</button><button type="button" id="baseOsm" style="min-height:30px;padding:3px 10px;font-size:12px">מפת רחובות</button></span></div>
+  <div id="places"></div>
+</section>
+
 <section class="card" id="inputs">
-  <h2>1 · מה מבקשים</h2>
+  <h2>2 · מה מבקשים</h2>
   <div class="grid">
     <div class="fld" id="areaKindBox" style="grid-column:1/-1">
       <span class="flh"><b id="akTitle">סוג אזור הפעילות</b></span>
@@ -405,33 +432,11 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 </section>
 
 <section class="card">
-  <h2 id="mapTitle">2 · מפה — לחצו כדי לסמן את מרכז הסגירה</h2>
-  <div class="lyrbar nonprint" id="layerBar">
-    <span class="lyrit"><label class="lyrchk"><input autocomplete="off" type="checkbox" id="lyrZones" checked> איסורים (פמ״ת)</label><span class="lyrnote" id="lyrZonesNote"></span></span>
-    <span class="lyrit"><label class="lyrchk"><input autocomplete="off" type="checkbox" id="lyrNotams" checked> נוטמים</label><span class="lyrnote" id="lyrNotamsNote"></span></span>
-    <div class="lyrkey" id="lyrKey">
-      <span data-lyr="zones"><i style="background:#ff3b30"></i>א-17 (אסור/מוגבל)</span><span data-lyr="zones"><i style="background:#3b82f6"></i>ב-09 (אזורי טיסה לכטב״ם)</span><span data-lyr="zones"><i style="background:#a855f7"></i>שמורות וגנים (רט״ג)</span><span data-lyr="zones">קו מקווקו = שרטוט בקירוב</span>
-      <span data-lyr="notams"><i style="background:#ffd400"></i>נוטמים</span>
-    </div>
-  </div>
-  <div id="routeBar" class="nonprint" hidden>
-    <div class="row"><button type="button" id="rtUndo">מחק נקודה אחרונה</button><button type="button" id="rtClear">נקה נתיב</button></div>
-    <div class="hint" id="rtInfo" role="status" aria-live="polite"></div>
-    <div id="rtMsg" role="status"></div>
-  </div>
-  <div id="map"></div>
-  <div id="pointSummary" class="psum nonprint" role="status" aria-live="polite" aria-label="סיכום מקדים לנקודה שנבחרה"></div>
-  <div class="legend"><span><i style="background:#22c55e"></i><span id="lgGreen">רדיוס הסגירה</span></span><span><i style="background:#ff9500"></i><span id="lgOrange">עד פי 2 מהרדיוס</span></span>
-    <span class="row" style="gap:6px"><button type="button" id="baseSat" style="min-height:30px;padding:3px 10px;font-size:12px">צילום אוויר</button><button type="button" id="baseOsm" style="min-height:30px;padding:3px 10px;font-size:12px">מפת רחובות</button></span></div>
-  <div id="places"></div>
-</section>
-
-<section class="card">
   <h2>3 · הרצת הבדיקות</h2>
   <div class="row"><button type="button" class="primary" id="runBtn">הרץ את כל הבדיקות והכן את הבקשה</button></div>
   <ul id="progress"></ul>
   <div class="err" id="e_run"></div>
-  <p class="hint" id="reviewHint">אחרי ההרצה יופיע בהמשך הדף סעיף 4 — סקירה אנושית, תאריך סיור והערות המבקש (אופציונלי) — ואחריו סעיף 5 (הפקות). <a href="#reviewBox" id="toReview" hidden>קפיצה לסעיף 4 ↓</a></p>
+  <p class="hint" id="reviewHint">אחרי ההרצה יופיעו בהמשך הדף סעיפים 4 עד 9: סקירה והערות, הודעות, הצהרה ואישור, נוהל סיכונים, הפקות ודיווח לגורמים נוספים. <a href="#reviewBox" id="toReview" hidden>קפיצה לסעיף 4 ↓</a></p>
 </section>
 
 <section id="resultsSec" style="display:none">
@@ -455,18 +460,23 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
       <textarea autocomplete="off" id="visitNotes" rows="4" placeholder="למשל: ביקרתי באתר יום לפני ויש לי ממצאים על האזור"></textarea>
       <span class="hint">ההערות והתאריך מופיעים בדף הבדיקות (בסעיף <span id="visitSec">"הנקודה"</span>) ובקובץ ה-Word בלבד — לא בשדות הטופס ולא במייל.</span>
       <span class="err" id="e_visitNotes"></span></div>
-    <!-- הצהרה ואישור המבקש (חובה: בלי סימון אי אפשר לשמור או לשלוח). הנוסח המאושר ב-js/output.js DECLARATION — שינוי כאן מחייב שינוי שם ואת version (בדיקת core.test.mjs מוודאת שהם זהים) -->
+  </div>
+  <!-- 5: הודעות ותזכורות (features.advisories). הכרטיס מוצג תמיד אחרי ההרצה, כדי שהמספור לא יקפוץ; בלי הודעות מוצגת בו שורה אחת (#advNone, מוסתרת ב-CSS כש-#advBox גלוי). הפאנל עצמו נבנה ב-ui.js advRender לתוך #advBox -->
+  <div class="card nonprint" id="advCard">
+    <h2>5 · הודעות ותזכורות לידיעת המבקש</h2>
     <div id="advBox" hidden></div>
-    <div class="decl" id="declBox" role="group" aria-labelledby="declTitle">
-      <h3 id="declTitle">הצהרה ואישור המבקש</h3>
-      <p id="declP1">אני מאשר כי עברתי באופן אישי על התצ״א, על רשימת המצאי ועל המפה, וכי אני מודע לאזור ולסכנות הקיימות בו. אין מכשול או תשתית נוספת שלא הופיעו בטופס (או שהוספתי אותם ידנית).</p>
-      <p id="declP2">אני מבין כי נתוני המערכת הם כלי עזר בלבד ואין להסתמך עליהם באופן בלעדי: האחריות לבדיקת כלל הסכנות, המגבלות והאיסורים באזור, ולביצוע הטיסה, היא עליי בלבד.</p>
-      <p id="declP3">לא תהיה לי כל טענה כלפי המערכת, מפעיליה או יוצריה, בגין מידע חסר, שגוי או לא מעודכן, או בגין פעילות הטיסה.</p>
-      <label class="declok" for="reviewOk"><input autocomplete="off" type="checkbox" id="reviewOk" aria-required="true" aria-describedby="declP1 declP2 declP3"><b>קראתי, הבנתי ואני מאשר את האמור לעיל</b></label>
-    </div>
+    <p class="small" id="advNone">אין הודעות לבקשה הזו</p>
+  </div>
+  <!-- 6: הצהרה ואישור המבקש (חובה: בלי סימון אי אפשר לשמור או לשלוח). הנוסח המאושר ב-js/output.js DECLARATION — שינוי כאן מחייב שינוי שם ואת version (בדיקת core.test.mjs מוודאת שהם זהים). המספר שבכותרת הוא מספר הכרטיס בדף בלבד, לא חלק מהנוסח -->
+  <div class="card decl nonprint" id="declBox" role="group" aria-labelledby="declTitle">
+    <h2 id="declTitle">6 · הצהרה ואישור המבקש</h2>
+    <p id="declP1">אני מאשר כי עברתי באופן אישי על התצ״א, על רשימת המצאי ועל המפה, וכי אני מודע לאזור ולסכנות הקיימות בו. אין מכשול או תשתית נוספת שלא הופיעו בטופס (או שהוספתי אותם ידנית).</p>
+    <p id="declP2">אני מבין כי נתוני המערכת הם כלי עזר בלבד ואין להסתמך עליהם באופן בלעדי: האחריות לבדיקת כלל הסכנות, המגבלות והאיסורים באזור, ולביצוע הטיסה, היא עליי בלבד.</p>
+    <p id="declP3">לא תהיה לי כל טענה כלפי המערכת, מפעיליה או יוצריה, בגין מידע חסר, שגוי או לא מעודכן, או בגין פעילות הטיסה.</p>
+    <label class="declok" for="reviewOk"><input autocomplete="off" type="checkbox" id="reviewOk" aria-required="true" aria-describedby="declP1 declP2 declP3"><b>קראתי, הבנתי ואני מאשר את האמור לעיל</b></label>
   </div>
   <div class="card nonprint" id="actions">
-    <h2>5 · הפקות</h2>
+    <h2>8 · הפקות</h2>
     <div class="row">
       <button type="button" class="primary" id="btnDrive" disabled>שמור בדרייב</button>
       <button type="button" class="primary" id="btnSend" disabled style="background:#b8860b;border-color:#b8860b">✉ שלח למשרד נוטאם</button>
@@ -521,20 +531,20 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="js/sync.js?v=3"></script>
 <script src="js/core.js?v=11"></script>
 <script src="js/maplayers.js?v=3"></script>
-<script src="js/output.js?v=14"></script>
-<script src="js/backup.js?v=3"></script>
+<script src="js/output.js?v=15"></script>
+<script src="js/backup.js?v=4"></script>
 <script src="js/airspace.js?v=1"></script>
 <script src="js/advisory.js?v=3"></script>
-<script src="js/docx.js?v=10"></script>
+<script src="js/docx.js?v=11"></script>
 <script src="js/mapimg.js?v=8"></script>
 <script src="js/recheck.js?v=4"></script>
 <script src="js/myreq.js?v=3"></script>
-<script src="js/recheckui.js?v=5"></script>
-<script src="js/parties.js?v=5"></script>
-<script src="js/partiesui.js?v=4"></script>
-<script src="js/sora.js?v=5"></script>
-<script src="js/soraui.js?v=5"></script>
-<script src="js/ui.js?v=25"></script>
+<script src="js/recheckui.js?v=6"></script>
+<script src="js/parties.js?v=6"></script>
+<script src="js/partiesui.js?v=5"></script>
+<script src="js/sora.js?v=6"></script>
+<script src="js/soraui.js?v=6"></script>
+<script src="js/ui.js?v=26"></script>
 <script id="staleGuardJs">
 /* שער "סקריפט ישן" (נכשל סגור). ה-service worker של האתר (sw.js; נוצר מ-port.py ואין לערוך אותו כאן) מגיש קובץ מהמטמון לפי הנתיב בלבד (ignoreSearch), כשהרשת איטית (4 שניות) או מחזירה שגיאת שרת — ולכן אחרי עדכון
    דף חדש יכול לרוץ עם ui.js / recheckui.js / backup.js ישנים, שאינם מגבים קבצים בדרייב ואינם נכשלים (הורדה "בשקט" בלי גיבוי). הסקריפט הזה הוא חלק מה-HTML עצמו, ולכן אינו יכול להיות ישן ביחס לסימונים שהוא מצפה להם:

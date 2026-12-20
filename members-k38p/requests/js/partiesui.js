@@ -26,7 +26,7 @@
     onlyOpen: "הצג רק פתוחות", shown: (n, t) => "מוצגות " + n + " מתוך " + t, manualTag: "ידני", manualN: n => "גורם ידני " + n,
     added: n => "נוסף גורם " + n, removed: n => "הוסר גורם " + n, partial: names => "לא נסרקו כל המקורות (" + names + "). אפשר להוסיף גורמים ידנית.", reverted: "הוחזר הערך הקודם",
     always: "עמוד ״דיווח לגורמים נוספים״ נכלל תמיד", wipeNote: " כמו כן נמחקים הסימונים השמורים של ״דיווח לגורמים נוספים״ (הרשימה שעל המסך נשארת).", chipAuth: "רשות מקומית: ",
-    coord: "הורדת טופס תיאומים ואישורים (Word)", coordHint: "טופס למטיס: פרטי הקשר כלשונם, שדות לרישום שיחות ואישורים, ונוסח מייל מוכן. נשמר בארכיון האישי ובגיבוי, ואינו נשלח במייל למודיעין טיס."
+    coord: "הורדת טופס תיאומים ואישורים (Word)", coordHint: "טופס למטיס: פרטי הקשר כלשונם, שדות לרישום שיחות ואישורים, ונוסח מייל מוכן. נשמר עם הבקשה ובגיבוי, ואינו נשלח במייל למודיעין טיס."
   };
   // שמות מקורות שנכשלו בבנייה (P.buildResult.failed) להודעה למטיס
   const SRC_NAME = { zones: "אזורים", notams: "נוטמים", agri: "מנחתים חקלאיים", airfields: "שדות תעופה", osm: "OpenStreetMap" };
@@ -386,11 +386,11 @@
     if (cfg !== undefined) CFG = cfg;
     if (!doc || !on(CFG) || !hooked()) return false;
     if (byId("partiesBox")) return true;
-    const decl = byId("declBox"), host = byId("reviewBox"); if (!decl || !host) return false;
+    const acts = byId("actions"), host = acts && acts.parentNode; if (!acts || !host) return false;   // כרטיס 9: מיד אחרי כרטיס 8 ״הפקות״ (#actions)
     const st = doc.createElement("style"); st.id = "partiesStyle"; st.textContent = CSS; doc.head.appendChild(st);
     const H = typeof window !== "undefined" ? window.ReqHelp : null;
-    const sec = doc.createElement("section"); sec.id = "partiesBox"; sec.className = "pty-box"; sec.setAttribute("aria-labelledby", "ptyTitle");
-    sec.innerHTML = '<h3 id="ptyTitle"><span>' + E(P.TEXT.title) + "</span>" + (H && H.btn ? H.btn(HELP, P.TEXT.title) : "") + "</h3>" +
+    const sec = doc.createElement("section"); sec.id = "partiesBox"; sec.className = "card nonprint pty-box"; sec.setAttribute("aria-labelledby", "ptyTitle");
+    sec.innerHTML = '<h3 id="ptyTitle"><span>9 · ' + E(P.TEXT.title) + "</span>" + (H && H.btn ? H.btn(HELP, P.TEXT.title) : "") + "</h3>" +
       '<p class="small">' + E(STR.lead + " " + P.TEXT.intro) + "</p>" +
       '<div class="pty-sum" id="ptySum" role="status" aria-live="polite"></div><p class="pty-msg" id="ptyMsg"></p>' +
       '<div class="pty-tools" id="ptyTools" hidden><label><input type="checkbox" id="ptyOpen" autocomplete="off"> ' + E(STR.onlyOpen) + '</label><span id="ptyOpenN"></span></div>' +
@@ -398,7 +398,7 @@
       '<div class="pty-add"><button type="button" id="ptyAdd" data-act="add"><span aria-hidden="true">➕</span> ' + E(STR.add) + '</button><span class="small" id="ptyChipsL">' + E(STR.suggest) + '</span><span class="pty-chips" id="ptyChips" role="group" aria-labelledby="ptyChipsL"></span></div>' +
       '<div class="pty-coord"><button type="button" id="ptyCoord" data-act="coord" disabled>' + E(STR.coord) + '</button><span class="small" id="ptyCoordH">' + E(STR.coordHint) + "</span></div>" +
       DRAFT_HTML + '<div class="vh" id="ptyLive" role="status" aria-live="polite"></div>';
-    host.insertBefore(sec, decl);
+    host.insertBefore(sec, acts.nextSibling);
     sec.addEventListener("input", ev => { const t = ev.target; if (t && t.dataset && t.dataset.f && t.tagName === "INPUT" && cardOf(t)) onEdit(ev); });
     sec.addEventListener("change", ev => { const t = ev.target; if (t && t.id === "ptyOpen") { ST.onlyOpen = !!t.checked; render(); return; } onChangeEv(ev); });
     sec.addEventListener("click", onClick); sec.addEventListener("keydown", onKey);

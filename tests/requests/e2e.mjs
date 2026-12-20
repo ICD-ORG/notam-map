@@ -98,20 +98,23 @@ const oldSrv = (opts, resp) => {
   return resp;
 };
 /* ---- גיבוי מלא: מדמה את חוזה השרת backupFile (SPEC §2) — לא את Code.gs עצמו, כדי שהבדיקה תתפוס לקוח ששולח בקשה בצורה לא נכונה גם אם השרת האמיתי סלחני ---------
-   אימות (אסימון אמיתי מול Code.gs על הדמיית דרייב: me), מפתחות הבקשה בדיוק {action, token, rid, who, day, name, mime, b64} וכולם מחרוזות, rid לפי ^[a-f0-9]{16,64}$, day = תאריך לוח אמיתי בחלון [היום-3, היום+1] בשעון ישראל, סיומת מרשימה סגורה, base64 תקני לא ריק עד 9MB,
-   תיקיית בקשה "<who> — dd.mm.yyyy" (מועמדות "(2)", "(3)"…, בעלות לפי rid+חשבון: forbidden לחשבון אחר פרט למנהל), גיבוב sha256: אותו שם ואותם בייטים = same; אותו שם ובייטים אחרים = הישן מקבל "(גרסה N)" והחדש בשם הרגיל = versioned; אחרת created. לעולם לא נמחק דבר.
+   אימות (אסימון אמיתי מול Code.gs על הדמיית דרייב: me), מפתחות הבקשה בדיוק {action, token, rid, who, day, name, mime, b64} + place (לא חובה, מחרוזת) וכולם מחרוזות, rid לפי ^[a-f0-9]{16,64}$, day = תאריך לוח אמיתי בחלון [היום-3, היום+1] בשעון ישראל, סיומת מרשימה סגורה, base64 תקני לא ריק עד 9MB,
+   תיקיית בקשה "<who> - <place> - dd.mm.yy" (בלי place: "<who> - dd.mm.yy"; מועמדות "(2)", "(3)"…, בעלות לפי rid+חשבון: forbidden לחשבון אחר פרט למנהל), גיבוב sha256: אותו שם ואותם בייטים = same; אותו שם ובייטים אחרים = הישן מקבל "(גרסה N)" והחדש בשם הרגיל = versioned; אחרת created. לעולם לא נמחק דבר.
    העץ נשמר ב-env._bk (לא בעץ הבקשות — בדיוק כמו בשרת האמיתי, שבו הוא מחוץ ל-ROOT). opts.backupOldServer = שרת שטרם עודכן (bad_action); opts.backupMaxFiles = תקרת קבצים לתיקייה (ברירת מחדל 300) */
 const BK_EXT = /\.(docx|kml|kmz|png|jpe?g|json|zip|txt|pdf|csv)$/, BK_KEYS = ["action", "b64", "day", "mime", "name", "rid", "token", "who"].join(",");
 const bkState = env => (env._bk = env._bk || { folders: [], log: [] });
 const ilYmd = ms => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jerusalem", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date(ms)).map(x => [x.type, x.value])); return p.year + "-" + p.month + "-" + p.day; };
+// שם תיקיית הגיבוי / הבקשה הצפוי של הבקשה שבדף: "<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>" — המקום הוא שם האתר שבניתוח (נחתך ל-36 תווים כמו בקוד)
+const nmOf = async (page, who) => who + " - " + Array.from(((await page.evaluate(() => window.__REQ.S.res.inp.siteName)) || "").trim()).slice(0, 36).join("").trim() + " - " + dmy2();
+const dmy2 = () => { const [y, m, d] = ilYmd(Date.now()).split("-"); return d + "." + m + "." + y.slice(2); };   // תאריך הבקשה (היום בשעון ישראל) בצורת השמות החדשים dd.mm.yy
 function backupMock(env, body, opts) {
   const st = bkState(env), err = (code, message) => ({ ok: false, error: code, message: message || code }), done = (res, extra) => { st.log.push({ ok: res.ok, error: res.error, status: res.status, name: typeof body.name === "string" ? body.name : null, rid: body.rid, ...(extra || {}) }); return res; };
   if (opts && opts.backupOldServer) return done(err("bad_action"));
   const me = env.call({ action: "me", token: body.token });
   if (!me.ok) return done(err(me.error));
   const admin = me.role === "admin";
-  if (Object.keys(body).sort().join(",") !== BK_KEYS) return done(err("bad_request", "keys: " + Object.keys(body).sort().join(",")));
-  if (!["rid", "who", "day", "name", "mime", "b64"].every(k => typeof body[k] === "string")) return done(err("bad_request", "types"));
+  if (Object.keys(body).filter(k => k !== "place").sort().join(",") !== BK_KEYS) return done(err("bad_request", "keys: " + Object.keys(body).sort().join(",")));
+  if (!["rid", "who", "day", "name", "mime", "b64"].every(k => typeof body[k] === "string") || ("place" in body && (typeof body.place !== "string" || !body.place))) return done(err("bad_request", "types"));   // place: לא חובה, אבל כשהוא נשלח — מחרוזת לא ריקה (הלקוח אינו שולח מקום ריק)
   if (!/^[a-f0-9]{16,64}$/.test(body.rid)) return done(err("bad_rid"));
   const dm = /^(\d{4})-(\d{2})-(\d{2})$/.exec(body.day);
   if (!dm) return done(err("bad_day"));
@@ -122,7 +125,7 @@ function backupMock(env, body, opts) {
   const name = body.name.replace(/[\\/:*?"<>|\u0000-\u001f]/g, "_").trim().slice(0, 150);
   if (!BK_EXT.test(name)) return done(err("bad_file"));
   if (!body.b64 || body.b64.length > 9 * 1024 * 1024 || body.b64.length % 4 !== 0 || !/^[A-Za-z0-9+\/]+={0,2}$/.test(body.b64)) return done(err("bad_file"));   // כמו Code.gs backupFile: אורך base64 שאינו כפולה של 4 = bad_file
-  const who = body.who.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || me.user, base = who + " — " + dm[3] + "." + dm[2] + "." + dm[1];
+  const who = body.who.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) || me.user, place = typeof body.place === "string" ? body.place.replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, 60) : "", base = [who, place, dm[3] + "." + dm[2] + "." + dm[1].slice(2)].filter(Boolean).join(" - ");   // כמו Code.gs backupBase_: <שם המבקש> - <מקום> - <dd.mm.yy>
   const bytes = Buffer.from(body.b64, "base64"); if (!bytes.length) return done(err("bad_file"));
   const hash = crypto.createHash("sha256").update(bytes).digest("hex");
   let folder = null, free = "";
@@ -361,6 +364,7 @@ if (!LIVE) {
   let tile1 = null; const ncx = browser.newContext.bind(browser);
   browser.newContext = async o => {
     const c = await ncx(o);
+    await c.addInitScript(() => { window.__REQ_FULL_CHECKS = true; });   // דף הבדיקות המלא (הדגל לבדיקות בלבד): שאר הבדיקות כאן בודקות את המבנה המלא; ״חריגים בלבד״ (ברירת המחדל בייצור) נבדק בנפרד, בבדיקה ייעודית
     await c.route(u => !/^(localhost|127\.0\.0\.1|\[::1\]|script\.test)$/.test(u.hostname), r => {
       const u = r.request().url();
       if (/server\.arcgisonline\.com|tile\.openstreetmap\.org/.test(u)) return r.fulfill({ status: 200, contentType: "image/png", headers: CORS, body: (tile1 = tile1 || tilePng(1)) }).catch(() => {});
@@ -455,7 +459,7 @@ try {
       const doc = await z.file("word/document.xml").async("string"), plain = doc.replace(/<[^>]+>/g, "").replace(/[\u202a\u202c]/g, "").replace(/&quot;/g, '"');
       check("Word: קובץ docx תקין עם הטופס, ארבע תמונות ודף בדיקות ממוספר", (doc.match(/<w:drawing>/g) || []).length === 4 && /32°05'56.86"N/.test(plain) && /262\.5/.test(plain) && /מצאי לפי קבוצות/.test(plain) && !/דוח כיסוי/.test(plain) && /אישור סקירה אנושית/.test(plain), "גודל " + fs.statSync(docxPath).size);
       check("Word: ארבעה קבצי מדיה בשמות aerial/street/overview/region", ["aerial", "street", "overview", "region"].every(k => z.file("word/media/" + k + ".jpeg")) && Object.keys(z.files).filter(f => /^word\/media\/.+\.jpeg$/.test(f)).length === 4, Object.keys(z.files).filter(f => /media/.test(f)).join(","));
-      check("Word: שם הקובץ כולל מיקום ותאריך", /גני יהושע|פארק הירקון/.test(path.basename(docxPath)) && /\d{2}\.\d{2}\.\d{4}/.test(path.basename(docxPath)), path.basename(docxPath)); }
+      check("Word: שם הקובץ מתחיל בשם המבקש, אחריו המקום ואחריו תאריך הבקשה (היום) — בלי תאריך הטיסה", /^בודק ראשון - .*(גני יהושע|פארק הירקון).* - \d\d\.\d\d\.\d\d — בקשה לסגירה אווירית\.docx$/.test(path.basename(docxPath)) && path.basename(docxPath).includes(" - " + dmy2() + " — ") && !/\d{2}\.\d{2}\.\d{4}/.test(path.basename(docxPath)), path.basename(docxPath)); }
     const href = await page.getAttribute("#btnMail", "href");
     check("קישור המייל נכון", href.startsWith("mailto:notamoffice@iaa.gov.il,nofm@iaa.gov.il?subject="), href.slice(0, 90));
     await page.screenshot({ path: path.join(OUT, "page-full.png"), fullPage: true });
@@ -464,6 +468,29 @@ try {
     const pdf = fs.readFileSync(pdfPath); const pages = (pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g) || []).length;
     check("ה-PDF נוצר ב-6 עמודים לפחות (טופס, ארבע תמונות, דף בדיקות)", pdf.length > 20000 && pages >= 6, pages + " עמודים, " + pdf.length + " בתים");
     await page.emulateMedia({ media: "screen" });
+    { // דף הבדיקות — חריגים בלבד (ברירת המחדל בייצור). בשאר הבדיקות הדגל __REQ_FULL_CHECKS שומר על הדף המלא; כאן מכבים אותו ומרנדרים מחדש (״כולל דף בדיקות״: כבוי ← דלוק)
+      await page.evaluate(() => { window.__REQ_FULL_CHECKS = false; });
+      await page.uncheck("#incChecks"); await page.check("#incChecks");
+      await page.waitForFunction(() => !window.__REQ.S.pending, null, { timeout: 20000 });
+      const exHeads = await page.$$eval("#report .paper.checks h2", hs => hs.map(h => h.textContent.trim()));
+      const exRows = await page.$$eval("#report table.ck tr", trs => trs.map(t => [...t.children].map(c => c.innerText.replace(/\s+/g, " ").trim())));
+      const exTxt = await page.locator("#report .paper.checks").innerText(), exTables = await page.$$eval("#report .paper.checks table.t:not(.ck)", ts => ts.length);
+      check("דף הבדיקות במסך — חריגים בלבד: כותרת ״חריגים שנמצאו״ בלי הנקודה / מצאי / יום ולילה / הגשה; רק שורות חריגות (אזור אסור, בקשת חריגה) ממוספרות; הסתייגות אחת", exHeads.length >= 1 && /^1\. חריגים שנמצאו$/.test(exHeads[0]) && !exHeads.some(h => /הנקודה|הבדיקות שבוצעו|מצאי|יום ולילה|הגשה/.test(h)) && exRows.length >= 3 && exRows.length < 21 && exRows[0].join("|") === "#|בדיקה|מקור|תוצאה" && exRows.slice(1).every((r, i) => r[0] === String(i + 1)) && exRows.slice(1).some(r => /^אזורים אסורים/.test(r[1])) && exTables === 0 && /לעבור על כל הבקשה ולוודא שהיא תתקבל/.test(exTxt), exHeads.join(" | ") + " rows=" + exRows.length + " : " + exRows.slice(1).map(r => r[1].slice(0, 25)).join(" ; "));
+      { // תמונות להצגה (לא בדיקה): כל הדף במצב ייצור, מיקומי הכותרות, ודף החריגים לבדו
+        try {
+          const pos = await page.evaluate(() => [...document.querySelectorAll("main h2, #declTitle, #partiesBox h3")].map(h => ({ t: h.textContent.trim().slice(0, 70), y: Math.round(h.getBoundingClientRect().top + scrollY), id: h.id || "" })));
+          fs.writeFileSync(path.join(OUT, "sections.json"), JSON.stringify(pos));
+          await page.screenshot({ path: path.join(OUT, "page-ex.png"), fullPage: true });
+          await page.locator("#report .paper.checks").screenshot({ path: path.join(OUT, "ex-checks.png") });
+        } catch (e) { /* תמונות בלבד */ }
+      }
+      const exDocx = await dl("#btnDocx"), JZe = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js")), ze = await JZe.loadAsync(fs.readFileSync(exDocx));
+      const exPlain = (await ze.file("word/document.xml").async("string")).replace(/<[^>]+>/g, "").replace(/[\u202a\u202c]/g, "");
+      check("דף הבדיקות ב-Word — חריגים בלבד: ״חריגים שנמצאו״ + הסתייגות; בלי ״הבדיקות שבוצעו״, מצאי לפי קבוצות ויום ולילה; הטופס עצמו (שדה 8) נשאר", /חריגים שנמצאו/.test(exPlain) && /לעבור על כל הבקשה ולוודא שהיא תתקבל/.test(exPlain) && !/הבדיקות שבוצעו|מצאי לפי קבוצות|יום ולילה בחלון/.test(exPlain) && /LLU20/.test(exPlain), "");
+      await page.evaluate(() => { window.__REQ_FULL_CHECKS = true; });
+      await page.uncheck("#incChecks"); await page.check("#incChecks");
+      await page.waitForFunction(() => !window.__REQ.S.pending, null, { timeout: 20000 });
+    }
 
     /* שינוי נתון סורק -> הדף מסמן "ישן" וחוסם */
     await page.fill("#radius", "300");
@@ -994,7 +1021,7 @@ try {
     const tok = page._env.call({ action: "login", user: ADMIN, pass: PASS }).token;
     opts.apiDelay = 600;                                                        // שרת איטי: ההעלאה נמשכת כמה שניות
     await page.click("#btnDrive");
-    await page.waitForFunction(() => /\(2\/7\)/.test(document.getElementById("driveMsg").textContent), null, { timeout: 60000 });   // ה-Word כבר נבנה, ההעלאה בעיצומה
+    await page.waitForFunction(() => /\(2\/\d+\)/.test(document.getElementById("driveMsg").textContent), null, { timeout: 60000 });   // ה-Word כבר נבנה, ההעלאה בעיצומה
     await page.locator("#contactList .prow").nth(1).locator('[data-f="phone"]').fill("050-9999999");   // עריכה רכה באמצע השמירה
     await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה|לא נשמר/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
     const msg = await page.textContent("#driveMsg"), ends = page._calls.saveEnds || [];
@@ -1009,7 +1036,7 @@ try {
     let plain = "";
     { const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js")), z = await JZ.loadAsync(folder.files.find(f => f.name.endsWith(".docx") && !f.trashed).bytes);
       plain = (await z.file("word/document.xml").async("string")).replace(/<[^>]+>/g, "").replace(new RegExp("[" + String.fromCharCode(0x202a, 0x202c) + "]", "g"), ""); }
-    check("שמירה חוזרת אחרי העריכה: ״✔ נשמרו 7 קבצים״, saveEnd עם ready:true, השרת מסמן מוכנה, וה-Word בדרייב כולל את הטלפון החדש", /✔ נשמרו 7 קבצים/.test(await page.textContent("#driveMsg")) && ends2.length === 2 && ends2[1].ready === true && page._env.call({ action: "listRequests", token: tok }).requests[0].ready === true && plain.includes("050-9999999"), "saveEnd " + JSON.stringify(ends2));
+    check("שמירה חוזרת אחרי העריכה: ״✔ נשמרו 8 קבצים״, saveEnd עם ready:true, השרת מסמן מוכנה, וה-Word בדרייב כולל את הטלפון החדש", /✔ נשמרו 8 קבצים/.test(await page.textContent("#driveMsg")) && ends2.length === 2 && ends2[1].ready === true && page._env.call({ action: "listRequests", token: tok }).requests[0].ready === true && plain.includes("050-9999999"), "saveEnd " + JSON.stringify(ends2));
     await ctx.close();
   }
 
@@ -1102,10 +1129,10 @@ try {
       await page.click("#btnDrive");
       await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
       const msgT = await page.textContent("#driveMsg");
-      check("שמירה בדרייב הצליחה (7 קבצים: Word, KML, ארבע תמונות ונתוני בקשה)", /נשמרו 7 קבצים/.test(msgT), msgT.slice(0, 160));
+      check("שמירה בדרייב הצליחה (8 קבצים: Word, KML, ארבע תמונות ונתוני בקשה)", /נשמרו 8 קבצים/.test(msgT), msgT.slice(0, 160));
       const folder = reqFolders(page._env)[0];
       const names = folder ? folder.files.filter(f => !f.trashed).map(f => f.name) : [];
-      check("התיקייה בדרייב נקראת 'מקום — תאריך' ומכילה Word, KML, ארבע תמונות בשמות לפי החוזה ונתוני בקשה", !!folder && /— \d\d\.\d\d\.\d{4}/.test(folder.name) && names.length === 7 &&
+      check("התיקייה בדרייב נקראת '<שם המבקש> - <מקום> - <תאריך הבקשה>' (היום, dd.mm.yy) ומכילה Word, KML, ארבע תמונות בשמות לפי החוזה ונתוני בקשה — וכל קובץ בה מתחיל באותו שם", !!folder && /^בודק ראשון - .+ - \d\d\.\d\d\.\d\d$/.test(folder.name) && folder.name.endsWith(" - " + dmy2()) && names.every(n => n.startsWith(folder.name)) && names.length === 8 &&
         names.some(n => n.endsWith(".docx")) && names.some(n => n.endsWith(".kml")) && names.filter(n => /\.(png|jpg)$/.test(n)).length === 4 && names.some(n => n.endsWith(".json")) &&
         [" — תצ״א תקריב", " — מפת רחובות תקריב", " — הדמיה מבט כללי", " — מפת אזור"].every(t => names.some(n => n.endsWith(t + ".png") || n.endsWith(t + ".jpg"))), (folder && folder.name) + " | " + names.join(" | "));
       const dx = folder.files.find(f => f.name.endsWith(".docx"));
@@ -1117,16 +1144,16 @@ try {
       // שמירה חוזרת באותו שם מחליפה ולא מכפילה
       await page.evaluate(() => { document.getElementById("driveMsg").textContent = ""; });   // אחרת ההודעה הקודמת מספקת את ההמתנה לפני שהשמירה החוזרת הסתיימה
       await page.click("#btnDrive");
-      await page.waitForFunction(() => /נשמרו 7 קבצים/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
+      await page.waitForFunction(() => /נשמרו 8 קבצים/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
       await page.waitForTimeout(300);
-      check("שמירה חוזרת מחליפה קבצים באותו שם (בלי כפילויות)", folder.files.filter(f => !f.trashed).length === 7 && reqFolders(page._env).length === 1, "");
+      check("שמירה חוזרת מחליפה קבצים באותו שם (בלי כפילויות)", folder.files.filter(f => !f.trashed).length === 8 && reqFolders(page._env).length === 1, "");
       // בקשה אחרת באותו מקום ותאריך (דף חדש = מזהה בקשה חדש): תיקייה נפרדת, והקבצים של הראשונה לא נדרסים
       { const { ctx: ctxB, page: pageB } = await newPage(browser, { env: page._env });
         await pageB.goto(APP); await pageB.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(pageB);
         await readyRequest(pageB); await pageB.click("#btnDrive");
         await pageB.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
         const fs2 = reqFolders(page._env);
-        check("אותו מקום ותאריך מבקשה אחרת: שתי תיקיות נפרדות, והראשונה שלמה", fs2.length === 2 && /\(2\)$/.test(fs2[1].name) && folder.files.filter(f => !f.trashed).length === 7, fs2.map(f => f.name).join(" | "));
+        check("אותו מקום ותאריך מבקשה אחרת: שתי תיקיות נפרדות, והראשונה שלמה", fs2.length === 2 && /\(2\)$/.test(fs2[1].name) && folder.files.filter(f => !f.trashed).length === 8, fs2.map(f => f.name).join(" | "));
         await ctxB.close(); }
       await ctx.close();
     }
@@ -3027,9 +3054,9 @@ try {
       await autoDone(page);
       const i0 = page._calls.actions.indexOf("saveBegin"), at0 = page._calls.at[i0];
       check("עובד ארגון: השמירה האוטומטית התחילה כ-1.5 שנ׳ אחרי שהבקשה נהייתה מוכנה (לא מיד)", at0 - tReady >= 1000 && at0 - tReady < 20000, (at0 - tReady) + " מ״ש");
-      check("עובד ארגון: סדרה אחת בדיוק saveBegin → 7×saveFile → saveEnd (בלי קריאות אחרות באמצע)", JSON.stringify(page._calls.actions.slice(i0)) === JSON.stringify(["saveBegin", ...Array(7).fill("saveFile"), "saveEnd"]), page._calls.actions.slice(i0).join(","));
+      check("עובד ארגון: סדרה אחת בדיוק saveBegin → 8×saveFile → saveEnd (בלי קריאות אחרות באמצע)", JSON.stringify(page._calls.actions.slice(i0)) === JSON.stringify(["saveBegin", ...Array(8).fill("saveFile"), "saveEnd"]), page._calls.actions.slice(i0).join(","));
       const fo = folders()[0];
-      check("עובד ארגון: התיקייה בארכיון המרכזי תחת ״הארגון״ עם 7 קבצים (Word, KML, ארבע תמונות, נתוני בקשה), והשרת סימן את הבקשה מוכנה", folders().length === 1 && /^הארגון\//.test(folderPath(env, fo)) && fo.files.filter(f => !f.trashed).length === 7 && !fo.files.some(f => /^נשלח/.test(f.name)) && env.call({ action: "listRequests", token: admTok }).requests.find(r => r.name === fo.name).ready === true, folderPath(env, fo));   // והשמירה האוטומטית לא כותבת סימן ״נשלח״
+      check("עובד ארגון: התיקייה בארכיון המרכזי תחת ״הארגון״ עם 8 קבצים (Word, KML, ארבע תמונות, נתוני בקשה), והשרת סימן את הבקשה מוכנה", folders().length === 1 && /^הארגון\//.test(folderPath(env, fo)) && fo.files.filter(f => !f.trashed).length === 8 && !fo.files.some(f => /^נשלח/.test(f.name)) && env.call({ action: "listRequests", token: admTok }).requests.find(r => r.name === fo.name).ready === true, folderPath(env, fo));   // והשמירה האוטומטית לא כותבת סימן ״נשלח״
       const msg = await page.textContent("#driveMsg");
       check("עובד ארגון: ההודעה ״נשמר אוטומטית בדרייב ✔ (HH:MM)״ — בלי קישור לתיקייה (התיקייה בדרייב של בעל המערכת)", AUTO_RE.test(msg) && msg.trim().length < 40 && (await page.locator("#driveMsg a").count()) === 0 && (await page.locator("#sendMsg a").count()) === 0 && !/drive\./.test(await page.locator("#actions").innerHTML()), msg);
       // הפקדים: שלושה כפתורים בלבד (כל אחד עם ״!״ שלו); ״אפשרויות נוספות״ סגור; המייל הידני (למנהל) מוסתר לגמרי (לא בסדר הטאבים, לא בעץ הנגישות), בלי טקסט ישן על מייל ידני
@@ -3050,7 +3077,7 @@ try {
       { const [d] = await Promise.all([page.waitForEvent("download"), page.click("#btnZip")]); const nm = d.suggestedFilename(), zp = path.join(OUT, "zip-" + nm.length + ".zip"); await d.saveAs(zp);
         const JZ = require(path.join(ROOT, "members-k38p", "requests", "vendor", "jszip.min.js")), z = await JZ.loadAsync(fs.readFileSync(zp)), names = Object.keys(z.files).filter(x => !z.files[x].dir);
         const docxXml = await z.file(names.find(x => /בקשה לסגירה אווירית\.docx$/.test(x))).async("nodebuffer").then(buf => JZ.loadAsync(buf)).then(w => w.file("word/document.xml").async("string"));
-        check("עובד ארגון: ״שמור הכול במחשב״ מוריד קובץ ZIP אחד עם Word, KML וארבע תמונות ועם ״טופס תיאומים ואישורים״ (רק בארכיון האישי) — בלי קובץ נתוני הבקשה — וה-Word שבו תקין (טופס הבקשה)", /\.zip$/.test(nm) && names.filter(x => /בקשה לסגירה אווירית\.docx$/.test(x)).length === 1 && names.filter(x => /טופס תיאומים ואישורים\.docx$/.test(x)).length === 1 && names.filter(x => /\.kml$/.test(x)).length === 1 && names.filter(x => /\.(png|jpe?g)$/.test(x)).length === 4 && !names.some(x => /\.json$/.test(x)) && /<w:t[ >]/.test(docxXml), nm + " | " + names.join(" ; ")); }
+        check("עובד ארגון: ״שמור הכול במחשב״ מוריד קובץ ZIP אחד עם Word, KML וארבע תמונות ועם ״טופס תיאומים ואישורים״ (נשמר גם בתיקיית הבקשה, ואינו נשלח במייל) — בלי קובץ נתוני הבקשה — וה-Word שבו תקין (טופס הבקשה)", / - \d\d\.\d\d\.\d\d — בקשה לסגירה אווירית\.zip$/.test(nm) && names.every(x => x.startsWith(nm.replace(/ — בקשה לסגירה אווירית\.zip$/, ""))) && names.filter(x => /בקשה לסגירה אווירית\.docx$/.test(x)).length === 1 && names.filter(x => /טופס תיאומים ואישורים\.docx$/.test(x)).length === 1 && names.filter(x => /\.kml$/.test(x)).length === 1 && names.filter(x => /\.(png|jpe?g)$/.test(x)).length === 4 && !names.some(x => /\.json$/.test(x)) && /<w:t[ >]/.test(docxXml), nm + " | " + names.join(" ; ")); }
       { // ״הכן טיוטת מייל לשליחה״: קובץ eml (X-Unsent) עם נמעני מודיעין טיס, Bcc לכתובת התמיכה (לא כתובת הארגון), נושא הבקשה והקבצים — בלי טופס התיאומים
         const [dd] = await Promise.all([page.waitForEvent("download", { timeout: 90000 }), page.click("#btnDraft")]), dnm = dd.suggestedFilename(), dpth = path.join(OUT, "draft-" + dnm.length + ".eml"); await dd.saveAs(dpth);
         const eml = fs.readFileSync(dpth, "latin1"), head = eml.split("\r\n\r\n")[0].replace(/\r\n /g, " "), hv = k => ((head.match(new RegExp("^" + k + ": (.*)$", "mi")) || [])[1] || "").trim();
@@ -3070,7 +3097,7 @@ try {
       await page.evaluate(() => { document.getElementById("driveMsg").textContent = ""; });
       await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
       const mm = await page.textContent("#driveMsg");
-      check("עובד ארגון: שמירה ידנית — ״✔ נשמרו 7 קבצים בדרייב (HH:MM)״ בלי קישור, באותה תיקייה (מחליפה קבצים)", /^✔ נשמרו 7 קבצים בדרייב \(\d\d:\d\d\)$/.test(mm.trim()) && (await page.locator("#driveMsg a").count()) === 0 && n(page, "saveBegin") === 2 && folders().length === 1 && folders()[0].id === fo.id && folders()[0].files.filter(f => !f.trashed).length === 7, mm);
+      check("עובד ארגון: שמירה ידנית — ״✔ נשמרו 8 קבצים בדרייב (HH:MM)״ בלי קישור, באותה תיקייה (מחליפה קבצים)", /^✔ נשמרו 8 קבצים בדרייב \(\d\d:\d\d\)$/.test(mm.trim()) && (await page.locator("#driveMsg a").count()) === 0 && n(page, "saveBegin") === 2 && folders().length === 1 && folders()[0].id === fo.id && folders()[0].files.filter(f => !f.trashed).length === 8, mm);
       // עריכה → לא מוכן → מוכן שוב: נשמר שוב לאותה תיקייה (אותו rid), והקבצים מוחלפים (הטלפון החדש ב-Word)
       await softEdit(page, "reqPhone", "050-7654321"); await ready(page); await autoDone(page);
       check("עובד ארגון: אחרי עריכה והכנה מחדש — נשמר שוב אוטומטית לאותה תיקייה (saveBegin נוסף, תיקייה אחת), וה-Word בדרייב מעודכן", n(page, "saveBegin") === 3 && folders().length === 1 && folders()[0].id === fo.id && (await docxOf(folders()[0])).includes("050-7654321"), "saveBegin=" + n(page, "saveBegin"));
@@ -3083,7 +3110,7 @@ try {
       popts.apiDelayBy = { saveFile: 350 };
       const sb2 = n(page, "saveBegin");
       await softEdit(page, "reqPhone", "050-3333333"); await ready(page);
-      await page.waitForFunction(() => /\(3\/7\)/.test(document.getElementById("driveMsg").textContent), null, { timeout: 60000 });
+      await page.waitForFunction(() => /\(3\/\d+\)/.test(document.getElementById("driveMsg").textContent), null, { timeout: 60000 });
       const mid = await page.evaluate(() => ({ sending: window.__REQ.S.sending, drive: document.getElementById("btnDrive").disabled, send: document.getElementById("btnSend").disabled }));
       await page.evaluate(() => window.__REQ.selfTest());
       check("שמירה אוטומטית בעיצומה: S.sending, ״שמור בדרייב״ ו״שלח״ נעולים, וקריאה חוזרת ל-refreshGate אינה פותחת שמירה שנייה", mid.sending && mid.drive && mid.send && n(page, "saveBegin") === sb2 + 1, JSON.stringify(mid) + " saveBegin=" + n(page, "saveBegin"));
@@ -3091,7 +3118,7 @@ try {
       check("בסיום השמירה האוטומטית הכפתורים חוזרים לפעול", !(await page.isDisabled("#btnDrive")) && !(await page.isDisabled("#btnSend")), "");
       const sb3 = n(page, "saveBegin"), se0 = (page._calls.saveEnds || []).length;
       await softEdit(page, "reqPhone", "050-4444444"); await ready(page);
-      await page.waitForFunction(() => /\(2\/7\)/.test(document.getElementById("driveMsg").textContent), null, { timeout: 60000 });
+      await page.waitForFunction(() => /\(2\/\d+\)/.test(document.getElementById("driveMsg").textContent), null, { timeout: 60000 });
       await softEdit(page, "reqPhone", "050-5555555");   // עריכה באמצע השמירה
       await ready(page); await autoDone(page); await sleepMs(300);
       const ends = (page._calls.saveEnds || []).slice(se0), seen = await page.evaluate(() => window.__driveMsgs);
@@ -3138,7 +3165,7 @@ try {
       popts.intercept = null;
       await page.evaluate(() => { document.getElementById("driveMsg").textContent = ""; });   // אחרת הודעת השגיאה הקודמת מספקת את ההמתנה
       await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
-      check("אחרי כשל: הכפתור ״שמור בדרייב״ מאפשר ניסיון ידני שמצליח", /✔ נשמרו 7 קבצים/.test(await page.textContent("#driveMsg")) && folders().filter(f => f.files.filter(x => !x.trashed).length === 7).length >= 1, await page.textContent("#driveMsg"));
+      check("אחרי כשל: הכפתור ״שמור בדרייב״ מאפשר ניסיון ידני שמצליח", /✔ נשמרו 8 קבצים/.test(await page.textContent("#driveMsg")) && folders().filter(f => f.files.filter(x => !x.trashed).length === 8).length >= 1, await page.textContent("#driveMsg"));
       const sbn = n(page, "saveBegin");
       await softEdit(page, "reqPhone", "050-6000004"); await ready(page); await autoDone(page);
       check("אחרי כשל: גרסה חדשה (עריכה והכנה מחדש) נשמרת שוב אוטומטית", n(page, "saveBegin") === sbn + 1, "");
@@ -3174,7 +3201,7 @@ try {
       check("מטיס עצמאי: לפני אישור הסקירה לא נשמר דבר", n(page, "saveBegin") === 0, "saveBegin=" + n(page, "saveBegin"));
       await page.check("#reviewOk"); await ready(page); await autoDone(page);
       const fo = folders().find(f => /^מטיסים\/pia\.pilot\//.test(folderPath(env, f))), vc = await visibleControls(page);
-      check("מטיס עצמאי: נשמר אוטומטית ל״מטיסים/pia.pilot/…״ עם 7 קבצים, סדרת saveBegin→7×saveFile→saveEnd אחת, בלי קישור לתיקייה", !!fo && fo.files.filter(f => !f.trashed).length === 7 && n(page, "saveBegin") === 1 && n(page, "saveEnd") === 1 && n(page, "saveFile") === 7 && (await page.locator("#driveMsg a").count()) === 0 && AUTO_RE.test(await page.textContent("#driveMsg")), fo ? folderPath(env, fo) : "אין תיקייה");
+      check("מטיס עצמאי: נשמר אוטומטית ל״מטיסים/pia.pilot/…״ עם 8 קבצים, סדרת saveBegin→8×saveFile→saveEnd אחת, בלי קישור לתיקייה", !!fo && fo.files.filter(f => !f.trashed).length === 8 && n(page, "saveBegin") === 1 && n(page, "saveEnd") === 1 && n(page, "saveFile") === 8 && (await page.locator("#driveMsg a").count()) === 0 && AUTO_RE.test(await page.textContent("#driveMsg")), fo ? folderPath(env, fo) : "אין תיקייה");
       const ps0 = await moreState(page);
       check("מטיס עצמאי: שלושת הכפתורים (שמור בדרייב, שלח, אפשרויות נוספות), הלוח סגור והמייל הידני מוסתר", JSON.stringify(vc) === JSON.stringify(THREE) && ps0.exp === "false" && ps0.panelHidden && ps0.mailHidden && !ps0.mailShown, JSON.stringify([vc, ps0]).slice(0, 300));
       await page.click("#btnMore");
@@ -3355,7 +3382,7 @@ try {
     const declInfo = () => page.evaluate(() => {
       const $ = id => document.getElementById(id), box = $("declBox"); if (!box) return null;
       const cs = e => getComputedStyle(e), R = e => { const r = e.getBoundingClientRect(); return { l: r.left, r: r.right, t: r.top, b: r.bottom, w: r.width, h: r.height }; };
-      const lab = box.querySelector(".declok"), lb = lab && lab.querySelector("b"), cb = $("reviewOk"), ps = [...box.querySelectorAll("p")], title = $("declTitle"), card = box.closest(".card"), g = $("declGate");
+      const lab = box.querySelector(".declok"), lb = lab && lab.querySelector("b"), cb = $("reviewOk"), ps = [...box.querySelectorAll("p")], title = $("declTitle"), card = (box.parentElement && box.parentElement.closest(".card")) || document.body, g = $("declGate");
       return { shown: box.getClientRects().length > 0, role: box.getAttribute("role"), labelledBy: box.getAttribute("aria-labelledby"), title: title && title.textContent, ps: ps.map(p => p.textContent), pSize: ps.map(p => parseFloat(cs(p).fontSize)),
         label: lb && lb.textContent, labelWeight: lb && +cs(lb).fontWeight, labFor: lab && lab.getAttribute("for"), cbInLabel: !!(lab && lab.contains(cb)), required: cb.getAttribute("aria-required"),
         border: cs(box).borderTopWidth + " " + cs(box).borderTopStyle + " " + cs(box).borderTopColor, bg: cs(box).backgroundColor, cardBg: card && cs(card).backgroundColor, labBg: lab && cs(lab).backgroundColor, actBg: cs($("actions")).backgroundColor,
@@ -3364,7 +3391,7 @@ try {
 
     /* ---- א. התיבה לפני הסימון: נוסח, בולטות, נגישות, ניגודיות ---- */
     const d0 = await declInfo(), s0 = await state();
-    check("הצהרה: אחרי ההרצה מוצגת תיבה ״הצהרה ואישור המבקש״ בנוסח המאושר כלשונו — כותרת, שלוש פסקאות ותווית מודגשת; תיבת הסימון (#reviewOk) בתוכה", !!d0 && d0.shown && d0.title === DECL.title && JSON.stringify(d0.ps) === JSON.stringify(DECL.ps) && d0.label === DECL.label && d0.labelWeight >= 700 && d0.cbInLabel && d0.labFor === "reviewOk", JSON.stringify(d0 && [d0.title, d0.ps.length, d0.label, d0.labelWeight]));
+    check("הצהרה: אחרי ההרצה מוצגת תיבה ״הצהרה ואישור המבקש״ בנוסח המאושר כלשונו — כותרת, שלוש פסקאות ותווית מודגשת; תיבת הסימון (#reviewOk) בתוכה", !!d0 && d0.shown && d0.title === "6 · " + DECL.title && JSON.stringify(d0.ps) === JSON.stringify(DECL.ps) && d0.label === DECL.label && d0.labelWeight >= 700 && d0.cbInLabel && d0.labFor === "reviewOk", JSON.stringify(d0 && [d0.title, d0.ps.length, d0.label, d0.labelWeight]));
     check("הצהרה: התיבה בולטת — מסגרת ענבר 2px, רקע מוטה בענבר, פסקאות ≥15px, תיבת סימון ≥28px ושורת סימון בגובה ≥44px", !!d0 && d0.border === "2px solid rgb(255, 184, 77)" && /^rgba\(255, 184, 77, 0\.1\d*\)$/.test(d0.bg) && d0.pSize.length === 3 && d0.pSize.every(x => x >= 15) && d0.cb.w >= 28 && d0.cb.h >= 28 && d0.lab.h >= 44, JSON.stringify(d0 && [d0.border, d0.bg, d0.pSize, d0.cb.w, d0.cb.h, d0.lab.h]));
     check("הצהרה: נגישות — קבוצה עם שם (aria-labelledby לכותרת), תיבת הסימון חובה (aria-required) ובתוך <label for>", !!d0 && d0.role === "group" && d0.labelledBy === "declTitle" && d0.required === "true", JSON.stringify(d0 && [d0.role, d0.labelledBy, d0.required]));
     { const cardBg = rgba(d0 ? d0.cardBg : "rgb(0,0,0)"), boxBg = over(rgba(d0 ? d0.bg : "rgb(0,0,0)"), cardBg), labBg = over(rgba(d0 ? d0.labBg : "rgb(0,0,0)"), boxBg);
@@ -3464,11 +3491,12 @@ try {
     }
     await page.setViewportSize({ width: 1280, height: 1000 });
 
-    /* ---- ב. שדה 8 ב-Word (הקובץ שנשמר בדרייב): כותרות מודגשות, פריט בפסקה אחת עם טאב ימני בקצה השורה (בלי טבלה בתוך התא), והטקסט והמספור כפי שבמסך ---- */
-    { const cellX = doc.split("<w:tc>").find(c => c.includes("מכשולים ותשתיות בתוך האזור")) || "";
-      const headRun = cellX.split("</w:r>").find(r => r.replace(/<[^>]+>/g, "").includes("מכשולים ותשתיות בתוך האזור")) || "", cellPlain = cellX.replace(/<[^>]+>/g, "").replace(BID, "");
-      let at = 0, inOrder = lg.rows.length > 0; lg.rows.forEach(r => { const i = cellPlain.indexOf(r.fnT + r.fdT, at); if (i < 0) inOrder = false; else at = i + 1; });
-      check("רשימת מכשולים ב-Word: כותרת קבוצה מודגשת, טאב ימני עם קו מנחה בקצה התא, טאב אחד לכל פריט, בלי טבלה בתוך התא, והמספור והמרחקים כפי שבמסך ובאותו סדר", !!cellX && /<w:b\/>/.test(headRun) && /<w:tabs><w:tab w:val="right" w:leader="dot" w:pos="\d+"\/><\/w:tabs>/.test(cellX) && (cellX.match(/<w:tab\/>/g) || []).length === nItems && !/<w:tbl>/.test(cellX) && inOrder, JSON.stringify([!!cellX, (cellX.match(/<w:tab\/>/g) || []).length, nItems, inOrder])); }
+    /* ---- ב. שדה 8 ב-Word (הקובץ שנשמר בדרייב): כותרות מודגשות, כל פריט בפסקה משלו — ״מספר ושם — מרחק״ בלי טאב ובלי קו מנחה (בלי טבלה בתוך התא), והטקסט והמספור כפי שבמסך ---- */
+    { const cellX = doc.split("<w:tc>").find(c => c.includes("מכשולים ותשתיות בתוך האזור")) || "", pars = cellX.split("<w:p>").slice(1);
+      const headPar = pars.find(p => p.replace(/<[^>]+>/g, "").replace(BID, "").includes("מכשולים ותשתיות בתוך האזור")) || "", parText = p => p.replace(/<[^>]+>/g, "").replace(BID, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&apos;/g, "'").replace(/\s+/g, " ").trim();
+      const texts = pars.map(parText); let at = 0, inOrder = lg.rows.length > 0, own = lg.rows.length > 0;
+      lg.rows.forEach(r => { const want = (r.fnT + " — " + r.fdT).replace(/\s+/g, " ").trim(), i = texts.indexOf(want, at); if (i < 0) { inOrder = false; own = false; } else at = i + 1; });
+      check("רשימת מכשולים ב-Word: כותרת קבוצה מודגשת, כל פריט בפסקה משלו (מספר ושם — מרחק), בלי טאב ובלי קו מנחה ובלי טבלה בתוך התא, והמספור והמרחקים כפי שבמסך ובאותו סדר", !!cellX && /<w:b\/>/.test(headPar) && !/<w:tab\/>|<w:tabs>|w:leader/.test(cellX) && !/<w:br\/>/.test(cellX) && !/<w:tbl>/.test(cellX) && inOrder && own, JSON.stringify([!!cellX, /<w:tab\/>/.test(cellX), nItems, inOrder])); }
     await ctx.close();
   }
   /* DECL-LIST-END */
@@ -3837,7 +3865,7 @@ try {
       const nList0 = page._calls.actions.filter(a => a === "myRequests").length;
       await page.click('#mrBody button[data-act="view"]'); await page.waitForSelector("#mrView");
       const view = await page.evaluate(() => { const v = document.getElementById("mrView"); return { text: v.innerText, focus: document.activeElement === v, status: document.getElementById("mrStatus").textContent, btns: [...document.querySelectorAll("#mrBody .mrBtns button")].map(b => b.textContent) }; });
-      check("הבקשות שלי, ״הצג״: סיכום קריאה-בלבד של הקובץ השמור (שם הבקשה, נקודה, רדיוס 200, גובה 80, מהות, כלי טיס, מכשול ידוע, התוספת הידנית, הערות הסיור) — קריאה אחת לשרת, המיקוד עובר לסיכום, בלי שם ובלי טלפון של המבקש", /הבקשה: /.test(view.text) && /32\.099128, 34\.816617/.test(view.text) && /200 מ׳/.test(view.text) && /80 מ׳/.test(view.text) && /עגורן בכניסה/.test(view.text) && /עמוד חשמל/.test(view.text) && /הערות סיור בדיקה/.test(view.text) && !/בודק ראשון|050-0000001|חברת הבדיקה/.test(view.text) && view.focus && page._calls.actions.filter(a => a === "getRequest").length === nGet0 + 1 && view.btns.join("|") === "השתמש כבסיס לבקשה חדשה|חזרה לרשימה", JSON.stringify({ focus: view.focus, btns: view.btns, head: view.text.slice(0, 80) }));
+      check("הבקשות שלי, ״הצג״: סיכום קריאה-בלבד של הקובץ השמור (שם הבקשה, נקודה, רדיוס 200, גובה 80, מהות, כלי טיס, מכשול ידוע, התוספת הידנית, הערות הסיור) — קריאה אחת לשרת, המיקוד עובר לסיכום, ובלי שם וטלפון של המבקש בתוכן הקובץ (שם הבקשה בכותרת מתחיל בשם המבקש — כך נקרא הקובץ)", /הבקשה: /.test(view.text) && /32\.099128, 34\.816617/.test(view.text) && /200 מ׳/.test(view.text) && /80 מ׳/.test(view.text) && /עגורן בכניסה/.test(view.text) && /עמוד חשמל/.test(view.text) && /הערות סיור בדיקה/.test(view.text) && view.text.startsWith("הבקשה: בודק ראשון - ") && !/בודק ראשון|050-0000001|חברת הבדיקה/.test(view.text.replace(/^הבקשה: .*$/m, "")) && view.focus && page._calls.actions.filter(a => a === "getRequest").length === nGet0 + 1 && view.btns.join("|") === "השתמש כבסיס לבקשה חדשה|חזרה לרשימה", JSON.stringify({ focus: view.focus, btns: view.btns, head: view.text.slice(0, 80) }));
       const orgChk = await page.evaluate(() => { const html = document.documentElement.outerHTML, helps = [...document.querySelectorAll(".hbtn")].map(e => e.dataset.help || "").join(" | "); return { html: html.includes("office@icd.org.il"), text: document.body.innerText.includes("office@icd.org.il"), helps: helps.includes("office@icd.org.il") }; });
       check("הבקשות שלי: כתובת הארגון (office@icd.org.il) לא מופיעה בדף של מטיס עצמאי — לא ב-HTML, לא בטקסט הגלוי ולא בהסברי ה-! — גם כשהחלון והסיכום פתוחים", !orgChk.html && !orgChk.text && !orgChk.helps, JSON.stringify(orgChk));
       await page.click('#mrBody button[data-act="back"]');
@@ -4296,7 +4324,7 @@ try {
       // הורדה: קובץ Word נפרד — בלי שמירה
       const [dl] = await Promise.all([page.waitForEvent("download"), page.click('[data-rc="dl"]')]);
       const dlDoc = await plainDoc(fs.readFileSync(await dl.path()));
-      check("בדיקה חוזרת, ״הורד״: קובץ Word בשם ״בדיקה חוזרת — <שם האתר> — <תאריכים>.docx״ עם הבאנר ״לא צורף״, השינויים (מזהה האזור), מקורות הנתונים ודף הבדיקות העדכני — בלי טופס הבקשה ובלי תמונות; ללא קריאת שמירה לשרת", /^בדיקה חוזרת — .+ — \d\d\.\d\d\.\d{4}( עד \d\d\.\d\d\.\d{4})?\.docx$/.test(dl.suggestedFilename()) && dlDoc.plain.includes("דוח זה לא צורף לבקשה שנשלחה למודיעין טיס") && dlDoc.plain.includes(zid) && dlDoc.plain.includes("דף הבדיקות העדכני") && dlDoc.plain.includes("מקורות הנתונים") && !dlDoc.plain.includes("נספח ג׳") && !dlDoc.files.some(f => /^word\/media\/./.test(f)) && !bodies.some(b => b.action === "saveRecheck") && driveSnap() === snap0, dl.suggestedFilename());
+      check("בדיקה חוזרת, ״הורד״: קובץ Word בשם ״<שם הבקשה השמורה — מבקש - מקום - תאריך הבקשה> — בדיקה חוזרת.docx״ עם הבאנר ״לא צורף״, השינויים (מזהה האזור), מקורות הנתונים ודף הבדיקות העדכני — בלי טופס הבקשה ובלי תמונות; ללא קריאת שמירה לשרת", /^בודק ראשון - .+ - \d\d\.\d\d\.\d\d — בדיקה חוזרת\.docx$/.test(dl.suggestedFilename()) && dl.suggestedFilename().startsWith(folderA.name + " — ") && dlDoc.plain.includes("דוח זה לא צורף לבקשה שנשלחה למודיעין טיס") && dlDoc.plain.includes(zid) && dlDoc.plain.includes("דף הבדיקות העדכני") && dlDoc.plain.includes("מקורות הנתונים") && !dlDoc.plain.includes("נספח ג׳") && !dlDoc.files.some(f => /^word\/media\/./.test(f)) && !bodies.some(b => b.action === "saveRecheck") && driveSnap() === snap0, dl.suggestedFilename());
       check("בדיקה חוזרת, ״הורד״: ה-XML תקין (מאוזן) וקובץ ה-ZIP שלם", /^<\?xml/.test(dlDoc.doc) && dlDoc.doc.split("<w:p>").length > 20 && dlDoc.doc.split("<w:tbl>").length === dlDoc.doc.split("</w:tbl>").length, "");
 
       // שמירה בדרייב: saveRecheck בלבד, בתת-תיקייה נפרדת; הקבצים שנשלחו לא משתנים
@@ -4598,19 +4626,19 @@ try {
       const L1 = await page.evaluate(() => {
         const box = document.getElementById("partiesBox"), rb = document.getElementById("reviewBox"), vn = document.getElementById("visitNotes"), db = document.getElementById("declBox"), rep = document.getElementById("report"), papers = [...rep.querySelectorAll(".paper")];
         const pi = papers.findIndex(p => p.classList.contains("parties")), ci = papers.findIndex(p => p.classList.contains("checks")), ri = papers.map(p => !!p.querySelector("img.mapimg")).lastIndexOf(true), after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
-        return { inReview: rb.contains(box), afterNotes: after(vn, box), beforeDecl: after(box, db), notInReport: !rep.contains(box), cards: document.querySelectorAll("#ptyList > li.pty").length, n: window.ReqPartiesUI.state().rows.length, sum: document.getElementById("ptySum").textContent, live: document.getElementById("ptySum").getAttribute("aria-live"), pi, ci, ri, np: papers.length, h3: box.querySelector("h3").textContent.trim(), ready: window.__REQ.S.ready, send: !document.getElementById("btnSend").disabled, gate: document.getElementById("gate").textContent.replace(/\s+/g, " "), unmarked: window.ReqPartiesUI.state().rows.every(r => r.status === "unmarked" || r.status === "nocontact"), tools: !document.getElementById("ptyTools").hidden, chk: !!document.getElementById("ptyChkNote") };
+        return { inReview: rb.contains(box), afterNotes: after(vn, box), beforeDecl: after(box, db), afterActions: document.getElementById("actions").nextElementSibling === box, notInReport: !rep.contains(box), cards: document.querySelectorAll("#ptyList > li.pty").length, n: window.ReqPartiesUI.state().rows.length, sum: document.getElementById("ptySum").textContent, live: document.getElementById("ptySum").getAttribute("aria-live"), pi, ci, ri, np: papers.length, h3: box.querySelector("h3").textContent.trim(), ready: window.__REQ.S.ready, send: !document.getElementById("btnSend").disabled, gate: document.getElementById("gate").textContent.replace(/\s+/g, " "), unmarked: window.ReqPartiesUI.state().rows.every(r => r.status === "unmarked" || r.status === "nocontact"), tools: !document.getElementById("ptyTools").hidden, chk: !!document.getElementById("ptyChkNote") };
       });
-      check("דיווח לגורמים: העורך בתוך סעיף 4 — אחרי ״הערות המבקש״ ולפני ההצהרה, ולא בתוך #report; כותרת עם ״!״", L1.inReview && L1.afterNotes && L1.beforeDecl && L1.notInReport && /^דיווח לגורמים נוספים/.test(L1.h3) && /!$/.test(L1.h3), JSON.stringify(L1).slice(0, 300));
+      check("דיווח לגורמים: העורך כרטיס 9 — מיד אחרי כרטיס ההפקות (#actions), לא בתוך #report ולא בסעיף הסקירה; כותרת ״9 · …״ עם ״!״", !L1.inReview && L1.afterActions && L1.notInReport && /^9 · דיווח לגורמים נוספים/.test(L1.h3) && /!$/.test(L1.h3), JSON.stringify(L1).slice(0, 300));
       check("דיווח לגורמים: כרטיס לכל שורה (22 בחמשת האתרים של הירקון), סיכום חי (aria-live=polite) ״22 גורמים — …״, וליד ״כולל דף בדיקות״ הערה שהעמוד נכלל תמיד", L1.cards === 22 && L1.n === 22 && /^22 גורמים — /.test(L1.sum) && L1.live === "polite" && L1.chk, L1.sum);
       check("דיווח לגורמים: עמוד קריאה בדוח — אחרי ארבעה עמודי התמונה ולפני דף הבדיקות (7 עמודים)", L1.pi === L1.ri + 1 && L1.ci === L1.pi + 1 && L1.np === 7, JSON.stringify([L1.pi, L1.ri, L1.ci, L1.np]));
       check("דיווח לגורמים: לעולם לא חוסם — כל השורות ״טרם סומן״ / ״לא נמצא איש קשר״, הבקשה מוכנה לשליחה, והשליחה זמינה (בלי שום הודעה על הרשימה בשער)", L1.unmarked && L1.ready && L1.send && /הבקשה מוכנה לשליחה/.test(L1.gate) && !/גורמ/.test(L1.gate), L1.gate.slice(0, 120));
-      { // ״טופס תיאומים ואישורים״ (parties.js coordDoc): כפתור בעורך; הקובץ בארכיון האישי / בגיבוי / בהורדה בלבד — לא בתיקיית הבקשה בדרייב ולא במייל
+      { // ״טופס תיאומים ואישורים״ (parties.js coordDoc): כפתור בעורך; הקובץ בארכיון האישי / בגיבוי / בהורדה ובתיקיית הבקשה בדרייב (השרת מדווח mailSkipsCoord) — אך אינו מצורף למייל למשרד נוטאם
         const cb = await page.evaluate(() => { const b = document.getElementById("ptyCoord"); return b ? { dis: b.disabled, t: b.textContent, inBox: !!b.closest("#partiesBox") } : null; });
         let cnm = "", cxml = "";
         if (cb && !cb.dis) { const [cd] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#ptyCoord")]); cnm = cd.suggestedFilename(); const cp = path.join(OUT, "coord-" + cnm.length + ".docx"); await cd.saveAs(cp); cxml = await (await JZ.loadAsync(fs.readFileSync(cp))).file("word/document.xml").async("string"); }
         const cplain = plainOf(cxml), cfold = reqFolders(page._env)[0], cfiles = cfold ? cfold.files.filter(x => !x.trashed).map(x => x.name) : [];
         check("דיווח לגורמים: ״הורדת טופס תיאומים ואישורים״ — כפתור פעיל בתוך העורך; ההורדה היא Word בשם ״… — טופס תיאומים ואישורים.docx״ עם כותרת הטופס, תיבות סימון, שדות רישום שיחה, ״LLU20״ וציטוט הפמ״ת", !!cb && !cb.dis && cb.inBox && /טופס תיאומים ואישורים/.test(cb.t) && /טופס תיאומים ואישורים\.docx$/.test(cnm) && /טופס תיאומים ואישורים למטיס/.test(cplain) && /☐/.test(cplain) && /שם איש הקשר/.test(cplain) && /LLU20/.test(cplain) && /לא נשלח במייל|אינו נשלח במייל/.test(cplain), JSON.stringify(cb) + " | " + cnm + " | " + cplain.slice(0, 160));
-        check("דיווח לגורמים: טופס התיאומים אינו נשמר בתיקיית הבקשה בדרייב (שם נמצאים רק קבצי הבקשה שנשלחים למשרד)", cfiles.length > 0 && !cfiles.some(n => /טופס תיאומים/.test(n)), cfiles.join(" ; "));
+        check("דיווח לגורמים: טופס התיאומים נשמר בתיקיית הבקשה בדרייב (חלק מחבילת הבקשה, בשם … — טופס תיאומים ואישורים.docx, פעם אחת) כשהשרת מדווח mailSkipsCoord — ושאר קבצי הבקשה שם כרגיל", cfiles.filter(n => /טופס תיאומים ואישורים\.docx$/.test(n)).length === 1 && cfiles.some(n => /בקשה לסגירה אווירית\.docx$/.test(n)) && cfiles.some(n => /\.kml$/.test(n)), cfiles.join(" ; "));
       }
       { const env = page._env, d = driveOf(env), xml = await wordXml(env), plain = plainOf(xml), rec = recOf(env);
         check("דיווח לגורמים: הבקשה השמורה בדרייב (אוטומטית) כוללת עמוד ב-Word (כותרת, ״LLU20״, חותמת ״מצב נכון ל-״) ובלוק parties בקובץ הנתונים (22 שורות, סיכום), לפני תמונת המצב", /דיווח לגורמים נוספים/.test(plain) && /LLU20/.test(plain) && /מצב נכון ל-/.test(plain) && !!rec && !!rec.parties && rec.parties.rows.length === 22 && rec.parties.summary.total === 22 && (!("snapshot" in rec) || Object.keys(rec).indexOf("parties") < Object.keys(rec).indexOf("snapshot")), rec ? Object.keys(rec).join() : "אין רשומה"); }
@@ -4745,7 +4773,7 @@ try {
       const { ctx, page } = await newPage(browser, { env, oldServer: true, autosave: 400 });
       await goReady(page, "par.pilot", "par-pass-12345"); await autosaved(page);
       const P3 = await page.evaluate(() => ({ cards: document.querySelectorAll("#ptyList > li.pty").length, box: document.getElementById("partiesBox").innerText, paper: document.querySelector("#report .paper.parties").innerText, feats: window.ReqAuth.getFeatures(), org: window.ReqAuth.isOrg() }));
-      check("דיווח לגורמים, מטיס עצמאי על שרת שלב א׳ (בלי features): העורך מוצג עם כל השורות והעמוד בדוח — התוספת אינה תלויה בשרת", P3.cards === 22 && P3.feats.length === 0 && !P3.org && /^דיווח לגורמים נוספים/.test(P3.box.trim()), "features=" + P3.feats.length);
+      check("דיווח לגורמים, מטיס עצמאי על שרת שלב א׳ (בלי features): העורך מוצג עם כל השורות והעמוד בדוח — התוספת אינה תלויה בשרת", P3.cards === 22 && P3.feats.length === 0 && !P3.org && /^9 · דיווח לגורמים נוספים/.test(P3.box.trim()), "features=" + P3.feats.length);
       await page.click("#ptyTitle .hbtn");
       const ht = await page.evaluate(() => document.getElementById("hbubble").textContent);
       check("דיווח לגורמים, מטיס עצמאי: בעורך, בעמוד הקריאה ובבועת ההסבר אין כתובת הארגון, ״icd.org.il״ או ״מנהל המערכת״", ![P3.box, P3.paper, ht].some(t => /office@icd|icd\.org\.il|מנהל המערכת/.test(t)), "");
@@ -5364,9 +5392,9 @@ try {
       check("גיבוי, Word: הגיבוי הצליח בשרת (created), בשם הקובץ שירד", b1.res && b1.res.ok === true && b1.res.status === "created" && b1.body.name === w.name && /\.docx$/.test(w.name), JSON.stringify(b1.res));
       const f1 = bkFile(page, w.name);
       check("גיבוי, Word: הבייטים שבגיבוי זהים בדיוק לקובץ שירד (sha256)", !!f1 && f1.sha === w.sha, f1 ? f1.sha.slice(0, 12) + " מול " + w.sha.slice(0, 12) : "אין קובץ בגיבוי");
-      check("גיבוי: תיקיית הבקשה בשם ״<שם המבקש> — dd.mm.yyyy״ (תאריך היום בשעון ישראל), והחשבון המחובר רשום בבעלות", bkf(page).length === 1 && bkn(page, 0).name === "בודק ראשון — " + dmy() && bkn(page, 0).acct === ADMIN, JSON.stringify(bkf(page).map(f => f.name + "/" + f.acct)));
+      check("גיבוי: תיקיית הבקשה בשם ״<שם המבקש> - <מקום> - <dd.mm.yy>״ (תאריך היום בשעון ישראל, לא תאריך הטיסה), כל קובץ בה מתחיל בו, והחשבון המחובר רשום בבעלות", bkf(page).length === 1 && bkn(page, 0).name === await nmOf(page, "בודק ראשון") && bkn(page, 0).files.every(x => x.name.startsWith(bkn(page, 0).name)) && bkn(page, 0).acct === ADMIN, JSON.stringify(bkf(page).map(f => f.name + "/" + f.acct)));
       check("גיבוי: מזהה הבקשה שנשלח הוא מזהה הבקשה של הדף (S.rid), בצורת hex", b1.body.rid === rid0 && /^[a-f0-9]{24}$/.test(b1.body.rid), b1.body.rid + " / " + rid0);
-      check("גיבוי: הבקשה לשרת בדיוק {rid, who, day, name, mime, b64} (בלי שדות מיותרים) ו-mime של Word", Object.keys(b1.body).filter(k => k !== "b64len").sort().join(",") === "action,b64,day,mime,name,rid,token,who".split(",").sort().join(",") && /wordprocessingml/.test(b1.body.mime) && b1.body.who === "בודק ראשון" && b1.body.day === ilYmd(Date.now()), JSON.stringify({ ...b1.body, b64: undefined }));
+      check("גיבוי: הבקשה לשרת בדיוק {rid, who, place, day, name, mime, b64} (בלי שדות מיותרים) ו-mime של Word; place הוא המקום שבשם התיקייה", Object.keys(b1.body).filter(k => k !== "b64len").sort().join(",") === "action,b64,day,mime,name,place,rid,token,who".split(",").sort().join(",") && /wordprocessingml/.test(b1.body.mime) && b1.body.who === "בודק ראשון" && b1.body.day === ilYmd(Date.now()) && typeof b1.body.place === "string" && b1.body.place.length > 0 && b1.body.name.startsWith("בודק ראשון - " + b1.body.place + " - " + dmy2() + " — "), JSON.stringify({ ...b1.body, b64: undefined }));
       check("גיבוי: הדף לא נדחה בשום קריאה (אף backupFile לא נכשל בחוזה השרת)", bkState(env).log.every(x => x.ok), JSON.stringify(bkState(env).log.filter(x => !x.ok)));
       // הורדה חוזרת של בקשה שלא השתנתה: אין העלאה חוזרת (הכפילות לפי גרסת הבקשה, לא לפי גיבוב — ה-Word אינו דטרמיניסטי), וההורדה כן מתבצעת
       const w2 = await dlb(page, "#btnDocx");
@@ -5403,6 +5431,7 @@ try {
       await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
       const beg = page._calls.begins[page._calls.begins.length - 1];
       check("גיבוי: מזהה הבקשה ב-saveBegin זהה למזהה של הגיבוי של ההורדות (בקשה אחת = מזהה אחד)", beg.rid === rid0 && page._calls.backups.slice(0, 6).every(x => x.body.rid === rid0), beg.rid + " / " + rid0);
+      check("שמירה בדרייב: folderName ב-saveBegin הוא ״<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>״ לפי השם בטופס עכשיו (שונה למעלה), ואחרי השם — אותו מקום ואותו תאריך כמו בתיקיית הגיבוי, שנקבעה פעם אחת במזהה (ושום תאריך טיסה בשם)", beg.folderName === await nmOf(page, "מבקש אחר לגמרי") && beg.folderName.slice(beg.folderName.indexOf(" - ")) === bkn(page, 0).name.slice(bkn(page, 0).name.indexOf(" - ")) && bkn(page, 0).name.startsWith("בודק ראשון - ") && !/\d\d\.\d\d\.\d{4}/.test(beg.folderName), beg.folderName + " / " + bkn(page, 0).name);
       await ctx.close();
     }
 
@@ -5466,17 +5495,17 @@ try {
       const driveDone = () => page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
       const run1 = () => { const i = seq(page).lastIndexOf("saveBegin"); return seq(page).slice(i); };
       await page.click("#btnDrive"); await driveDone();
-      const sq = run1(), exp = ["saveBegin"].concat(Array(7).fill(["saveFile", "backupFile"]).flat(), ["saveEnd"]);
-      check("שמירה בדרייב: כל saveFile מלווה מיד ב-backupFile — saveBegin, 7×(saveFile, backupFile), saveEnd", JSON.stringify(sq) === JSON.stringify(exp), sq.join(","));
+      const sq = run1(), exp = ["saveBegin"].concat(Array(8).fill(["saveFile", "backupFile"]).flat(), ["saveEnd"]);
+      check("שמירה בדרייב: כל saveFile מלווה מיד ב-backupFile — saveBegin, 8×(saveFile, backupFile), saveEnd", JSON.stringify(sq) === JSON.stringify(exp), sq.join(","));
       const rid = page._calls.begins[page._calls.begins.length - 1].rid, S_rid = await page.evaluate(() => window.__REQ.S.rid);
-      check("שמירה בדרייב: שבעת הקבצים (Word, KML, 4 תמונות, נתוני הבקשה) מגובים, כולם באותו מזהה של saveBegin ושל הדף", nB(page) === 7 && page._calls.backups.every(x => x.body.rid === rid) && rid === S_rid && page._calls.backups.some(x => /נתוני הבקשה\.json$/.test(x.body.name)) && bkf(page).length === 1 && bkn(page, 0).files.length === 7, bkf(page).map(f => f.name + ":" + f.files.length).join(" | "));
+      check("שמירה בדרייב: שמונת הקבצים (Word, KML, 4 תמונות, נתוני הבקשה, טופס תיאומים) מגובים, כולם באותו מזהה של saveBegin ושל הדף", nB(page) === 8 && page._calls.backups.every(x => x.body.rid === rid) && rid === S_rid && page._calls.backups.some(x => /נתוני הבקשה\.json$/.test(x.body.name)) && bkf(page).length === 1 && bkn(page, 0).files.length === 8, bkf(page).map(f => f.name + ":" + f.files.length).join(" | "));
       const reqFolder = reqFolders(env).slice(-1)[0], saved = reqFolder.files.filter(x => !x.trashed);
-      check("שמירה בדרייב: הבייטים שבגיבוי זהים לקבצים שנשמרו בתיקיית הבקשה (אותו קובץ בדיוק, לפי sha256 ושם)", saved.length === 7 && saved.every(x => { const b = bkFile(page, x.name); return !!b && b.sha === sha(x.bytes); }), saved.map(x => x.name).join(" | "));
-      check("שמירה בדרייב: עץ הגיבוי נפרד מתיקיית הבקשה (לא בתוך ROOT) — השרת אינו רואה אותו כבקשה", !Object.values(env.folders).some(f => /גיבוי|— \d\d\.\d\d\.\d{4}$/.test(f.name) && f.name.startsWith("בודק ראשון")), "");
-      check("שמירה בדרייב: ההודעה למשתמש כרגיל (״נשמרו 7 קבצים״), בלי הזכרת הגיבוי", /נשמרו 7 קבצים/.test((await msgOf(page)).t), (await msgOf(page)).t);
+      check("שמירה בדרייב: הבייטים שבגיבוי זהים לקבצים שנשמרו בתיקיית הבקשה (אותו קובץ בדיוק, לפי sha256 ושם)", saved.length === 8 && saved.every(x => { const b = bkFile(page, x.name); return !!b && b.sha === sha(x.bytes); }), saved.map(x => x.name).join(" | "));
+      check("שמירה בדרייב: עץ הגיבוי נפרד מתיקיית הבקשה (לא בתוך ROOT) — השרת אינו רואה אותו כבקשה", !Object.values(env.folders).some(f => /^גיבוי 01012027$|^רישום בקשות טיסה$/.test(f.name)) && Object.values(env.folders).filter(f => f.name === bkn(page, 0).name).length === 1 && reqFolder.name === bkn(page, 0).name, "");   // תיקיית הבקשה ותיקיית הגיבוי נושאות אותו שם (שם המבקש - מקום - תאריך הבקשה), אבל רק הראשונה בעץ הבקשות
+      check("שמירה בדרייב: ההודעה למשתמש כרגיל (״נשמרו 8 קבצים״), בלי הזכרת הגיבוי", /נשמרו 8 קבצים/.test((await msgOf(page)).t), (await msgOf(page)).t);
       // שמירה ידנית חוזרת ללא שינוי: הקבצים נשמרים שוב בתיקיית הבקשה (כמו תמיד), אבל הגיבוי לא מועלה שוב — אותה גרסה של הבקשה
       const nA = nB(page), sA = seq(page).length, eA = nEnd(page); await page.click("#btnDrive"); await until(page, () => nEnd(page) === eA + 1 ); await page.waitForTimeout(300);
-      check("שמירה ידנית חוזרת ללא שינוי בבקשה: הקבצים נשמרים שוב (saveFile) אבל אין backupFile נוסף (הכפילות לפי גרסת הבקשה)", nB(page) === nA && seq(page).slice(sA).filter(a => a === "saveFile").length === 7, "גיבויים חדשים=" + (nB(page) - nA));
+      check("שמירה ידנית חוזרת ללא שינוי בבקשה: הקבצים נשמרים שוב (saveFile) אבל אין backupFile נוסף (הכפילות לפי גרסת הבקשה)", nB(page) === nA && seq(page).slice(sA).filter(a => a === "saveFile").length === 8, "גיבויים חדשים=" + (nB(page) - nA));
       // כשל גיבוי באמצע שמירה: שגיאת שמירה אחת (אותה שורה), בלי saveEnd, הלחצן חוזר לפעול, ואין מצב ״נשמר״
       await page.fill("#siteName", "אתר לשמירה שנכשלת"); await page.waitForTimeout(300);
       { const n0 = nB(page), e0 = nEnd(page), f0 = page._calls.actions.filter(a => a === "saveFile").length;
@@ -5484,8 +5513,8 @@ try {
         await page.click("#btnDrive"); await driveDone(); const m = await msgOf(page);
         check("שמירה בדרייב, כשל גיבוי בקובץ השלישי: שגיאת שמירה בשורת הסטטוס (עם שם הקובץ והסיבה בעברית, בלי טקסט גולמי)", /^השמירה בדרייב נכשלה: .*הגיבוי בדרייב נכשל/.test(m.t) && /err/.test(m.c) && !m.t.includes(RAW), m.t);
         check("שמירה בדרייב, כשל גיבוי: נעצרת — 3 קבצים נשמרו, saveEnd לא נקרא (הבקשה לא סומנה מוכנה), אין ״נשמר לגרסה הזו״, והלחצן פעיל", page._calls.actions.filter(a => a === "saveFile").length === f0 + 3 && nEnd(page) === e0 && (await page.evaluate(() => window.__REQ.S.saved)) === null && !(await page.isDisabled("#btnDrive")), "");
-        o.backupFail = undefined; await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו 7 קבצים/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
-        check("שמירה בדרייב: אחרי התיקון שמירה חוזרת מצליחה — כל הקבצים נשמרים ומגובים", /נשמרו 7 קבצים/.test((await msgOf(page)).t) && nEnd(page) === e0 + 1 && nB(page) >= n0 + 7, (await msgOf(page)).t); }
+        o.backupFail = undefined; await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו 8 קבצים/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
+        check("שמירה בדרייב: אחרי התיקון שמירה חוזרת מצליחה — כל הקבצים נשמרים ומגובים", /נשמרו 8 קבצים/.test((await msgOf(page)).t) && nEnd(page) === e0 + 1 && nB(page) >= n0 + 7, (await msgOf(page)).t); }
       // שליחה: ה-backupFile כולם לפני sendRequest; כשל גיבוי בשליחה מבטל אותה (בלי מייל)
       await page.fill("#siteName", "אתר לשליחה"); await page.waitForTimeout(300);
       { const n0 = nB(page); o.backupFail = (b, n) => (n === n0 + 2 ? { ok: false, error: "backup_failed", message: RAW } : undefined);
@@ -5507,8 +5536,8 @@ try {
       const m = await msgOf(page);
       check("שמירה אוטומטית, כשל גיבוי: ״השמירה האוטומטית בדרייב נכשלה״ עם הסיבה בעברית (בלי טקסט גולמי), והבקשה לא סומנה מוכנה בשרת", /^השמירה האוטומטית בדרייב נכשלה: .*הגיבוי בדרייב נכשל/.test(m.t) && !m.t.includes(RAW) && nEnd(page) === 0, m.t);
       o.backupFail = undefined; await page.fill("#siteName", "אתר לשמירה אוטומטית"); await page.waitForFunction(() => /נשמר אוטומטית בדרייב/.test(document.getElementById("driveMsg").textContent), null, { timeout: 90000 });
-      const rid = page._calls.begins[page._calls.begins.length - 1].rid, lastRun = page._calls.backups.slice(-7);
-      check("שמירה אוטומטית: אחרי עריכה הניסיון הבא מצליח — 7 קבצים מגובים באותו מזהה של saveBegin, ו-saveEnd נקרא", lastRun.length === 7 && lastRun.every(x => x.body.rid === rid && x.res.ok === true) && nEnd(page) === 1 && bkf(page).length === 1, lastRun.length + " קבצים");
+      const rid = page._calls.begins[page._calls.begins.length - 1].rid, lastRun = page._calls.backups.slice(-8);
+      check("שמירה אוטומטית: אחרי עריכה הניסיון הבא מצליח — 8 קבצים מגובים באותו מזהה של saveBegin, ו-saveEnd נקרא", lastRun.length === 8 && lastRun.every(x => x.body.rid === rid && x.res.ok === true) && nEnd(page) === 1 && bkf(page).length === 1, lastRun.length + " קבצים");
       await ctx.close();
     }
 
@@ -5518,7 +5547,7 @@ try {
       await readyRequest(page); await openMore(page);
       const got = []; for (const [sel] of SELS.concat([["#btnZip"]])) got.push((await dlb(page, sel, 90000)).bytes.length > 100);
       await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
-      check("דגל כבוי (features.backup=false): כל ההורדות (Word, KML, 4 תמונות, ZIP) מתבצעות והשמירה בדרייב מצליחה — בלי אף קריאת backupFile, גם מול שרת שטרם עודכן", got.length === 7 && got.every(Boolean) && nB(page) === 0 && /נשמרו 7 קבצים/.test((await msgOf(page)).t) && !seq(page).includes("backupFile"), "הורדות=" + got.length + " גיבויים=" + nB(page));
+      check("דגל כבוי (features.backup=false): כל ההורדות (Word, KML, 4 תמונות, ZIP) מתבצעות והשמירה בדרייב מצליחה — בלי אף קריאת backupFile, גם מול שרת שטרם עודכן", got.length === 7 && got.every(Boolean) && nB(page) === 0 && /נשמרו 8 קבצים/.test((await msgOf(page)).t) && !seq(page).includes("backupFile"), "הורדות=" + got.length + " גיבויים=" + nB(page));
       check("דגל כבוי: המודול נטען (ReqBackup) אך לא פעיל — אף קריאה לשרת בשם הגיבוי", (await page.evaluate(() => typeof window.ReqBackup === "object" && window.ReqBackup.isEnabled(window.__REQ.S.cfg) === false)) && page._calls.all.every(x => x.a !== "backupFile"), "")
       await ctx.close();
     }
@@ -5536,8 +5565,8 @@ try {
       await readyRequest(page); await openMore(page);
       const env = page._env, node = (parent, name) => Object.values(env.folders).find(f => f.parent === parent && f.name === name && !f.trashed);
       const w = await dlb(page, "#btnDocx"), k = await dlb(page, "#btnKml"), w2 = await dlb(page, "#btnDocx");
-      const top = Object.values(env.folders).find(f => f.name === "גיבוי 01012027" && !f.trashed), reg = top && node(top.id, "רישום בקשות טיסה"), req = reg && node(reg.id, "בודק ראשון — " + dmy());
-      check("מול Code.gs האמיתי: עץ הגיבוי נוצר — ״גיבוי 01012027״ ← ״רישום בקשות טיסה״ ← ״<שם המבקש> — dd.mm.yyyy״, מחוץ לעץ הבקשות (ROOT)", !!req && !reqFolders(env).some(f => f.id === req.id) && ((x) => { while (x && x.parent) x = env.folders[x.parent]; return !x || x.id !== "ROOT"; })(req), top ? top.name : "אין תיקיית גיבוי");
+      const top = Object.values(env.folders).find(f => f.name === "גיבוי 01012027" && !f.trashed), reg = top && node(top.id, "רישום בקשות טיסה"), req = reg && node(reg.id, await nmOf(page, "בודק ראשון"));
+      check("מול Code.gs האמיתי: עץ הגיבוי נוצר — ״גיבוי 01012027״ ← ״רישום בקשות טיסה״ ← ״<שם המבקש> - <מקום> - <dd.mm.yy>״, מחוץ לעץ הבקשות (ROOT)", !!req && !reqFolders(env).some(f => f.id === req.id) && ((x) => { while (x && x.parent) x = env.folders[x.parent]; return !x || x.id !== "ROOT"; })(req), top ? top.name : "אין תיקיית גיבוי");
       const files = req ? req.files.filter(f => !f.trashed) : [];
       check("מול Code.gs האמיתי: Word ו-KML נשמרו בבייטים זהים לאלה שירדו (sha256), ואין קובץ נוסף", files.length === 2 && files.some(f => f.name === w.name && sha(f.bytes) === w.sha) && files.some(f => f.name === k.name && sha(f.bytes) === k.sha), files.map(f => f.name).join(" | "));
       check("מול Code.gs האמיתי: הורדה חוזרת של Word בלי שינוי בבקשה — אין קריאת backupFile נוספת (שתי קריאות בסך הכול: Word ו-KML), וההורדה מתבצעת", nB(page) === 2 && w2.bytes.length > 1000, String(nB(page)));
@@ -5576,7 +5605,7 @@ try {
       const first = await newPage(browser); const env = first.page._env; await first.ctx.close();
       const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
       env.call({ action: "addUser", token: admTok, newUser: "rcb.pilot", newPass: "rcb-pass-12345", org: false }); env.call({ action: "setAdv", token: admTok, target: "rcb.pilot", adv: true });
-      const tok = env.call({ action: "login", user: "rcb.pilot", pass: "rcb-pass-12345" }).token, base = "אתר גיבוי — 02.11.2026";
+      const tok = env.call({ action: "login", user: "rcb.pilot", pass: "rcb-pass-12345" }).token, base = "מבקש גיבוי - חדרה - 10.10.26";   // שם הבקשה השמורה בצורה החדשה: <שם המבקש> - <מקום> - <תאריך הבקשה>
       const b = env.call({ action: "saveBegin", token: tok, folderName: base, rid: "7c".repeat(15) });
       const rec = { savedAt: "2026-10-10T09:00:00.000Z", site: "אתר", version: "1", edition: "ed", declaration: { version: "2026-10-19", confirmedAt: "2026-10-10T08:59:00.000Z" },
         inputs: { lat: 32.099128, lon: 34.816617, radius: 200, heightM: 60, dateFrom: "2026-11-02", dateTo: "2026-11-02", timeFrom: "14:30", timeTo: "17:30", purpose: "מהות מותאמת אישית", aircraft: ["כלי טיס מותאם א"], vlos: true, siteName: "חדרה", knownObstacles: "מגדל מים\nאנטנה", visitDate: "2026-10-01", visitNotes: "סיור קודם", manualItems: [] }, zones: [], items: [] };
@@ -5599,7 +5628,7 @@ try {
         check("בדיקה חוזרת, כשל גיבוי: ״שמור דוח בדרייב״ לא שומר — saveRecheck לא נקרא, והדוח לא מסומן כנשמר", page._calls.actions.filter(a => a === "saveRecheck").length === sr0 && (await page.getAttribute('[data-rc="save"]', "aria-disabled")) === null && !/הדוח נשמר/.test(await page.textContent("#authModal")), "");
         o.backupFail = undefined;
         const d = await dlb(page, '[data-rc="dl"]'), bk = lastB(page), f = bkFile(page, d.name);
-        check("בדיקה חוזרת, ״הורד״: הדוח מגובה לפני ההורדה, בשם ובבייטים של הקובץ שירד; תיקייה ״<חשבון> — dd.mm.yyyy״ ומזהה חד-פעמי לתצוגה", nB(page) === 3 && bk.res.ok === true && bk.t1 <= d.t && /^בדיקה חוזרת — .*\.docx$/.test(d.name) && bk.body.name === d.name && !!f && f.sha === d.sha && bk.body.who === "rcb.pilot" && /^[a-f0-9]{24}$/.test(bk.body.rid) && bkn(page, 0).name === "rcb.pilot — " + dmy(), d.name + " / " + JSON.stringify(bkf(page).map(x => x.name)));
+        check("בדיקה חוזרת, ״הורד״: הדוח מגובה לפני ההורדה, בשם ובבייטים של הקובץ שירד; תיקייה ״<חשבון> - <מקום> - dd.mm.yy״ ומזהה חד-פעמי לתצוגה; שם הדוח ״<שם הבקשה השמורה> — בדיקה חוזרת.docx״", nB(page) === 3 && bk.res.ok === true && bk.t1 <= d.t && d.name === base + " — בדיקה חוזרת.docx" && bk.body.name === d.name && !!f && f.sha === d.sha && bk.body.who === "rcb.pilot" && /^[a-f0-9]{24}$/.test(bk.body.rid) && bkn(page, 0).name === "rcb.pilot - חדרה - " + dmy2(), d.name + " / " + JSON.stringify(bkf(page).map(x => x.name)));
         await page.click('[data-rc="save"]'); await page.waitForFunction(() => /הדוח נשמר/.test(document.getElementById("authModal").textContent), null, { timeout: 30000 });
         const si = seq(page).lastIndexOf("saveRecheck"), bi = seq(page).lastIndexOf("backupFile");
         check("בדיקה חוזרת, ״שמור״ אחרי ״הורד״: אין העלאה נוספת של אותם בייטים (אותה תצוגה), ו-saveRecheck נקרא רק אחרי הגיבוי", nB(page) === 3 && si > bi && page._calls.actions.filter(a => a === "saveRecheck").length === sr0 + 1, seq(page).slice(-4).join(","));
@@ -5663,7 +5692,7 @@ try {
       const bad = [err({ rid: "ABC" }, "bad_rid"), err({ rid: "abc" }, "bad_rid"), err({ rid: "a".repeat(65) }, "bad_rid"), err({ rid: "g".repeat(24) }, "bad_rid"), err({ rid: 5 }, "bad_request"),
         err({ day: "2026-02-30" }, "bad_day"), err({ day: "17-12-2026" }, "bad_day"), err({ day: shift(-4) }, "bad_day"), err({ day: shift(2) }, "bad_day"),
         err({ name: "a.exe" }, "bad_file"), err({ name: "a" }, "bad_file"), err({ name: "a.DOCX" }, "bad_file"), err({ b64: "" }, "bad_file"), err({ b64: "@@@" }, "bad_file"),
-        err({ extra: 1 }, "bad_request"), err({ who: 5 }, "bad_request"), err({ mime: undefined }, "bad_request"), err({ action: "backupFile" }, "auth", "garbage.token")];
+        err({ extra: 1 }, "bad_request"), err({ who: 5 }, "bad_request"), err({ place: 5 }, "bad_request"), err({ place: "" }, "bad_request"), err({ mime: undefined }, "bad_request"), err({ action: "backupFile" }, "auth", "garbage.token")];
       check("אכיפת החוזה (מדמה): בקשה עם מזהה / תאריך / סיומת / base64 / מפתחות / טיפוסים / אסימון שגויים נדחית בקוד המתאים", bad.every(x => x === ""), bad.filter(Boolean).join(" ; "));
       const okDays = [shift(-3), shift(1), today].map(d => call({ who: "ימים", day: d, rid: ("c" + d.replace(/-/g, "")).padEnd(24, "0") }).ok);
       check("אכיפת החוזה (מדמה): החלון לתאריך הבקשה הוא [היום-3, היום+1] בשעון ישראל — הקצוות מתקבלים", okDays.every(Boolean), JSON.stringify(okDays));
@@ -5671,14 +5700,14 @@ try {
       check("אכיפת החוזה (מדמה): created → same (אותם בייטים) → versioned (בייטים אחרים: הישן ״(גרסה 1)״) → versioned (״(גרסה 2)״) → same; לעולם לא נמחק קובץ", [r1.status, r2.status, r3.status, r4.status, r5.status].join() === "created,same,versioned,versioned,same" && nmv.join("|") === ["a (גרסה 1).docx", "a (גרסה 2).docx", "a.docx"].join("|"), [r1.status, r2.status, r3.status, r4.status, r5.status].join() + " " + nmv.join("|"));
       const f1 = call({}, tokV), f2 = call({ who: "אחר" }, tokV), adm = call({}, tokA), v2 = call({ rid: "cd34".repeat(6) }, tokV);
       check("אכיפת החוזה (מדמה): מזהה בקשה של משתמש אחר — forbidden (גם עם שם מבקש אחר); מנהל מורשה; מזהה אחר באותו שם ותאריך — תיקייה ״(2)״", f1.error === "forbidden" && f2.error === "forbidden" && adm.ok === true && v2.ok === true && /\(2\)$/.test(e2._bk.folders.find(f => f.rid === "cd34".repeat(6)).name) && adm.url && !f1.url, JSON.stringify([f1.error, f2.error, adm.ok, v2.folder]));
-      check("אכיפת החוזה (מדמה): משתמש רגיל לא מקבל קישור/מזהה דרייב בתשובה; שם התיקייה מחושב מ-who ומ-day (dd.mm.yyyy)", !("url" in r1) && r1.folder === "דנה — " + today.split("-").reverse().join(".") && !/https?:/.test(JSON.stringify(r1)), JSON.stringify(r1));
+      check("אכיפת החוזה (מדמה): משתמש רגיל לא מקבל קישור/מזהה דרייב בתשובה; שם התיקייה מחושב מ-who, מ-place (אם נשלח) ומ-day (dd.mm.yy)", !("url" in r1) && r1.folder === "דנה - " + (d => d[2] + "." + d[1] + "." + d[0].slice(2))(today.split("-")) && call({ who: "דנה", place: "חיפה", rid: "ab34".repeat(6) }).folder === "דנה - חיפה - " + (d => d[2] + "." + d[1] + "." + d[0].slice(2))(today.split("-")) && !/https?:/.test(JSON.stringify(r1)), JSON.stringify(r1));
       const full = call({ rid: "ef56".repeat(6), name: "x1.json" }, tokU, { backupMaxFiles: 1 }), full2 = call({ rid: "ef56".repeat(6), name: "x2.json" }, tokU, { backupMaxFiles: 1 }), old = call({}, tokU, { backupOldServer: true });
       check("אכיפת החוזה (מדמה): תקרת קבצים לתיקייה (backup_full) ושרת שטרם עודכן (bad_action)", full.ok === true && full2.error === "backup_full" && old.error === "bad_action", JSON.stringify([full2.error, old.error]));
     }
 
     /* ===== סבב 2 (אימות עוין): הבלוקר, מזהה/שם/יום בלחיצה, גיבוב ל-KML ותמונות, הדפסה, bad_day, קישור ״ההורדה לא התחילה?״ ובדיקות למוטנטים ששרדו ===== */
     // כרטיס נוהל הסיכונים: מקבלים את ה-hook (window.__SORA_HOOK) ומחליפים את zipFile בערך מדומה (window.__SORA_ZIP) — כדי לשלוט בבייטים ובאסימון של ערך ה-SORA ב-ZIP
-    const SORA_INIT = () => { let v; Object.defineProperty(window, "ReqSoraUI", { configurable: true, get: () => v, set: x => { const h = x.hook; x.hook = function (hh) { window.__SORA_HOOK = hh; return h.apply(this, arguments); }; x.zipFile = async () => window.__SORA_ZIP || null; v = x; } }); };
+    const SORA_INIT = () => { let v; Object.defineProperty(window, "ReqSoraUI", { configurable: true, get: () => v, set: x => { const h = x.hook; x.hook = function (hh) { window.__SORA_HOOK = hh; return h.apply(this, arguments); }; x.zipFile = async () => { const z = window.__SORA_ZIP; return z ? Object.assign({}, z, { token: z.token == null ? "" : z.token }) : null; }; x.pkgToken = () => { const z = window.__SORA_ZIP; return z && z.token != null ? String(z.token) : ""; }; v = x; } }); };
     const DOCX_M = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
     const revOf = page => page.evaluate(() => window.__REQ.S.rev), ridOf = page => page.evaluate(() => window.__REQ.S.rid);
     // מחליף את הבקשה במקום אחר (בקשה חדשה, מזהה חדש) ומחכה שהניתוח יסתיים; readyB: גם מסמן את הסקירה ומחכה למוכנות
@@ -5749,7 +5778,7 @@ try {
       check("מזהה בלחיצה: אין הורדה של אף אחד משני הקבצים שהבקשה שלהם הוחלפה, וההעלאה המאוחרת לא הטביעה מזהה חדש לדף (S.rid נשאר של הבקשה הקודמת)", got === 0 && rA === ridA, "הורדות=" + got + " " + rA.slice(0, 6) + "/" + ridA.slice(0, 6));
       await page.check("#reviewOk"); await page.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 30000 });
       await dlb(page, "#btnKml"); const ridB = await ridOf(page);
-      check("מזהה בלחיצה: הבקשה החדשה מגובה במזהה משלה ובתיקייה נפרדת (״(2)״) שמכילה את הקובץ שלה בלבד; תיקיית הבקשה הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 1 && /\.kml$/.test(bkn(page, 1).files[0].name) && bkn(page, 0).files.length === 2 && /\(2\)$/.test(bkn(page, 1).name), JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
+      check("מזהה בלחיצה: הבקשה החדשה מגובה במזהה משלה ובתיקייה נפרדת (שם אחר — מקום אחר, או ״(2)״ באותו שם) שמכילה את הקובץ שלה בלבד; תיקיית הבקשה הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 1 && /\.kml$/.test(bkn(page, 1).files[0].name) && bkn(page, 0).files.length === 2 && bkn(page, 1).name !== bkn(page, 0).name, JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
       await ctx.close();
     });
     await sec("יא-ב", async () => { // ב: שמירה בדרייב בעיצומה (7 קבצים, איטית) והבקשה מוחלפת באמצע — כל הקבצים של הבקשה הישנה בתיקיית הגיבוי שלה, שום דבר זר בתיקייה של החדשה
@@ -5761,12 +5790,12 @@ try {
       await switchPlace(page, false);
       await until(page, async () => !(await page.evaluate(() => window.__REQ.S.sending)), 180000); await page.waitForTimeout(500);
       const m1 = await msgOf(page), ends = page._calls.saveEnds || [];
-      check("מזהה בתחילת השמירה (בדיקת הפיילוט ב): בקשה שהוחלפה באמצע שמירה — כל שבעת הקבצים של הבקשה הישנה בתיקיית הגיבוי שלה (אותו מזהה כמו saveBegin), אין תיקייה נוספת ואין קובץ זר", nB(page) === 7 && page._calls.backups.every(x => x.body.rid === ridA) && bkf(page).length === 1 && bkn(page, 0).files.length === 7 && bkn(page, 0).rid === ridA, "גיבויים=" + nB(page) + " תיקיות=" + JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
+      check("מזהה בתחילת השמירה (בדיקת הפיילוט ב): בקשה שהוחלפה באמצע שמירה — כל שבעת הקבצים של הבקשה הישנה בתיקיית הגיבוי שלה (אותו מזהה כמו saveBegin), אין תיקייה נוספת ואין קובץ זר", nB(page) === 8 && page._calls.backups.every(x => x.body.rid === ridA) && bkf(page).length === 1 && bkn(page, 0).files.length === 8 && bkn(page, 0).rid === ridA, "גיבויים=" + nB(page) + " תיקיות=" + JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
       check("מזהה בתחילת השמירה: ההתנהגות הקיימת נשמרת — saveEnd עם ready:false, ״הבקשה שונתה בזמן השמירה״, והדף לא קיבל מזהה חדש מההעלאות", ends.length === 1 && ends[0].ready === false && /הבקשה שונתה בזמן השמירה/.test(m1.t) && (await ridOf(page)) === ridA, JSON.stringify(ends) + " " + m1.t);
       o.apiDelayBy = null; await page.check("#reviewOk"); await page.waitForFunction(() => /הבקשה מוכנה לשליחה/.test(document.querySelector("#gate").textContent), null, { timeout: 30000 });
       await page.click("#btnDrive"); await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
       const ridB = (page._calls.begins[page._calls.begins.length - 1] || {}).rid;
-      check("מזהה בתחילת השמירה: שמירה של הבקשה החדשה — מזהה חדש, תיקיית גיבוי נפרדת עם שבעת הקבצים שלה, ותיקיית הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 7 && bkn(page, 0).files.length === 7, JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
+      check("מזהה בתחילת השמירה: שמירה של הבקשה החדשה — מזהה חדש, תיקיית גיבוי נפרדת עם שבעת הקבצים שלה, ותיקיית הקודמת לא השתנתה", ridB !== ridA && bkf(page).length === 2 && bkn(page, 1).rid === ridB && bkn(page, 1).files.length === 8 && bkn(page, 0).files.length === 8, JSON.stringify(bkf(page).map(f => f.name + ":" + f.files.length)));
       await ctx.close();
     });
     await sec("יא-ג", async () => { // ג: ZIP — הגיבוי הראשון באוויר והבקשה מוחלפת: שאר הקבצים לא עולים (מדולגים), ה-ZIP לא יורד, ואין מזהה חדש
@@ -5802,7 +5831,7 @@ try {
       const done = () => page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה|הבקשה שונתה/.test(document.getElementById("driveMsg").textContent), null, { timeout: 120000 });
       st.on = true; await page.click("#btnDrive"); await done();
       const bg = page._calls.begins, m1 = await msgOf(page);
-      check("already_sent על אותה בקשה: מזהה חדש ושמירה מחדש — שני saveBegin במזהים שונים, כל שבעת הקבצים מגובים במזהה החדש (תיקיית גיבוי אחת)", bg.length === 2 && bg[0].rid !== bg[1].rid && nB(page) === 7 && page._calls.backups.every(x => x.body.rid === bg[1].rid) && bkf(page).length === 1 && /נשמרו 7 קבצים/.test(m1.t), "saveBegin=" + bg.length + " גיבויים=" + nB(page) + " " + m1.t);
+      check("already_sent על אותה בקשה: מזהה חדש ושמירה מחדש — שני saveBegin במזהים שונים, כל שבעת הקבצים מגובים במזהה החדש (תיקיית גיבוי אחת)", bg.length === 2 && bg[0].rid !== bg[1].rid && nB(page) === 8 && page._calls.backups.every(x => x.body.rid === bg[1].rid) && bkf(page).length === 1 && /נשמרו 8 קבצים/.test(m1.t), "saveBegin=" + bg.length + " גיבויים=" + nB(page) + " " + m1.t);
       const rid1 = await ridOf(page), sf0 = page._calls.actions.filter(a => a === "saveFile").length, n1 = nB(page);
       st.n = 0; o.apiDelayBy = { saveBegin: 2500 }; await page.click("#btnDrive");
       await until(page, () => page._calls.begins.length === 3, 30000);
@@ -5833,16 +5862,16 @@ try {
       await readyRequest(page);
       await until(page, () => nEnd(page) >= 1 && nB(page) >= 7, 120000); await page.waitForTimeout(600);
       const n1 = nB(page), e1 = nEnd(page), first = page._calls.backups.slice();
-      check("שמירה אוטומטית ראשונה: שבע קריאות backupFile (Word, KML, 4 תמונות, נתוני הבקשה), כולן created", first.length === 7 && first.every(x => x.res.status === "created"), first.length + " " + first.map(x => x.res && x.res.status).join(","));
+      check("שמירה אוטומטית ראשונה: שבע קריאות backupFile (Word, KML, 4 תמונות, נתוני הבקשה), כולן created", first.length === 8 && first.every(x => x.res.status === "created"), first.length + " " + first.map(x => x.res && x.res.status).join(","));
       await setVisit(page, null, "הערת סיור ראשונה " + Date.now());
       await until(page, () => nEnd(page) >= e1 + 1, 120000); await page.waitForTimeout(600);
       const nw = page._calls.backups.slice(n1);
-      check("עריכה רכה (הערות סיור) ושמירה אוטומטית שנייה: לכל היותר שתי קריאות backupFile — רק ה-Word ונתוני הבקשה, שניהם versioned; KML וארבע התמונות (אותם בייטים) לא נשלחו", nw.length >= 1 && nw.length <= 2 && nw.every(x => /\.(docx|json)$/.test(x.body.name) && x.res.status === "versioned") && nw.some(x => /\.docx$/.test(x.body.name)), nw.length + " " + nw.map(x => x.body.name.slice(-16) + ":" + x.res.status).join(" | "));
+      check("עריכה רכה (הערות סיור) ושמירה אוטומטית שנייה: לכל היותר שלוש קריאות backupFile — רק ה-Word, נתוני הבקשה וטופס התיאומים (Word), כולם versioned; KML וארבע התמונות (אותם בייטים) לא נשלחו", nw.length >= 1 && nw.length <= 3 && nw.every(x => /\.(docx|json)$/.test(x.body.name) && x.res.status === "versioned") && nw.some(x => /\.docx$/.test(x.body.name)), nw.length + " " + nw.map(x => x.body.name.slice(-16) + ":" + x.res.status).join(" | "));
       const n2 = nB(page), e2 = nEnd(page);
       await setVisit(page, null, "הערת סיור שנייה " + Date.now());
       await until(page, () => nEnd(page) >= e2 + 1, 120000); await page.waitForTimeout(600);
       const nw2 = page._calls.backups.slice(n2);
-      check("עריכה רכה נוספת: שוב לכל היותר שתי קריאות; בתיקיית הגיבוי KML אחד וארבע תמונות בלבד (בלי גרסאות), ו-Word ו-JSON עם גרסאות קודמות", nw2.length >= 1 && nw2.length <= 2 && bkf(page).length === 1 && bkn(page, 0).files.filter(x => /\.kml$/.test(x.name)).length === 1 && bkn(page, 0).files.filter(x => /\.(png|jpg)$/.test(x.name)).length === 4 && bkn(page, 0).files.filter(x => /\(גרסה/.test(x.name)).length >= 2, nw2.length + " קבצים=" + bkn(page, 0).files.length);
+      check("עריכה רכה נוספת: שוב לכל היותר שלוש קריאות; בתיקיית הגיבוי KML אחד וארבע תמונות בלבד (בלי גרסאות), ו-Word ו-JSON עם גרסאות קודמות", nw2.length >= 1 && nw2.length <= 3 && bkf(page).length === 1 && bkn(page, 0).files.filter(x => /\.kml$/.test(x.name)).length === 1 && bkn(page, 0).files.filter(x => /\.(png|jpg)$/.test(x.name)).length === 4 && bkn(page, 0).files.filter(x => /\(גרסה/.test(x.name)).length >= 2, nw2.length + " קבצים=" + bkn(page, 0).files.length);
       await ctx.close();
     });
 
@@ -5889,7 +5918,7 @@ try {
       await page.fill("#reqName", "מבקש שני בשם אחר");
       await switchPlace(page, true);
       await dlb(page, "#btnKml"); const rid2 = await ridOf(page), bks = (await bkSt(page)).bk;
-      check("בקשה שנייה (מקום אחר ושם מבקש אחר): מזהה חדש, ושם המבקש והיום נקבעים מחדש — תיקיית הגיבוי ״<השם החדש> — dd.mm.yyyy״ (ולא שם החשבון ולא השם הישן)", rid2 !== rid1 && bkf(page).length === 2 && bkn(page, 1).name === "מבקש שני בשם אחר — " + dmy() && lastB(page).body.who === "מבקש שני בשם אחר" && !!bks && bks.rid === rid2 && bks.who === "מבקש שני בשם אחר", JSON.stringify(bkf(page).map(f => f.name)) + " " + JSON.stringify(bks));
+      check("בקשה שנייה (מקום אחר ושם מבקש אחר): מזהה חדש, ושם המבקש והיום נקבעים מחדש — תיקיית הגיבוי ״<השם החדש> - <מקום> - dd.mm.yy״ (ולא שם החשבון ולא השם הישן)", rid2 !== rid1 && bkf(page).length === 2 && bkn(page, 1).name === await nmOf(page, "מבקש שני בשם אחר") && lastB(page).body.who === "מבקש שני בשם אחר" && !!bks && bks.rid === rid2 && bks.who === "מבקש שני בשם אחר" && bkn(page, 1).name.startsWith(bks.who + " - " + bks.place + " - "), JSON.stringify(bkf(page).map(f => f.name)) + " " + JSON.stringify(bks));
       await ctx.close();
     });
     await sec("יד-2", async () => { // U6 + U7 + U10 על כרטיס נוהל הסיכונים (hook)
@@ -6118,16 +6147,16 @@ try {
       const s = await adv(page), ackable = s.ids.filter(i => i !== "air-note");
       ak("נקודה במרחב מבוקר (CTR נתב״ג, 80 מ׳, קשר עין): הפאנל גלוי, עם air-controlled ו-vlos-exempt, בלי notam-req ובלי h-100, ותיבה לכל הודעה למעט air-note (לידיעה בלבד)", !s.hidden && !s.empty && s.ids.includes("air-controlled") && s.ids.includes("vlos-exempt") && !s.ids.includes("notam-req") && !s.ids.includes("h-100") && s.boxes.length === ackable.length && ackable.length >= 3 && !s.boxes.includes("air-note"), JSON.stringify({ ids: s.ids, boxes: s.boxes }));
       ak("אין סימון מראש: אף תיבה לא מסומנת, S.advAck ריק, והמשפט ״באחריותי המלאה״ מוצג במלואו (הנוסח מההגדרות)", s.checked.length === 0 && s.ack.length === 0 && s.resp === SENTENCE && /באחריותי המלאה/.test(s.resp) && SENTENCE.length > 40, JSON.stringify({ resp: s.resp, SENTENCE }));
-      const lay = await page.evaluate(() => { const b = document.getElementById("advBox"), d = document.getElementById("declBox"), ok = document.getElementById("reviewOk"), r = document.getElementById("advResp"), rb = document.getElementById("reviewBox"); return { next: b.nextElementSibling === d, inReview: b.parentElement === rb, dp: d.querySelectorAll("p").length, respInDecl: !!d.querySelector("#advResp"), respInBox: !!(r && b.contains(r)), okAfter: !!(b.compareDocumentPosition(ok) & Node.DOCUMENT_POSITION_FOLLOWING), styles: document.querySelectorAll("#advStyle").length, bdi: [...b.querySelectorAll("bdi")].map(x => x.textContent), src: b.querySelectorAll("details.adv-src").length, open: b.querySelectorAll("details[open]").length, panels: b.querySelectorAll(".adv-panel").length, hasHandlers: !!b.querySelector("[onclick],[onchange],[onerror]") }; });
-      ak("מיקום: #advBox מיד לפני #declBox בתוך #reviewBox ולפני תיבת אישור הסקירה; משפט האחריות בתוך #advBox ומחוץ ל-#declBox (שנשאר עם 3 פסקאות); סגנון אחד; ציטוטי המקור סגורים; בלי מאזיני HTML פנימיים", lay.next && lay.inReview && lay.dp === 3 && !lay.respInDecl && lay.respInBox && lay.okAfter && lay.styles === 1 && lay.panels === 1 && lay.src >= 1 && lay.open === 0 && !lay.hasHandlers, JSON.stringify(lay));
+      const lay = await page.evaluate(() => { const b = document.getElementById("advBox"), d = document.getElementById("declBox"), ok = document.getElementById("reviewOk"), r = document.getElementById("advResp"), rb = document.getElementById("advCard"); return { next: rb.nextElementSibling === d, inReview: b.parentElement === rb, dp: d.querySelectorAll("p").length, respInDecl: !!d.querySelector("#advResp"), respInBox: !!(r && b.contains(r)), okAfter: !!(b.compareDocumentPosition(ok) & Node.DOCUMENT_POSITION_FOLLOWING), styles: document.querySelectorAll("#advStyle").length, bdi: [...b.querySelectorAll("bdi")].map(x => x.textContent), src: b.querySelectorAll("details.adv-src").length, open: b.querySelectorAll("details[open]").length, panels: b.querySelectorAll(".adv-panel").length, hasHandlers: !!b.querySelector("[onclick],[onchange],[onerror]") }; });
+      ak("מיקום: #advBox בתוך כרטיס 5 (#advCard) שמיד לפני #declBox (כרטיס 6) ולפני תיבת אישור הסקירה; משפט האחריות בתוך #advBox ומחוץ ל-#declBox (שנשאר עם 3 פסקאות); סגנון אחד; ציטוטי המקור סגורים; בלי מאזיני HTML פנימיים", lay.next && lay.inReview && lay.dp === 3 && !lay.respInDecl && lay.respInBox && lay.okAfter && lay.styles === 1 && lay.panels === 1 && lay.src >= 1 && lay.open === 0 && !lay.hasHandlers, JSON.stringify(lay));
       ak("אסימונים לטיניים בפאנל (CTR, AMSL…) עטופים ב-<bdi> — הסדר הדו-כיווני של שורת הטקסט נשמר", lay.bdi.length >= 1 && lay.bdi.some(x => /^(CTR|AMSL|TMA|AIP|Ben-Gurion)/.test(x)), JSON.stringify(lay.bdi.slice(0, 8)));
       { // מספר עם פסיק אלפים (2,000 / 2,500 ברצפות ה-TMA של נתב״ג) בשורה מימין לשמאל: אסימון אחד ב-bdi ולא ״2״ + ״,״ + ״000״ (שני בידודים — מוצגים כ-״000,2״); הספרה הראשונה משמאל לאחרונה. גם בפאנל וגם בדף הבדיקות שבמסך
         const nb = await page.evaluate(() => { const one = sel => { const out = { bdi: 0, num: [], split: 0, order: true, measured: 0 }; for (const e of document.querySelectorAll(sel + " bdi")) { const t = e.textContent; out.bdi++; if (/^\d[\d,:.]*\d$/.test(t) && /[,:]/.test(t)) { out.num.push(t); const n = e.firstChild, r1 = document.createRange(), r2 = document.createRange(); r1.setStart(n, 0); r1.setEnd(n, 1); r2.setStart(n, t.length - 1); r2.setEnd(n, t.length); const a = r1.getBoundingClientRect(), z = r2.getBoundingClientRect(); if (a.width > 0 && z.width > 0) { out.measured++; if (!(a.left < z.left)) out.order = false; } }
           const nx = e.nextSibling; if (/\d$/.test(t) && nx && nx.nodeType === 3 && /^[,:]$/.test(nx.textContent) && e.nextElementSibling && e.nextElementSibling.tagName === "BDI" && /^\d/.test(e.nextElementSibling.textContent)) out.split++; } return out; }; return { panel: one("#advBox"), report: one("#report .paper.checks") }; });
         ak("מספרים עם פסיק אלפים בפאנל ובדף הבדיקות שבמסך: ״2,000״ / ״2,500״ אסימון אחד ב-<bdi> (בלי פיצול ל-״2״ + ״000״), והספרה הראשונה משמאל לאחרונה — סדר חזותי נכון ולא ״000,2״", nb.panel.num.includes("2,000") && nb.panel.num.includes("2,500") && nb.report.num.includes("2,000") && nb.panel.split === 0 && nb.report.split === 0 && nb.panel.order && nb.report.order && nb.panel.measured >= 2, JSON.stringify(nb)); }
-      { // מיקום לפי מזהה (מוטציה שמסירה / מעירה את advPlace() ב-init משאירה את #advBox לפני #partiesBox, ורק בדיקה בדפדפן אמיתי תופסת זאת): הסדר בתוך #reviewBox הוא [#partiesBox?] ← #advBox ← #declBox, ו-#advBox צמוד להצהרה
-        const pl = await page.evaluate(() => { const b = document.getElementById("advBox"), p = document.getElementById("partiesBox"), d = document.getElementById("declBox"), n = b.nextElementSibling, pv = b.previousElementSibling; return { next: n && n.id, prev: pv && pv.id, parties: !!p, partiesNext: p && p.nextElementSibling && p.nextElementSibling.id, partiesFirst: p ? !!(p.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING) : true, sameParent: b.parentElement === d.parentElement }; });
-        ak("מיקום לפי מזהה: document.getElementById(\"advBox\").nextElementSibling.id === \"declBox\"; כשיש עורך גורמים (#partiesBox) — הוא ישר לפני #advBox (partiesBox ← advBox ← declBox) ואותו הורה", pl.next === "declBox" && pl.sameParent && pl.partiesFirst && (!pl.parties || (pl.prev === "partiesBox" && pl.partiesNext === "advBox")), JSON.stringify(pl)); }
+      { // מיקום לפי מזהה (סדר הכרטיסים): #reviewBox ← #advCard ← #declBox כאחים רצופים, #advBox בתוך #advCard, ועורך הגורמים (#partiesBox, כשהוא קיים) מיד אחרי #actions
+        const pl = await page.evaluate(() => { const a = document.getElementById("advCard"), b = document.getElementById("advBox"), p = document.getElementById("partiesBox"), ac = document.getElementById("actions"); return { prev: a.previousElementSibling && a.previousElementSibling.id, next: a.nextElementSibling && a.nextElementSibling.id, inCard: b.parentElement === a, parties: !!p, partiesAfterActions: p ? ac.nextElementSibling === p : true }; });
+        ak("מיקום לפי מזהה: #reviewBox ← #advCard ← #declBox ברצף; #advBox בתוך #advCard; #partiesBox (אם יש) מיד אחרי #actions", pl.prev === "reviewBox" && pl.next === "declBox" && pl.inCard && pl.partiesAfterActions, JSON.stringify(pl)); }
       { // עץ הנגישות בדפדפן אמיתי: לכל תיבה שם ייחודי = התווית הגלויה + כותרת ההודעה (בלי זה: N פעמים ״ראיתי / קיבלתי אישור״ זהה)
         const L = (await advList(page)).filter(x => !x.pageOnly), snap = await page.locator("#advBox").ariaSnapshot(), cbs = ariaCheckboxNames(snap);   // ב-YAML של ariaSnapshot שם עם נקודתיים (״סעיף 7(ה): …״) מצוטט כולו בגרש בודד
         const dom = await page.evaluate(() => { const b = document.getElementById("advBox"), ids = [...b.querySelectorAll("[id]")].map(e => e.id).filter(i => i !== "advResp"), bad = [...b.querySelectorAll("input[data-adv]")].filter(i => (i.getAttribute("aria-labelledby") || "").split(" ").some(t => !t || document.querySelectorAll('[id="' + t + '"]').length !== 1 || !b.contains(document.getElementById(t)))).length; return { ids: ids.length, uniq: new Set(ids).size, bad, n: b.querySelectorAll("input[data-adv]").length, vis: [...b.querySelectorAll(".adv-ck")].map(l => l.textContent.trim()) }; });
@@ -6722,7 +6751,7 @@ try {
       const spyS = () => page.evaluate(() => (window.__spy || []).filter(x => /^ReqSora\./.test(x))), spyA = () => page.evaluate(() => (window.__spy || []).filter(x => x === "ReqAirspace.check").length);
       await page.waitForTimeout(2500);   // זמן לכל חישוב / משיכה "עצמאי" שהיה יוצא מעצמו (אסור שיצא)
       const bar = await page.evaluate(() => { const b = document.getElementById("soraBox"), a = document.getElementById("actions"), r = b.getBoundingClientRect(); return { shown: !b.hidden, before: !!(b.compareDocumentPosition(a) & Node.DOCUMENT_POSITION_FOLLOWING), h: Math.round(r.height), btns: [...b.querySelectorAll("button")].filter(x => x.getClientRects().length > 0).map(x => x.id), title: (document.getElementById("soraTitle") || {}).textContent || "", go: (document.getElementById("soraGo") || {}).textContent || "", resEmpty: document.getElementById("soraRes").hidden && document.getElementById("soraRes").childNodes.length === 0, prog: document.getElementById("soraProg").hidden, fail: document.getElementById("soraFail").hidden, boxTxt: b.innerText.replace(/\s+/g, " "), body: document.body.innerText }; });
-      ck("אחרי ההרצה הרגילה מוצגת שורה דקה אחת לפני סעיף ההפקות: כותרת, שורה קצרה וכפתור אחד בלבד ״בדיקת התכנות ונוהל סיכונים מורחב״", bar.shown && bar.before && bar.btns.join() === "soraGo" && bar.go === "בדיקת התכנות ונוהל סיכונים מורחב" && /נוהל סיכונים מורחב/.test(bar.title) && bar.h > 0 && bar.h <= 150, JSON.stringify({ h: bar.h, btns: bar.btns, go: bar.go }));
+      ck("אחרי ההרצה הרגילה מוצגת שורה דקה אחת לפני סעיף ההפקות: כותרת, שורה קצרה וכפתור אחד בלבד ״בדיקת התכנות ונוהל סיכונים מורחב״", bar.shown && bar.before && bar.btns.join() === "soraGo" && bar.go === "בדיקת התכנות ונוהל סיכונים מורחב" && /נוהל הסיכונים SORA/.test(bar.title) && bar.h > 0 && bar.h <= 150, JSON.stringify({ h: bar.h, btns: bar.btns, go: bar.go }));
       ck("עד הלחיצה אין בדף שום תוצאה: אין תוצאה / התקדמות / כשל, ואין בדף מילות SORA של תוצאה (SAIL, Containment, OSO, iGRC)", bar.resEmpty && bar.prog && bar.fail && !/SAIL|Containment|OSO|iGRC/.test(bar.body) && !/SAIL|Containment|OSO|iGRC/.test(bar.boxTxt), bar.boxTxt.slice(0, 160));
       const a0 = C.air.filter(x => /airspace\.json\?_=/.test(x.url)).length, ac0 = await spyA(), p0 = await peek(page), refs0 = await page.evaluate(() => window.ReqSoraUI.peek.refs());
       ck("עד הלחיצה: אפס שאילתות סריקה (Overpass: מבנים / ישובים / מקומות התקהלות), אפס משיכות של airspace.json בחתימת הסריקה, אפס בקשות jarus, ואף פונקציה של ReqSora לא נקראה", C.sora === undefined || C.sora.length === 0 ? (a0 === 0 && C.jarus.length === 0 && (await spyS()).length === 0) : false, JSON.stringify({ sora: (C.sora || []).length, air: a0, jarus: C.jarus.length, spy: (await spyS()).slice(0, 4) }));
@@ -6736,7 +6765,7 @@ try {
         return { verdict: g("soraVerdict"), vcls: document.getElementById("soraVerdict").className, chips: [...document.querySelectorAll("#soraChips .schip")].map(c => [c.querySelector(".sk").textContent, c.querySelector("b").textContent]), uas: [...document.querySelectorAll("#soraUas li")].map(l => ({ bdi: [...l.querySelectorAll("bdi")].map(b => b.textContent), t: l.textContent })), ac: window.__REQ.S.res.inp.aircraft,
           order: ["soraVerdict", "soraChips", "soraDl"].map(top), valsTop: top("soraVals"), advTop: top("soraAdv"), valsOpen: document.getElementById("soraVals").open, advOpen: document.getElementById("soraAdv").open, infoOpen: document.querySelector("#soraBox .sinfo").open, valsSum: g("soraValsSum"),
           keys: [...document.querySelectorAll("#soraVals [data-k]")].map(r => r.getAttribute("data-k")), airNoteHidden: document.getElementById("soraAirNote").hidden, ok: !!document.getElementById("soraOk") && !document.getElementById("soraOk").checked && !document.getElementById("soraOk").closest("label").hidden, dlOn: !document.getElementById("soraDl").disabled, dlTxt: g("soraDl"), dlMsg: g("soraDlMsg"), active: document.activeElement.id, go: g("soraGo"), noteHidden: document.getElementById("soraNote").hidden }; });
-      ck("התוצאה: פסק דין ״ניתן להכין נוהל סיכונים מורחב״ (באנר ירוק), והמיקוד עבר אל פסק הדין", R.verdict === "ניתן להכין נוהל סיכונים מורחב" && /\bok\b/.test(R.vcls) && R.active === "soraVerdict", R.verdict + " | " + R.vcls + " | focus=" + R.active);
+      ck("התוצאה: פסק דין ״עומד בנוהל הסיכונים״ (באנר ירוק), והמיקוד עבר אל פסק הדין", /^✔עומד בנוהל הסיכונים/.test(R.verdict) && /\bok\b/.test(R.vcls) && R.active === "soraVerdict", R.verdict + " | " + R.vcls + " | focus=" + R.active);
       ck("שבבי התוצאה לפי הסדר: GRC, ARC, SAIL, Containment, OSO — עם ערכים (GRC ו-OSO מספריים, ARC אות, SAIL ספרה רומית)", R.chips.map(c => c[0]).join() === "GRC,ARC,SAIL,Containment,OSO" && /^\d+$/.test(R.chips[0][1]) && /^[A-D]$/.test(R.chips[1][1]) && /^(I|II|III|IV|V|VI)$/.test(R.chips[2][1]) && R.chips[3][1].length > 1 && /^\d+$/.test(R.chips[4][1]) && +R.chips[4][1] > 0, JSON.stringify(R.chips));
       ck("שורה לכל כלי טיס: השם ב-<bdi>, ״iGRC n → GRC n״ ו-״SAIL: X״ בבידוד LTR", R.uas.length === R.ac.length && R.uas.every((u, i) => u.bdi[0] === R.ac[i] && /iGRC \d+ → GRC \d+/.test(u.t) && /SAIL: [IVX]+/.test(u.t)), JSON.stringify(R.uas));
       ck("סדר התוצאה: פסק דין ← שבבים ← כפתור ״הכן נוהל סיכונים מורחב (Word)״ ← ערכים (קפול) ← הגדרות מתקדמות; הכפתור פעיל (ממתין לאישור) והודעת המצב מתחתיו ריקה", R.order[0] < R.order[1] && R.order[1] < R.order[2] && R.order[2] < R.valsTop && R.valsTop < R.advTop && R.dlOn && R.dlTxt === "הכן נוהל סיכונים מורחב (Word)" && R.dlMsg === "", JSON.stringify(R.order) + " " + R.valsTop + " " + R.advTop);
@@ -6844,7 +6873,7 @@ try {
       await page.waitForTimeout(1300);
       const wRe = await dlS(page); await page.waitForFunction(() => window.ReqSoraUI.peek().busy === false, null, { timeout: 20000 }); await page.waitForTimeout(400);
       ck("הורדה חוזרת של אותו מצב ללא שינוי: יורדת שוב (עם גיבוי בכל מקרה לפני ההורדה), אך אין backupFile נוסף — אין גרסה חדשה בדרייב על כל לחיצה", page._dl === 2 && sbk(page).length === 1 && wRe.bytes.length > 3000, "dls=" + page._dl + " backups=" + sbk(page).length);
-      ck("גיבוי הנוהל: מזהה הבקשה של הדף, שם המבקש והיום כמו בשאר ההורדות, ותיקיית הגיבוי ״<מבקש> — dd.mm.yyyy״ של החשבון המחובר", b.body.rid === rid && /^[a-f0-9]{24}$/.test(b.body.rid) && b.body.who === "בודק ראשון" && b.body.day === ilYmd(Date.now()) && folder.name === "בודק ראשון — " + dmy() && folder.acct === ADMIN && /wordprocessingml/.test(b.body.mime), JSON.stringify({ rid: b.body.rid, who: b.body.who, day: b.body.day, folder: folder.name }));
+      ck("גיבוי הנוהל: מזהה הבקשה של הדף, שם המבקש והיום כמו בשאר ההורדות, ותיקיית הגיבוי ״<מבקש> - <מקום> - dd.mm.yy״ של החשבון המחובר", b.body.rid === rid && /^[a-f0-9]{24}$/.test(b.body.rid) && b.body.who === "בודק ראשון" && b.body.day === ilYmd(Date.now()) && folder.name === await nmOf(page, "בודק ראשון") && folder.acct === ADMIN && /wordprocessingml/.test(b.body.mime), JSON.stringify({ rid: b.body.rid, who: b.body.who, day: b.body.day, folder: folder.name }));
       const seqS = page._calls.all.map(x => x.a);
       ck("הנוהל לא נכנס לתיקיית הבקשה ולא למייל: בהורדה אין saveBegin / saveFile / saveEnd / sendRequest, ואין תיקיית בקשה בדרייב", !seqS.some(a => /^(saveBegin|saveFile|saveEnd|sendRequest)$/.test(a)) && reqFolders(page._env).length === 0 && page._env.mails.length === 0, seqS.filter(a => a !== "backupFile").join(","));
       ck("אחרי ההורדה: ״הקובץ הורד.״ מתחת לכפתור, אין שגיאה, והכפתור פעיל בנוסח המקורי", (await T(page, "soraDlMsg")) === "הקובץ הורד." && (await errTxt(page)) === "" && (await T(page, "soraDl")) === "הכן נוהל סיכונים מורחב (Word)" && !(await page.evaluate(() => document.getElementById("soraDl").disabled)), await T(page, "soraDlMsg"));
@@ -6999,7 +7028,7 @@ try {
         await force(page, "soraDl"); await page.waitForTimeout(600);
         ck("גם לחיצה בכוח: אין חלון הצהרה, אין הורדה ואין גיבוי", page._dl === 0 && !(await page.evaluate(() => !!document.getElementById("soraDlg"))) && sbk(page).length === 0);
         await page.check("#soraZip");
-        ck("סימון ZIP במצב כזה: ההודעה ״הנוהל לא ייכלל ב-ZIP״ מוצגת", /הנוהל לא ייכלל ב-ZIP/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+        ck("סימון ZIP במצב כזה: ההודעה ״הנוהל לא יצורף לבקשה״ מוצגת", /הנוהל לא יצורף לבקשה/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
         await page.locator("#soraResetAll").click();
         const back = await page.evaluate(() => ({ vcls: document.getElementById("soraVerdict").className, dis: document.getElementById("soraDl").disabled }));
         ck("איפוס הכל מחזיר למצב שניתן להכנה (הכפתור פעיל, פסק הדין ירוק)", /\bok\b/.test(back.vcls) && !back.dis, JSON.stringify(back));
@@ -7009,13 +7038,13 @@ try {
         const { ctx, page } = await openS({}), C = page._calls;
         await readyRequest(page, { aircraft: ["DJI Agras T100"] }); await scanOk(page);
         const B = await page.evaluate(() => ({ vt: document.getElementById("soraVerdict").textContent, vcls: document.getElementById("soraVerdict").className, chips: [...document.querySelectorAll("#soraChips .schip")].map(c => c.textContent.replace(/\s+/g, "") + (c.classList.contains("bad") ? "!" : "")), uas: document.getElementById("soraUas").textContent.replace(/\s+/g, " "), warn: document.getElementById("soraWarn").textContent.replace(/\s+/g, " "), dis: document.getElementById("soraDl").disabled, msg: document.getElementById("soraDlMsg").textContent.trim(), okHidden: document.getElementById("soraOk").closest("label").hidden }));
-        ck("חסימה (DJI Agras T100 מחוץ ל-SORA): פסק דין ״לא ניתן לבצע בנוהל סיכונים מורחב.״ (נאמר פעם אחת), שבב SAIL אדום ״לא נקבע״, ובשורת כלי הטיס ״מחוץ ל-SORA״ בלי SAIL", B.vt === "לא ניתן לבצע בנוהל סיכונים מורחב." && /\bno\b/.test(B.vcls) && B.chips.some(c => /^SAILלאנקבע!$/.test(c)) && /מחוץ ל-SORA/.test(B.uas) && /מחוץ ל-SORA/.test(B.warn), JSON.stringify(B.chips) + " " + B.uas);
+        ck("חסימה (DJI Agras T100 מחוץ ל-SORA): פסק דין ״לא עומד בנוהל הסיכונים״ (נאמר פעם אחת), שבב SAIL אדום ״לא נקבע״, ובשורת כלי הטיס ״מחוץ ל-SORA״ בלי SAIL", /^✖לא עומד בנוהל הסיכונים/.test(B.vt) && /\bno\b/.test(B.vcls) && B.chips.some(c => /^SAILלאנקבע!$/.test(c)) && /מחוץ ל-SORA/.test(B.uas) && /מחוץ ל-SORA/.test(B.warn), JSON.stringify(B.chips) + " " + B.uas);
         ck("חסימה: הכפתור מושבת, הסיבה מתחתיו (״הפעילות אינה ניתנת לביצוע בנוהל הזה״), ואין תיבת אישור", B.dis && /אינה ניתנת לביצוע בנוהל הזה/.test(B.msg) && B.okHidden, B.msg);
         await force(page, "soraDl"); await page.waitForTimeout(600);
         ck("חסימה: גם לחיצה בכוח אינה מורידה ואינה מגבה", page._dl === 0 && sbk(page).length === 0 && !(await page.evaluate(() => !!document.getElementById("soraDlg"))));
         await page.check("#soraZip"); await openMore(page);
         const z = await dlFile(page, "#btnZip", { timeout: 90000 }), zz = await JZs.loadAsync(z.bytes), names = Object.keys(zz.files).filter(x => !zz.files[x].dir);
-        ck("חסימה + סימון ZIP: ה-ZIP האישי יורד כרגיל אך בלי קובץ נוהל, וההסבר מוצג", names.length >= 6 && !names.some(n => SORA_ENTRY.test(n)) && /הנוהל לא ייכלל ב-ZIP/.test(await T(page, "soraZipNote")), names.join(" ; "));
+        ck("חסימה + סימון ZIP: ה-ZIP האישי יורד כרגיל אך בלי קובץ נוהל, וההסבר מוצג", names.length >= 6 && !names.some(n => SORA_ENTRY.test(n)) && /הנוהל לא יצורף לבקשה/.test(await T(page, "soraZipNote")), names.join(" ; "));
         ck("הדוח הרגיל לא נפגע בחסימה: בקשת הגיבוי של ה-ZIP לא כללה נוהל", sbk(page).length === 0);
         ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
         await ctx.close();
@@ -7180,20 +7209,20 @@ try {
       await readyRequest(page, {}); await scanOk(page); await openMore(page);
       const zipNames = async (f) => { const z = await JZs.loadAsync(f.bytes); return { z, names: Object.keys(z.files).filter(x => !z.files[x].dir) }; };
       await page.check("#soraZip");
-      ck("סימון ZIP בלי אישור: מוצגת ההודעה ״הנוהל לא ייכלל ב-ZIP: יש לאשר את הנתונים״", /הנוהל לא ייכלל ב-ZIP: יש לאשר את הנתונים/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      ck("סימון ZIP בלי אישור: מוצגת ההודעה ״הנוהל לא יצורף לבקשה: יש לאשר את הנתונים״", /הנוהל לא יצורף לבקשה: יש לאשר את הנתונים/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
       const z0 = await dlFile(page, "#btnZip", { timeout: 90000 }), n0 = (await zipNames(z0)).names;
       ck("ZIP שמסומן אך לא מאושר: יורד כרגיל בלי קובץ נוהל", n0.length >= 6 && !n0.some(n => SORA_ENTRY.test(n)) && sbk(page).length === 0, n0.join(" ; "));
       await page.check("#soraOk");
-      ck("אחרי האישור הודעת ה-ZIP נעלמת", (await T(page, "soraZipNote")) === "");
-      // שמירה בדרייב ושליחה: הנוהל לא נכנס לתיקיית הבקשה ולא למייל, ולא מגובה (הוא לא נבנה)
+      ck("אחרי האישור ההודעה היא ״הנוהל מאושר ויצורף לבקשה״", (await T(page, "soraZipNote")) === "הנוהל מאושר ויצורף לבקשה.", await T(page, "soraZipNote"));
+      // שמירה בדרייב ושליחה: הנוהל המאושר נכנס לתיקיית הבקשה ולמייל (חבילת הבקשה)
       await page.click("#btnDrive");
       await page.waitForFunction(() => /נשמרו \d+ קבצים|נכשלה/.test(document.querySelector("#driveMsg").textContent), null, { timeout: 120000 });
       { const f = reqFolders(page._env)[0], names = f ? f.files.filter(x => !x.trashed).map(x => x.name) : [];
-        ck("שמירה בדרייב (הנוהל מסומן ומאושר): בתיקיית הבקשה אין קובץ נוהל", names.length >= 5 && !names.some(n => /SORA|נוהל סיכונים/.test(n)), names.join(" ; ")); }
+        ck("שמירה בדרייב (הנוהל מסומן ומאושר): בתיקיית הבקשה יש קובץ נוהל אחד", names.length >= 8 && names.filter(n => /SORA|נוהל סיכונים/.test(n)).length === 1, names.join(" ; ")); }
       await page.click("#btnSend"); await page.waitForSelector(".sendBox"); await page.check("#sendOk"); await page.click("#sendGo");
       await page.waitForFunction(() => /נשלח במצב בדיקה|נשלח|נכשלה/.test(document.querySelector("#sendProg").textContent), null, { timeout: 120000 });
       { const mails = page._env.mails, att = mails.length ? mails[0].attachments.map(a => a.name) : [], f = reqFolders(page._env)[0], names = f ? f.files.filter(x => !x.trashed).map(x => x.name) : [];
-        ck("מייל השליחה אינו כולל את קובץ הנוהל, וגם אחרי השליחה בתיקיית הבקשה אין קובץ נוהל; הגיבוי לא קיבל נוהל (לא הורד ולא נארז)", mails.length === 1 && att.length >= 5 && !att.some(n => /SORA|נוהל סיכונים/.test(n)) && !names.some(n => /SORA|נוהל סיכונים/.test(n)) && sbk(page).length === 0, mails.length + " מיילים; " + att.join(" ; ")); }
+        ck("מייל השליחה כולל את קובץ הנוהל (פעם אחת), והוא גם בתיקיית הבקשה אחרי השליחה", mails.length === 1 && att.length >= 6 && att.filter(n => /SORA|נוהל סיכונים/.test(n)).length === 1 && names.filter(n => /SORA|נוהל סיכונים/.test(n)).length === 1, mails.length + " מיילים; " + att.join(" ; ")); }
       await page.click("#mdClose"); await page.waitForSelector("#authModal", { state: "detached" });
       // ZIP עם הנוהל: הנוהל נארז פעם אחת, מגובה בעץ הגיבוי בבייטים זהים לאלה שב-ZIP, והעטיפה עצמה לא מגובה
       const z1 = await dlFile(page, "#btnZip", { timeout: 90000 }), zi = await zipNames(z1), ent = zi.names.filter(n => SORA_ENTRY.test(n)), eb = ent.length ? await zi.z.file(ent[0]).async("nodebuffer") : Buffer.alloc(0), bks = sbk(page), tf = ent.length ? treeFile(page, ent[0]) : null;
@@ -7201,21 +7230,21 @@ try {
       ck("נוהל הסיכונים שב-ZIP מגובה: backupFile אחד עם שם הנוהל, וקובץ בעץ הגיבוי בבייטים זהים בדיוק לאלה שבתוך ה-ZIP; עטיפת ה-ZIP עצמה לא מגובה", bks.length === 1 && !!tf && tf.sha === sha(eb) && !treeFile(page, z1.name) && !page._calls.backups.some(b => /\.zip$/.test(b.body.name)) && bks[0].t1 <= z1.t, "n=" + bks.length + (tf ? "" : " אין בעץ"));
       // עם שינוי: ללא הצהרה אין נוהל ב-ZIP והסיבה מוצגת; אחרי הצהרה (הורדה בחלון) — כן; שינוי נוסף מבטל שוב
       await openVals(page); await setV(page, "density", "2");
-      ck("שינוי של המטיס אחרי סימון ה-ZIP: ההודעה ״הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות״", /הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      ck("שינוי של המטיס אחרי סימון ה-ZIP: ההודעה ״הנוהל לא יצורף לבקשה: יש קודם להכין אותו ולאשר את הצהרת האחריות״", /הנוהל לא יצורף לבקשה: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
       await page.click("#soraDl"); await page.waitForSelector("#soraDlg"); await page.check("#soraDlgOk");
       const w = await (async () => { const f = await dlFile(page, "#soraDlgGo"); return Object.assign(f, await readDoc(f.path)); })();
-      ck("אחרי אישור ההצהרה: הודעת ה-ZIP נעלמת (הנוהל המשונה ייכלל)", (await T(page, "soraZipNote")) === "" && w.flat.includes(flatS(DECL.text)), await T(page, "soraZipNote"));
+      ck("אחרי אישור ההצהרה: ההודעה ״הנוהל מאושר ויצורף לבקשה״ (הנוהל המשונה ייכלל)", (await T(page, "soraZipNote")) === "הנוהל מאושר ויצורף לבקשה." && w.flat.includes(flatS(DECL.text)), await T(page, "soraZipNote"));
       const z2 = await dlFile(page, "#btnZip", { timeout: 90000 }), zi2 = await zipNames(z2), ent2 = zi2.names.filter(n => SORA_ENTRY.test(n));
       let dtxt = ""; if (ent2.length) { const x = await JZs.loadAsync(await zi2.z.file(ent2[0]).async("nodebuffer")); dtxt = flatS((await x.file("word/document.xml").async("string")).replace(/<[^>]+>/g, " ")); }
       ck("ZIP אחרי הצהרה: הנוהל נכלל וכולל את ההצהרה ואת שינוי המטיס", ent2.length === 1 && dtxt.includes(flatS(DECL.text)) && dtxt.includes(flatS(TX.changesSection)), ent2.join(" ; "));
       // עריכה חוזרת של אותו ערך בדיוק (ללא שינוי בפועל; מפתח האישור זהה) מבטלת את ההצהרה בכל זאת: כל עריכה מבטלת, גם ״החזרה״
       await setV(page, "density", "2");
-      ck("עריכה חוזרת של אותו ערך (ללא שינוי בפועל) מבטלת את ההצהרה: הודעת ה-ZIP חוזרת", /הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      ck("עריכה חוזרת של אותו ערך (ללא שינוי בפועל) מבטלת את ההצהרה: הודעת ה-ZIP חוזרת", /הנוהל לא יצורף לבקשה: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
       await page.click("#soraDl"); await page.waitForSelector("#soraDlg"); await page.check("#soraDlgOk");
       await dlFile(page, "#soraDlgGo");
-      ck("אחרי אישור ההצהרה מחדש: הודעת ה-ZIP נעלמת", (await T(page, "soraZipNote")) === "", await T(page, "soraZipNote"));
+      ck("אחרי אישור ההצהרה מחדש: ההודעה ״הנוהל מאושר ויצורף לבקשה״", (await T(page, "soraZipNote")) === "הנוהל מאושר ויצורף לבקשה.", await T(page, "soraZipNote"));
       await setV(page, "assembly", "40k_400k");
-      ck("שינוי נוסף אחרי ההצהרה מבטל אותה: הודעת ה-ZIP חוזרת", /הנוהל לא ייכלל ב-ZIP: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
+      ck("שינוי נוסף אחרי ההצהרה מבטל אותה: הודעת ה-ZIP חוזרת", /הנוהל לא יצורף לבקשה: יש קודם להכין אותו ולאשר את הצהרת האחריות/.test(await T(page, "soraZipNote")), await T(page, "soraZipNote"));
       const z3 = await dlFile(page, "#btnZip", { timeout: 90000 }), n3 = (await zipNames(z3)).names;
       ck("ZIP אחרי שהצהרה בוטלה: בלי קובץ נוהל", !n3.some(n => SORA_ENTRY.test(n)) && n3.length === n0.length, n3.join(" ; "));
       ck("אין שגיאת JS ואין חלון קופץ", page._errs.length === 0, page._errs.join(" | "));
@@ -7282,7 +7311,7 @@ try {
         ck("כשל סריקה: airspace.json לא נמשך (הכשל לפניו) ואין חישוב מודל", C.air.filter(x => /\?_=/.test(x.url)).length === 0);
         const s0 = C.sora.length; o.sora.fail = null;
         await page.click("#soraRetry"); await waitDone(page);
-        ck("״נסו שוב״ אחרי שהחיבור תוקן: שלוש השאילתות רצות מחדש, תיבת הכשל נעלמת, ומוצגת תוצאה מלאה", C.sora.length === s0 + 3 && (await HID(page, "soraFail")) && (await peek(page)).ready && (await T(page, "soraVerdict")) === "ניתן להכין נוהל סיכונים מורחב", "sora=" + C.sora.length + " s0=" + s0);
+        ck("״נסו שוב״ אחרי שהחיבור תוקן: שלוש השאילתות רצות מחדש, תיבת הכשל נעלמת, ומוצגת תוצאה מלאה", C.sora.length === s0 + 3 && (await HID(page, "soraFail")) && (await peek(page)).ready && /^✔עומד בנוהל הסיכונים/.test(await T(page, "soraVerdict")), "sora=" + C.sora.length + " s0=" + s0);
         ck("אין שגיאת JS ואין חלון קופץ (כשל וניסיון חוזר)", page._errs.length === 0, page._errs.join(" | "));
         await ctx.close();
       }
@@ -7324,7 +7353,7 @@ try {
       s = await snap("result");
       const g = await page.evaluate(() => { const top = id => document.getElementById(id).getBoundingClientRect().top + scrollY, H = innerHeight; return { dist: Math.round(top("soraDl") - top("soraVerdict")), H, dlH: Math.round(document.getElementById("soraDl").getBoundingClientRect().height), dlW: Math.round(document.getElementById("soraDl").getBoundingClientRect().width), vt: document.getElementById("soraVerdict").textContent }; });
       ck("360px: תוצאה עם שני כלי טיס בשמות ארוכים (58 תווים בלי רווחים) — ללא גלישה אופקית", s.sw <= s.W && s.n === 0, JSON.stringify(s));
-      ck("360px: כפתור ״הכן נוהל סיכונים מורחב (Word)״ במרחק של לא יותר משני מסכים מפסק הדין (ולא אחרי הקיפולים), בגובה מגע וברוחב מלא", g.dist >= 0 && g.dist <= 2 * g.H && g.dlH >= 44 && g.dlW >= 280, JSON.stringify(g));
+      ck("360px: כפתור ״הכן נוהל סיכונים מורחב (Word)״ במרחק של לא יותר משלושה מסכים מפסק הדין (אחרי הסברי המונחים) (ולא אחרי הקיפולים), בגובה מגע וברוחב מלא", g.dist >= 0 && g.dist <= 3 * g.H && g.dlH >= 44 && g.dlW >= 280, JSON.stringify(g));
       await page.locator("#soraVals > summary").click(); s = await snap("vals");
       const t = await page.evaluate(() => { const bs = [...document.querySelectorAll("#soraVals .sedit")].map(b => Math.round(b.getBoundingClientRect().height)), sm = Math.round(document.querySelector("#soraVals > summary").getBoundingClientRect().height); return { minEdit: Math.min.apply(null, bs), sm }; });
       ck("360px: ערכי המערכת פתוחים — ללא גלישה, כפתורי ״שינוי״ וכותרת הקיפול בגובה מגע (40px+)", s.sw <= s.W && s.n === 0 && t.minEdit >= 40 && t.sm >= 40, JSON.stringify(s) + JSON.stringify(t));

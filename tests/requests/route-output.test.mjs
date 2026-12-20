@@ -41,7 +41,7 @@ test("שדה 8 בנתיב: סדר הבלוקים, תוויות P ו-V, אורך 
   const expl = L[7 + corners.length];
   assert.match(expl, /^הפוליגון נבנה במקביל לציר הנתיב במרחק 150 מ׳ מכל צד; בפנייה חדה הפינה החיצונית נחתכת במרחק 300 מ׳ מהקודקוד, וקצות הנתיב מורחבים ב-150 מ׳\. הפוליגון מכיל את כל אזור הסגירה/);
   const tail = L.slice(8 + corners.length).join("\n");
-  assert.match(tail, /^תשתית אווירית מושפעת: בקרבת האזור: LLU20 .* — במרחק 210 מ׳ מהציר \(60 מ׳ מקצה הסגירה המבוקשת\)/, "הקו שאחרי ההסבר: תשתית אווירית, ב״מהציר״");
+  assert.match(tail, /^תשתית אווירית מושפעת:\nLLU20 ״[^\n]*״\nמרחק מהציר: 210 מ׳\nמרחק מקצה הסגירה המבוקשת: 60 מ׳\nסוג: /, "אחרי ההסבר: תשתית אווירית, בלוק לכל אזור, ״מהציר״ ושורה לכל מרחק");
   assert.ok(tail.includes("מכשולים ותשתיות בתוך האזור (עד 150 מ׳ מכל צד של הציר):\n1. "), "פריטים ממוספרים 1..n אחרי הפינות (התוויות P/V שמורות לנקודות ולפינות)");
   assert.ok(tail.includes("בקרבת האזור (עד 300 מ׳ מציר הנתיב):") || !res.nearScan.ring.length, "טבעת 2W");
   assert.ok(tail.includes("אתרים ותשתיות נוספים בקרבת האזור (עד " + C.fmtDist(150 + cfg.thresholds.site_near_m) + " מציר הנתיב):"));
@@ -118,8 +118,10 @@ test("אין נוסח מעגל בפלטי הנתיב (טופס, בדיקות, כ
 
 test("נוסח נתיב בשורות המרחק: ״מהציר״ באזהרות הקרבה (אזור, גבול, מנחת) ו״חפיפה״ כשהנתיב חודר לאזור", () => {
   const inside = routeRes([[32.0985, 34.8120], [32.0998, 34.8100]], 100), air = O.airInfraLines(inside.res, inside.data, cfg);
-  assert.ok(inside.res.zones.inside.some(z => z.id === "LLU20")); assert.ok(air.some(l => /^חופף לאזור LLU20/.test(l)), air.join("\n"));
-  assert.ok(O.airInfraLines(res, data, cfg).some(l => / במרחק 210 מ׳ מהציר \(60 מ׳ מקצה הסגירה המבוקשת\) — /.test(l)));
+  // תשתית אווירית: בלוק לכל אזור — שורה ראשונה קוד ושם, ואחריה שורות קצרות (חפיפה / מרחק מהציר / מרחק מקצה הסגירה / סוג / טווח גובה)
+  assert.ok(inside.res.zones.inside.some(z => z.id === "LLU20")); const i20 = air.findIndex(l => /^LLU20 ״/.test(l)); assert.ok(i20 >= 0 && air[i20 + 1] === "חופף לסגירה המבוקשת", air.join("\n"));
+  const nearAir = O.airInfraLines(res, data, cfg), n20 = nearAir.findIndex(l => /^LLU20 ״/.test(l));
+  assert.deepEqual(nearAir.slice(n20 + 1, n20 + 3), ["מרחק מהציר: 210 מ׳", "מרחק מקצה הסגירה המבוקשת: 60 מ׳"], "במרחק מהציר (לא מהנקודה) ומקצה הסגירה, כל מרחק בשורה משלו");
   const ck = O.buildChecks(inside.res, inside.data, cfg), a17 = O.toText(ck[0][2]);
   assert.match(a17, /חפיפה לסגירה המבוקשת: LLU20 /); assert.ok(!/מהנקודה/.test(a17));
   const near = O.toText(O.buildChecks(res, data, cfg)[0][2]);
@@ -375,4 +377,34 @@ test("הגנה לעומק לשדה 8: ״הפוליגון מכיל את כל אז
   // כל נתיב תקין (ואלה שבקובץ זה): simple=true והמשפט מודפס
   const good = [R1.res, routeRes([[32.0985, 34.8120], [32.0998, 34.8100]], 100).res, ...BAD2.map(([, pts, W]) => routeRes(pts, W).res)];
   good.forEach(r => { assert.equal(C.corridorRing(r.area, 1).simple, true); assert.ok(O.buildForm(r, cfg)[7].text.includes(SENT)); assert.ok(!O.buildForm(r, cfg)[7].text.includes("אינו מכיל בהכרח")); });
+});
+
+/* ===== שדה 8 ב-Word בנתיב: פסקה לכל שורה, וכל אסימון לטיני/מספרי בריצה משלו בכיוון מפורש (סידור הטקסט לבודק) ===== */
+test("Word שדה 8 בנתיב: פסקה לכל שורה (נקודות P, פינות V, אורך ורוחב, אזורים), בלי <w:br/> ובלי ריצה שמערבבת עברית עם לטינית/ספרות", async () => {
+  const model = O.docxModel(res, data, cfg, { now, includeChecks: false, images: {} }), xml = await (await JSZip.loadAsync(await D.build(model))).file("word/document.xml").async("string");
+  const rows = xml.match(/<w:tbl>[\s\S]*?<\/w:tbl>/g)[1].match(/<w:tr>[\s\S]*?<\/w:tr>/g), cell = rows[7].split("<w:tc>")[2];
+  assert.ok(cell.includes("P1.") && cell.includes("V1."), "תנאי: זה תא שדה 8 של נתיב");
+  assert.ok(!/<w:br\/>|<w:tab\/>|w:leader/.test(cell), "בלי שבירת שורה בתוך פסקה, בלי טאב ובלי קו מנחה");
+  const ps = cell.split("<w:p>").slice(1), plain = p => p.replace(/<[^>]+>/g, "").replace(/[\u202a\u202c\u200f]/g, "").replace(/&quot;/g, '"').replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&apos;/g, "'");
+  const lines = f8().text.split("\n"); assert.equal(ps.length, lines.length, "פסקה לכל שורה של הטקסט שבמסך");
+  assert.deepEqual(ps.map(p => plain(p).replace(/\s+/g, " ").trim()), lines.map(l => l.replace(/\s+/g, " ").trim()));
+  const HEB = /[\u0590-\u05ff]/, LAT = /[A-Za-z0-9]/;
+  ps.forEach(p => [...p.matchAll(/<w:r>(.*?)<\/w:r>/gs)].forEach(m => {
+    const rtl = /<w:rtl\/>/.test(m[1]), body = ((m[1].match(/<w:t[^>]*>(.*?)<\/w:t>/s) || [, ""])[1]).replace(/[\u202a\u202c\u200f]/g, "");
+    assert.ok(!(HEB.test(body) && LAT.test(body)), "ריצה מערבבת עברית ולטינית: " + body); if (HEB.test(body)) assert.ok(rtl, "עברית בלי rtl: " + body); if (LAT.test(body)) assert.ok(!rtl, "לטינית עם rtl: " + body);
+  }));
+  // כל נקודת נתיב: התווית P בראש הפסקה, אחריה קו הרוחב והאורך כאסימון DMS אחד ואחריו העשרוני כאסימון אחד שסדר הזוג (רוחב, אורך) בו נשמר
+  PTS.forEach((q, i) => { const p = res.area.pts[i], para = ps.find(x => plain(x).startsWith("P" + (i + 1) + ".")); assert.ok(para, "פסקה לנקודה " + (i + 1)); assert.ok(para.includes(p[0] + ", " + p[1]), "הזוג העשרוני שלם ובסדר רוחב, אורך"); });
+});
+
+test("Word שדה 8: תא ארוך (יותר מ-40 שורות) מותר לפיצול בין עמודים, ושדות קצרים נשארים בלי פיצול (cantSplit)", async () => {
+  const circ = C.analyze(baseInput, data, cfg, now), short = O.docxModel(circ, data, cfg, { now, includeChecks: false });
+  const rowsOf = async mdl => (await (await JSZip.loadAsync(await D.build(mdl))).file("word/document.xml").async("string")).match(/<w:tbl>[\s\S]*?<\/w:tbl>/g)[1].match(/<w:tr>[\s\S]*?<\/w:tr>/g);
+  assert.ok(short.rows[7].html.split("<br>").length <= 40 && !short.rows[7].split, "תנאי: תא קצר, בלי split"); const rs = await rowsOf(short);
+  assert.ok(rs.every(r => /<w:cantSplit\/>/.test(r)), "תא שדה 8 קצר: כל השורות cantSplit כמו תמיד");
+  // מעגל עם הרבה פריטים: יותר מ-40 שורות בתא — המודל מסמן split, וב-Word אין cantSplit בשורה זו בלבד
+  const manual = Array.from({ length: 30 }, (_, i) => ({ name: "עגורן " + (i + 1), lat: 32.0995, lon: 34.8168 + i * 0.00001, heightM: 20 }));
+  const big = O.docxModel(C.analyze(Object.assign({}, baseInput, { manualItems: manual }), data, cfg, now), data, cfg, { now, includeChecks: false });
+  assert.ok(big.rows[7].html.split("<br>").length > 40 && big.rows[7].split === true, "תנאי: תא ארוך מסומן split: " + big.rows[7].html.split("<br>").length);
+  const rl = await rowsOf(big); assert.ok(!/<w:cantSplit\/>/.test(rl[7]), "תא ארוך — בלי cantSplit"); assert.ok(rl.every((r, i) => i === 7 || /<w:cantSplit\/>/.test(r)), "שאר השדות לא השתנו");
 });

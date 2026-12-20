@@ -23,6 +23,8 @@
   const RW = res => res.R + (isRoute(res) ? " מ׳ מכל צד של הציר" : " מ׳");        // "(R מ׳)" -> "(W מ׳ מכל צד של הציר)"
   const RW2 = res => 2 * res.R + (isRoute(res) ? " מ׳ מציר הנתיב" : " מ׳");        // "עד 2R מ׳" -> "עד 2W מ׳ מציר הנתיב"
   const dmsPair = q => "<span dir='ltr'>" + E(C.dmsLat(q[0])) + " &nbsp; " + E(C.dmsLon(q[1])) + "</span>";
+  const ltrTok = t => "<span dir='ltr'>" + E(t) + "</span>";   // אסימון שמאל-לימין מפורש (קואורדינטה): במסך span עם dir (מבודד), ב-Word ריצה נפרדת עם כיוון מפורש (docx.js robustParas)
+  const coordLine = (label, dms, dec) => "<br>" + label + ": " + ltrTok(dms) + " · עשרוני: " + ltrTok(String(dec));
   const lbl = t => "<bdi dir='ltr'>" + t + ".</bdi>";   // "P1." / "V1." כיחידה שמאל-לימין (במסך): הנקודה נשארת אחרי המספר ולא מתהפכת בפסקה מימין לשמאל; ב-Word התגית מדולגת (docx.js htmlRuns)
   const dmsText = q => C.dmsLat(q[0]) + " " + C.dmsLon(q[1]);
   // פינות פוליגון הסגירה של נתיב (C.corridorRing(area, 1) בלי הנקודה החוזרת בסגירה): [[lat,lon],...] לפי סדר ההקפה; נתיב מנוון (פחות משתי נקודות שונות) — []
@@ -66,27 +68,38 @@
     const p = itemParts(it);
     return p.name + " — " + p.dist;
   }
-  // גובה האזור כפי שהוא במפה; לאזור משורטט בקירוב אין גובה מובנה — מציגים את לשון הפמ״ת
+  // גובה האזור כפי שהוא במפה; לאזור משורטט בקירוב (LLR) אין גובה מובנה — מציגים את לשון הפמ״ת. באזור ב-09 עם גובה מזערי מעפ״י — מציינים מתי יש חפיפה אנכית
   const isB09 = z => z.src === "b09";
   const rule09 = (data, id) => ((data && data.zones && data.zones.rules09 && data.zones.rules09.rules) || []).find(r => r.id === id);
-  // גובה האזור כפי שהוא במפה; לאזור משורטט בקירוב (LLR) אין גובה מובנה — מציגים את לשון הפמ״ת. באזור ב-09 עם גובה מזערי מעפ״י — מציינים מתי יש חפיפה אנכית
-  const zoneAlt = z => (z.alt || (z.pmt ? "לפי הפמ״ת: " + z.pmt : "הגובה לפי הפמ״ת")) + (isB09(z) && z.needGroundFt > 0 ? " — אין חפיפה אנכית אלא אם גובה הקרקע באתר מעל " + C.fmtInt(z.needGroundFt) + " רגל מעפ״י" : "");
-  const approxMark = z => !z.approx ? "" : isB09(z) ? " (שרטוט בקירוב לפי מפת נספח א׳ של פרק ב-09 — אינו הגבול הרשמי; הקואורדינטות והתיאור בשורת האזור בנספח)" : " (שרטוט בקירוב לפי מפת נספח א׳ בפמ״ת — אינו הגבול הרשמי; הקואורדינטות ב-ENR 5.1)";
+  const zoneAlt0 = z => z.alt || (z.pmt ? "לפי הפמ״ת: " + z.pmt : "הגובה לפי הפמ״ת");
+  const needGroundNote = z => (isB09(z) && z.needGroundFt > 0 ? "אין חפיפה אנכית אלא אם גובה הקרקע באתר מעל " + C.fmtInt(z.needGroundFt) + " רגל מעפ״י" : "");
+  const zoneAlt = z => zoneAlt0(z) + (needGroundNote(z) ? " — " + needGroundNote(z) : "");
+  const approxText = z => !z.approx ? "" : isB09(z) ? "שרטוט בקירוב לפי מפת נספח א׳ של פרק ב-09 — אינו הגבול הרשמי; הקואורדינטות והתיאור בשורת האזור בנספח" : "שרטוט בקירוב לפי מפת נספח א׳ בפמ״ת — אינו הגבול הרשמי; הקואורדינטות ב-ENR 5.1";
+  const approxMark = z => (approxText(z) ? " (" + approxText(z) + ")" : "");
   // נוסח הערת השוליים ¹ כפי שבפמ״ת (נספח ב׳-1), כשמוצג אזור שמציין "גובה מרבי¹"
   const footnoteText = res => res.b09Footnote ? "¹ " + String(res.b09Footnote.text).replace(/^1\s*/, "") + " (" + res.b09Footnote.ref + ")" : "";
-  function airInfraLines(res, data, cfg) {
-    const th = cfg.thresholds, lines = [], R = res.R;
-    res.zones.inside.forEach(z => lines.push("חופף לאזור " + z.label + " — " + z.kind + ", " + zoneAlt(z) + approxMark(z) + "."));
-    res.zones.near.forEach(z => lines.push("בקרבת האזור: " + z.label + " — במרחק " + C.fmtDist(z.d) + " " + FROM(res) + " (" + C.fmtDist(z.edge) + " מקצה הסגירה המבוקשת) — " + z.kind + ", " + zoneAlt(z) + approxMark(z) + "."));
+  /* תשתית אווירית מושפעת — מבנה אחד לכל המדיות. בלוק לכל אזור / שדה תעופה / מנחת / גבול: head = שורה ראשונה (קוד ושם), ואחריה שורות קצרות {l: תווית, t: ערך} (או {t} בלבד), שורה לכל פרט.
+     שדה 8 במסך, בהדפסה וב-Word נבנה מאותם בלוקים (buildForm); airInfraLines הוא אותו תוכן כטקסט פשוט. בלי סוגריים ובלי נקודה בסוף שורה: כך אין סימן ניטרלי שנדבק בין עברית למספרים ולטינית (ב-Word הוא מתהפך).
+     לכל שורה פסקה משלה ב-Word (docx.js robustParas), ואסימונים לטיניים/מספריים בריצה נפרדת עם כיוון מפורש */
+  function airInfraBlocks(res, cfg) {
+    const th = cfg.thresholds, R = res.R, blocks = [], dist = "מרחק " + FROM(res);
+    const zoneRows = z => [{ l: "סוג", t: z.kind }, { l: "טווח גובה", t: zoneAlt0(z) }].concat(needGroundNote(z) ? [{ t: needGroundNote(z) }] : [], approxText(z) ? [{ l: "הערה", t: approxText(z) }] : []);
+    res.zones.inside.forEach(z => blocks.push({ head: z.label, rows: [{ t: "חופף לסגירה המבוקשת" }].concat(zoneRows(z)) }));
+    res.zones.near.forEach(z => blocks.push({ head: z.label, rows: [{ l: dist, t: C.fmtDist(z.d) }, { l: "מרחק מקצה הסגירה המבוקשת", t: C.fmtDist(z.edge) }].concat(zoneRows(z)) }));
     const have = new Set(); res.nearScan.items.forEach(i => i.ids.forEach(x => have.add(x)));
-    res.airfields.filter(a => a.d - R <= th.airfield_near_m && !have.has(a.id)).forEach(a =>
-      lines.push("בקרבת האזור: " + (a.type === "aerodrome" ? "שדה תעופה" : "מנחת מסוקים") + (a.name ? " ״" + a.name + "״" : "") + (a.icao ? " (" + a.icao + ")" : "") + " — במרחק " + C.fmtDist(a.d) + " " + FROM(res) + (a.inactive ? " (לא פעיל לפי OSM)" : "") + "."));
+    res.airfields.filter(a => a.d - R <= th.airfield_near_m && !have.has(a.id)).forEach(a => {
+      const kind = a.type === "aerodrome" ? "שדה תעופה" : "מנחת מסוקים", nm = [a.icao, a.name ? "״" + a.name + "״" : ""].filter(Boolean).join(" ");
+      blocks.push({ head: nm || kind, rows: (nm ? [{ l: "סוג", t: kind }] : []).concat([{ l: dist, t: C.fmtDist(a.d) }], a.inactive ? [{ t: "לא פעיל לפי OSM" }] : []) });   // בלי שם וקוד — הכותרת היא הסוג עצמו, ואין שורת סוג נוספת
+    });
     res.agri.filter(a => a.d - R <= (th.agri_near_m || 3000)).forEach(a =>
-      lines.push("בקרבת האזור: מנחת חקלאי ״" + a.name + "״ (" + a.ops.join(" / ") + ") — במרחק " + C.fmtDist(a.d) + " " + FROM(res) + "."));
+      blocks.push({ head: "״" + a.name + "״", rows: [{ l: "סוג", t: "מנחת חקלאי" }, { l: "פעילות", t: a.ops.join(" / ") }, { l: dist, t: C.fmtDist(a.d) }] }));
     res.borders.filter(b => b.violates).forEach(b =>
-      lines.push("קרבה לגבול " + b.name + ": הסגירה המבוקשת נמצאת " + C.fmtDist(Math.max(0, b.d - R)) + " מהגבול (פמ״ת א-17 סעיף 4: אין לטוס במרחק של פחות מ-" + b.km + " ק״מ מגבול " + b.name + ")."));
-    return lines;
+      blocks.push({ head: "קרבה לגבול " + b.name, rows: [{ l: "מרחק הסגירה המבוקשת מהגבול", t: C.fmtDist(Math.max(0, b.d - R)) }, { l: "לפי פמ״ת א-17 סעיף 4", t: "אין לטוס במרחק של פחות מ-" + b.km + " ק״מ מגבול " + b.name }] }));
+    return blocks;
   }
+  const rowText = r => (r.l ? r.l + ": " : "") + r.t;
+  const blockHtml = b => "<br><b>" + E(b.head) + "</b>" + b.rows.map(r => "<br>" + E(rowText(r))).join("");
+  const airInfraLines = (res, data, cfg) => [].concat(...airInfraBlocks(res, cfg).map(b => [b.head].concat(b.rows.map(rowText))));
   // שורת פריט בשדה 8: המספר והשם בתחילת השורה והמרחק בקצה שלה. הרכיב fs הוא המפריד — קו מנחה מקווקו במסך (index.html .fl), טאב ימני עם קו מנחה ב-Word (docx.js htmlRuns) ו-" — " בטקסט הפשוט (toText).
   // אותו HTML משמש את המסך ואת ה-Word: ללא טבלה, וללא טאב בטקסט עצמו (ב-Word הטאב מוגדר בפסקה, לא נכתב כתו)
   const itemLine = it => { const p = itemParts(it); return "<span class='fl'><span class='fn'>" + E(p.name) + "</span><span class='fs'> — </span><span class='fd'>" + E(p.dist) + "</span></span>"; };
@@ -132,12 +145,12 @@
   /* ---------- 17 שדות הטופס ---------- */
   function buildForm(res, cfg) {
     const inp = res.inp, R = res.R;
-    const air = airInfraLines(res, null, cfg);
+    const air = airInfraBlocks(res, cfg);
     const ins = res.nearScan.inside, ring = res.nearScan.ring;
     let f8;
     if (isRoute(res)) f8 = routeF8Head(res);   // נתיב: הנקודות, האורך והרוחב ופינות הפוליגון (במקום מעגל ונ.צ. מרכזי)
-    else f8 = "<b>מעגל</b> — נ.צ. מרכזי:<br><span dir='ltr'>" + E(C.dmsLat(inp.lat)) + " &nbsp; " + E(C.dmsLon(inp.lon)) + "</span> <span class='muted'>(עשרוני: " + inp.lat + ", " + inp.lon + ")</span>";
-    if (air.length) f8 += "<br>תשתית אווירית מושפעת: " + air.map(E).join(" ");
+    else f8 = "<b>מעגל</b> — נ.צ. מרכזי:" + coordLine("קו רוחב", C.dmsLat(inp.lat), inp.lat) + coordLine("קו אורך", C.dmsLon(inp.lon), inp.lon);   // שורה לכל קו, וכל ערך אסימון שמאל-לימין נפרד: הרוחב והאורך לא מתחלפים ולא מתערבבים בעברית שסביבם
+    if (air.length) f8 += "<br><b>תשתית אווירית מושפעת:</b>" + air.map(blockHtml).join("");
     if (res.b09Footnote) f8 += "<br><span class='muted'>" + E(footnoteText(res)) + "</span>";
     // מכשולים ותשתיות: כותרת מודגשת לכל קבוצה ואחריה פריט בשורה (מספר, שם, ומרחק בקצה השורה) — לא פסקה אחת רצופה
     if (ins.length) f8 += "<br><b>מכשולים ותשתיות בתוך האזור (עד " + RW(res) + "):</b>" + listLines(ins, 25);
@@ -206,7 +219,9 @@
   // כללי פרק ב-09 שמוצגים בדף הבדיקות: כל כלל בשורה נפרדת (הכותרת ניטרלית וקבועה; ה-ref בעמודת המקור והציטוט בתוצאה)
   const RULE_ROWS = [["4א", "הפעלה במרחב מבוקר אזרחית"], ["5ה1", "הפרדות מופחתות לכטב״ם בקשר עין"], ["6ד", "תכנית טיסה ואישור יחידת הנת״א בסגירה מאושרת"], ["7ב", "הודעה ליחידת הנת״א"],
     ["7ג", "מרחק מגבול אזור הפעילות שאושר"], ["7ד", "הפעלה באזור פיקוח שדה תעופה או בתחום אווירי של מנחת"], ["7ה", "הפעלה בקשר עין ללא סגירה אווירית"], ["7ח", "הפעלה שמחייבת בקשת סגירה אווירית"]];
-  function buildChecks(res, data, cfg) {
+  const CHECKS_CAVEAT = "המערכת בדקה את הבקשה מול המידע שברשותה בלבד ואינה מחליפה סקירה של המבקש. לפני ההגשה יש לעבור על כל הבקשה ולוודא שהיא תתקבל.";
+  // כל שורה: [בדיקה, מקור, תוצאה (HTML), חריג?]. האיבר הרביעי (רק כשהוא true) מסמן ״חריג״: סכנה ממשית באזור, או משהו שהמערכת אינה יכולה לענות עליו — דף הבדיקות שב-Word ובמסך (docxModel עם exceptionsOnly) מציג רק שורות כאלה. מי שקורא רק את שלושת האיברים הראשונים (המודל המלא, הבדיקה החוזרת) אינו מושפע
+  function buildChecksX(res, data, cfg) {
     const R = res.R, th = cfg.thresholds, inp = res.inp, rows = [];
     const z17 = x => x.src === "a17", zin = res.zones.inside, znear = res.zones.near;
     const zdata = data.zones || {}, gen = zdata.general && zdata.general.LLU;
@@ -223,12 +238,12 @@
     else aLines.push(muted("טווח הבדיקה: חפיפה — בתוך הסגירה (" + RW(res) + "); בקרבה — " + E(nearRange) + "."));
     // ההגדרה במלואה, כלשונה (כולל סימוני […] של המקור, חובת יצירת הקשר עם שירות בתי הסוהר והאישור בכתב); רק מרכאות ה-ASCII העוטפות שבקובץ הנתונים מוסרות, כדי שלא יוכפלו
     if (lluShown) aLines.push("הגדרת LLU: " + quote(String(gen.text).trim().replace(/^"/, "").replace(/"$/, "")));
-    rows.push(["אזורים אסורים, מוגבלים ומסוכנים (LLP, LLR, LLD, LLU) ובלונים מעוגנים", uniq([a17edition].concat(a_all.map(z => z.pmtRef), lluShown ? [gen.ref] : [])).join(" · "), numbered(aLines)]);
+    rows.push(["אזורים אסורים, מוגבלים ומסוכנים (LLP, LLR, LLD, LLU) ובלונים מעוגנים", uniq([a17edition].concat(a_all.map(z => z.pmtRef), lluShown ? [gen.ref] : [])).join(" · "), numbered(aLines), a_all.length > 0]);
     // חפיפה/קרבה לאזור א-17: מסלול הבקשה לחריגה (בלי להחליט עבור המבקש אם נדרש פטור) — כל הנחיה בשורה נפרדת
     if (a_all.length) {
       const r11 = rule09(data, "A11-3ג"), r17 = rule09(data, "A17-5");
-      if (r11) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-11)", r11.ref, quote(r11.text)]);
-      if (r17) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-17)", r17.ref, numbered([quote(r17.text), E("המערכת אינה קובעת אם נדרשת חריגה — ההחלטה והפנייה לרת״א הן של המבקש.")])]);
+      if (r11) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-11)", r11.ref, quote(r11.text), true]);
+      if (r17) rows.push(["בקשת חריגה מאזור אסור/מוגבל/מסוכן (הנחיית א-17)", r17.ref, numbered([quote(r17.text), E("המערכת אינה קובעת אם נדרשת חריגה — ההחלטה והפנייה לרת״א הן של המבקש.")]), true]);
     }
     // פרק ב-09 — אזורי טיסה לכטב״ם (חובה: מוצג תמיד, גם כשאין אזור בקרבה)
     {
@@ -247,7 +262,7 @@
     // קשר עין: בסגירה ייעודית הוא חובה (ב-09 סעיף 3(ג)); בקשה "ללא קשר עין" מחייבת הסדר מיוחד שהמערכת אינה יכולה לאמת
     { const r3 = rule09(data, "3ג");
       rows.push(["קשר עין בסגירה ייעודית (פרק ב-09 סעיף 3(ג))", (r3 && r3.ref) || "פרק ב-09",
-        inp.vlos ? "הבקשה מציינת: קיים קשר עין." : numbered(["<b>הבקשה מציינת: ללא קשר עין.</b>", r3 ? quote(r3.text) : "", E("המערכת אינה יכולה לוודא אם הדבר מצוין בתעודת כושר הטיסה של כלי הטיס או באישור המנהל.")])]); }
+        inp.vlos ? "הבקשה מציינת: קיים קשר עין." : numbered(["<b>הבקשה מציינת: ללא קשר עין.</b>", r3 ? quote(r3.text) : "", E("המערכת אינה יכולה לוודא אם הדבר מצוין בתעודת כושר הטיסה של כלי הטיס או באישור המנהל.")]), !inp.vlos]); }
     // כללי ב-09 החלים על כל הפעלה/סגירה — כל כלל בשורה נפרדת, בלי לחשב עבור המבקש אם נדרשת סגירה או אם חל פטור
     { const shown = RULE_ROWS.map(([id, title]) => ({ r: rule09(data, id), title })).filter(x => x.r);
       shown.forEach(x => rows.push([x.title, x.r.ref, quote(x.r.text)]));
@@ -257,11 +272,11 @@
     const matches = matchUnmapped(data.inpa && data.inpa.unmapped, res.osmProtected.filter(p => p.d <= R + th.near_zone_m));
     const nLines = n_in.map(z => zoneLine(z, "חפיפה")).concat(n_near.map(z => zoneLine(z, "בקרבת הסגירה")),
       matches.map(m => "<b>אתר בנספח ה׳ ללא גבולות בקובץ, שזוהה לפי שם ב-OpenStreetMap:</b> " + E(m.site.id + " ״" + m.site.name + "״ (" + m.osm.name + ", " + C.fmtDist(m.osm.d) + ")")));
-    rows.push(["שמורות טבע וגנים לאומיים", (data.inpa && data.inpa.edition) || "", numbered(nLines.length ? nLines : ["אין שמורת טבע או גן לאומי בחפיפה לסגירה או בטווח " + C.fmtDist(R + th.near_zone_m) + " " + FROMTO(res) + "."])]);
+    rows.push(["שמורות טבע וגנים לאומיים", (data.inpa && data.inpa.edition) || "", numbered(nLines.length ? nLines : ["אין שמורת טבע או גן לאומי בחפיפה לסגירה או בטווח " + C.fmtDist(R + th.near_zone_m) + " " + FROMTO(res) + "."]), nLines.length > 0]);
     // מנחתים חקלאיים
     const ag = res.agri;
     rows.push(["מנחתים חקלאיים", (data.agri && data.agri.edition) || "",
-      ag.length ? (ag[0].d - R <= (th.agri_near_m || 3000) ? "<b>בקרבת הסגירה:</b> " : "אין בסביבה. ") + "הקרוב ביותר: " + E(ag[0].name) + " (" + E(ag[0].ops.join(" / ")) + "), " + C.fmtDist(ag[0].d) + "." : "אין נתונים."]);
+      ag.length ? (ag[0].d - R <= (th.agri_near_m || 3000) ? "<b>בקרבת הסגירה:</b> " : "אין בסביבה. ") + "הקרוב ביותר: " + E(ag[0].name) + " (" + E(ag[0].ops.join(" / ")) + "), " + C.fmtDist(ag[0].d) + "." : "אין נתונים.", ag.length > 0 && ag[0].d - R <= (th.agri_near_m || 3000)]);
     // סריקת סביבה: כותרת מודגשת ואחריה פריט בשורה (הפריטים ממוספרים כבר לפי מספר המפה), שורת בלון אם יש, ושורה אפורה אחרונה עם היקף הסריקה
     const osmBase = data.near && data.near.osm3s && data.near.osm3s.timestamp_osm_base;
     const siteR = R + th.site_near_m;
@@ -272,7 +287,7 @@
         group("בקרבת האזור (עד " + RW2(res) + "):", res.nearScan.ring, "אין."),
         group("אתרים ותשתיות נוספים (עד " + C.fmtDist(siteR) + " " + FROMTO(res) + "):", res.nearScan.near, "אין."),
         balloons.length ? "<b>בלון:</b> " + E(balloons.map(i => i.title + " — " + dLabel(i.d)).join("; ")) + ". גובה העלאה, שעות הפעלה ואופן העיגון אינם מופיעים ב-OpenStreetMap — יש לוודא מול מפעיל הבלון." : "",
-        muted("(מכשולים — עד " + C.fmtDist(2 * R) + " " + FROMTO(res) + ": מגדלים, תרנים, ארובות, עגורנים, קווי ועמודי חשמל, תחנות משנה, רכבלים, מבנים בגובה 20 מ׳ ומעלה או 6 קומות ומעלה. אתרים ותשתיות — עד " + C.fmtDist(siteR) + ": תשתיות שדה תעופה ומנחתים, אזורים צבאיים, כבישים מהירים/ראשיים, מסילות, בתי חולים, בתי סוהר, משטרה, אצטדיונים.)")].filter(Boolean).join("<br>")]);
+        muted("(מכשולים — עד " + C.fmtDist(2 * R) + " " + FROMTO(res) + ": מגדלים, תרנים, ארובות, עגורנים, קווי ועמודי חשמל, תחנות משנה, רכבלים, מבנים בגובה 20 מ׳ ומעלה או 6 קומות ומעלה. אתרים ותשתיות — עד " + C.fmtDist(siteR) + ": תשתיות שדה תעופה ומנחתים, אזורים צבאיים, כבישים מהירים/ראשיים, מסילות, בתי חולים, בתי סוהר, משטרה, אצטדיונים.)")].filter(Boolean).join("<br>"), balloons.length > 0]);   // חריג: רק בלון (המערכת אינה יכולה לדעת גובה/שעות — יש לוודא מול המפעיל); שאר הפריטים כבר בשדה 8 בטופס
     // מכשולים שידועים למבקש: הצלבה מול סריקת הסביבה לפי מילים בלבד (בלי מיקום) — פריט שלא נמצא מוצג למבקש כדי שיוסיף אותו ידנית
     { const KO_CAP = 5, list = (arr, f) => arr.slice(0, KO_CAP).map(f).join("; ") + (arr.length > KO_CAP ? "; ועוד " + (arr.length - KO_CAP) : "");
       const km = C.matchKnownObstacles(inp.knownObstacles, res.nearScan);
@@ -284,15 +299,15 @@
         return head + "לא נמצא בסריקה (מכשולים נסרקים עד " + C.fmtDist(2 * R) + " " + FROMTO(res) + " ואתרים עד " + C.fmtDist(siteR) + "). ייתכן שאינו ממופה ב-OpenStreetMap או שהוא מחוץ לטווח; אם הוא בטווח, יש להוסיפו ידנית בסעיף ״סקירה אנושית ותוספות״.";
       });
       rows.push(["מכשולים שידועים למבקש", "הוזן ע״י המבקש; הצלבה מול סריקת הסביבה (לפי מילים בלבד)",
-        km.length ? koLines.join("<br>") + "<br>" + muted("ההצלבה לפי מילים בלבד, בלי מיקום — אינה תחליף לסימון ידני.") : "המבקש לא הזין מכשולים נוספים."]); }
+        km.length ? koLines.join("<br>") + "<br>" + muted("ההצלבה לפי מילים בלבד, בלי מיקום — אינה תחליף לסימון ידני.") : "המבקש לא הזין מכשולים נוספים.", km.some(k => !k.found.length && !k.census.length)]); }
     // שדות תעופה — כל שדה/מנחת בשורה
     const af = res.airfields.filter(a => a.type === "aerodrome").slice(0, 3), hp = res.airfields.filter(a => a.type !== "aerodrome").slice(0, 2);
     rows.push(["שדות תעופה ומנחתים בסביבה (עד " + C.fmtDist(th.airfield_scan_m) + (isRoute(res) ? " מציר הנתיב" : "") + ")", "OpenStreetMap",
       numbered((af.length ? af.map(a => "<b>שדה תעופה:</b> " + E((a.name || "ללא שם") + (a.icao ? " (" + a.icao + ")" : "") + " — " + C.fmtDist(a.d))) : ["שדות תעופה: אין בטווח."])
-        .concat(hp.map(a => "<b>מנחת מסוקים:</b> " + E((a.name || "ללא שם") + " — " + C.fmtDist(a.d)))))]);
+        .concat(hp.map(a => "<b>מנחת מסוקים:</b> " + E((a.name || "ללא שם") + " — " + C.fmtDist(a.d))))), res.airfields.some(a => a.d <= R + (th.airfield_near_m || 1000))]);
     // גבולות
     rows.push(["קרבה לגבול מדינה (פמ״ת א-17 סעיף 4)", "OpenStreetMap",
-      res.borders.length ? numbered(res.borders.map(b => E("גבול " + b.name + ": " + C.fmtDist(b.d) + " " + FROM(res) + " (מגבלה: " + b.km + " ק״מ) — " + (b.violates ? "הסגירה נכנסת לרצועה" : "הסגירה מחוץ לרצועה") + "."))) : "אין גבול מצרים/סוריה/לבנון בטווח " + C.fmtDist(res.borderScanM || th.border_scan_m) + "."]);
+      res.borders.length ? numbered(res.borders.map(b => E("גבול " + b.name + ": " + C.fmtDist(b.d) + " " + FROM(res) + " (מגבלה: " + b.km + " ק״מ) — " + (b.violates ? "הסגירה נכנסת לרצועה" : "הסגירה מחוץ לרצועה") + "."))) : "אין גבול מצרים/סוריה/לבנון בטווח " + C.fmtDist(res.borderScanM || th.border_scan_m) + ".", res.borders.some(b => b.violates)]);
     // נוטמים: סגירות אוויריות עד notam_near_m מקצה הסגירה; מכשולים שפורסמו בנוטם עד site_near_m — שורה לנוטם
     const fetched = data.notamFetchedIso ? data.notamFetchedIso.replace("T", " ").slice(0, 16) + " UTC" : "";
     const nh = res.notams.hits, nob = res.notams.obstacles || [], ex = res.notams.excluded || [];
@@ -308,9 +323,11 @@
     rows.push(["סגירות אוויריות בנוטמים (עד " + C.fmtDist(th.notam_near_m) + " מקצה הסגירה) ומכשולים שפורסמו", "נוטמים שנמשכו " + fetched,
       numbered((nh.length ? nh.map(n => line(n)) : ["אין סגירה אווירית בתוקף בחלון הפעילות במרחק עד " + C.fmtDist(th.notam_near_m) + " מקצה הסגירה."])
         .concat(nob.length ? nob.map(n => line(n, "מכשול שפורסם בנוטם")) : ["מכשולים שפורסמו בנוטם עד " + C.fmtDist(th.site_near_m) + " מקצה הסגירה: אין."],
-          exParts.length ? [muted("לא נכללו (אינם סגירה אווירית בטווח): " + E(exParts.join(" · ")) + ".")] : []))]);
+          exParts.length ? [muted("לא נכללו (אינם סגירה אווירית בטווח): " + E(exParts.join(" · ")) + ".")] : [])), nh.length + nob.length > 0]);
     return rows;
   }
+  // buildChecks: שלושה איברים לשורה, כמו תמיד (הבדיקות והמודל המלא לא רואים את דגל החריג); buildChecksX: אותן שורות עם הדגל כאיבר רביעי — רק docxModel עם exceptionsOnly משתמש בו
+  const buildChecks = (res, data, cfg) => buildChecksX(res, data, cfg).map(r => r.slice(0, 3));
 
   /* ---------- דוח כיסוי: מה נסרק ומה נמצא (מצאי מלא), כולל מה שלא נכנס לטופס ---------- */
   function buildCoverage(res, data, cfg) {
@@ -353,10 +370,31 @@
 
   /* ---------- שם קובץ, הגשה, ומודל ל-Word ---------- */
   const safeName = (t, n) => String(t || "").replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ").replace(/\s+/g, " ").trim().slice(0, n || 80);
-  // "<שם המיקום> — <תאריך הפעילות>" (התיקייה/הקובץ בדרייב)
-  function fileBase(res) {
+  /* שם הבסיס של כל קובץ ותיקייה שנבנים מהבקשה (Word, KML, תמונות, נתוני הבקשה, ZIP, טיוטת מייל, טופס תיאומים, נוהל סיכונים, תיקיית הדרייב):
+     "<שם המבקש> - <מקום> - <תאריך הבקשה dd.mm.yy>", למשל "איציק בן שבת - חיפה - 25.12.26". מפריד: מקף רגיל עם רווחים משני צדדיו.
+     התאריך הוא יום עריכת הבקשה (היום, שעון ישראל) — לא יום הפעילות. ui.js קובע אותו פעם אחת לכל בקשה (S.bk.day), ולכן שמירה חוזרת של אותה בקשה נשארת באותו שם גם אחרי חצות.
+     אורך: השם עד 30 תווים והמקום עד 36, כך שהשם המלא עם הסיומת הארוכה ביותר (״ — טופס תיאומים ואישורים״) נשאר מתחת לתקרת השרת לשם קובץ (110 תווים לפני הסיומת) ומקבל גם את הסיומת ״ — נתוני הבקשה.json״ שהשרת מזהה */
+  const WHO_MAX = 30, PLACE_MAX = 36, WHO_FALLBACK = "ללא שם", PLACE_FALLBACK = "ללא מקום", SEP = " - ";
+  const HIDDEN_RE = /[\u00ad\u034f\u061c\u180e\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\ufff9-\ufffc]/g;   // תווי עיצוב בלתי נראים (כיווניות, רוחב אפס, מקף רך): השרת מסיר אותם, והדף מסיר אותם קודם כדי שהשם יהיה זהה
+  // חלק אחד של השם: בלי תווים שדרייב/הדיסק דוחים (safeName), בלי בלתי נראים, נחתך לפי תווים (לא באמצע זוג חלופי) ובלי נקודות/רווחים בקצוות
+  const nameBit = (t, n) => Array.from(safeName(String(t == null ? "" : t).replace(HIDDEN_RE, " "), 400)).slice(0, n).join("").replace(/^[\s.]+|[\s.]+$/g, "");
+  // שם החשבון המחובר כשאין שם מבקש בטופס: בלי החלק שאחרי @ (כתובת מייל אינה שם קובץ)
+  const loginBit = t => nameBit(String(t == null ? "" : t).split("@")[0], WHO_MAX);
+  const ymdOk = s => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(s || "")); return m && +m[2] >= 1 && +m[2] <= 12 && +m[3] >= 1 && +m[3] <= 31 ? m : null; };
+  // "2026-12-25" ← "25.12.26" (YYYY-MM-DD ל-dd.mm.yy)
+  const dayLabel = ymd => { const m = ymdOk(ymd); return m ? m[3] + "." + m[2] + "." + m[1].slice(2) : ""; };
+  // o: {who: שם מבקש שנקבע בדף (גובר על שם הבקשה), login: שם החשבון המחובר (כשאין שם מבקש), day: YYYY-MM-DD תאריך הבקשה (ברירת מחדל: היום בשעון ישראל), now: Date}
+  function baseParts(res, o) {
+    o = o || {};
+    const inp = (res && res.inp) || {};
+    const day = ymdOk(o.day) ? o.day : C.ilToday(o.now instanceof Date ? o.now : new Date());
+    return { who: nameBit(o.who, WHO_MAX) || nameBit(inp.requesterName, WHO_MAX) || loginBit(o.login) || WHO_FALLBACK, place: nameBit(inp.siteName, PLACE_MAX) || PLACE_FALLBACK, day, dayText: dayLabel(day) };
+  }
+  function fileBase(res, o) { const p = baseParts(res, o); return p.who + SEP + p.place + SEP + p.dayText; }
+  // מפתח הכפילות בשרת (saveBegin twin): "<מקום> — <תאריך הפעילות>" — כמו שם הבסיס עד היום, בלי שם המבקש ובלי תאריך הבקשה. השרת משווה בו בקשות של אותו מבקש שכבר נשלחו חי (בקשה שנוצרה מחדש אחרי רענון הדף), ולכן הוא חייב להישאר לפי המקום והפעילות
+  function twinKey(res) {
     const a = C.parseDate(res.inp.dateFrom), b = C.parseDate(res.inp.dateTo);
-    return safeName(res.inp.siteName, 48) + " — " + C.ddmmyyyy(a) + (res.inp.dateTo !== res.inp.dateFrom ? " עד " + C.ddmmyyyy(b) : "");
+    return safeName(res.inp.siteName, 48) + " — " + (a ? C.ddmmyyyy(a) : "") + (res.inp.dateTo !== res.inp.dateFrom && b ? " עד " + C.ddmmyyyy(b) : "");
   }
   function submissionHtml(res, cfg, data) {
     const wd = res.workingDays, r78 = rule09(data, "7ח");
@@ -399,15 +437,17 @@
   // o: {images:{aerial,street,overview,region} (כל אחד {bytes,w,h} או null), providerName, providerNames:{aerial,street,overview,region}, includeChecks, draft, review (טקסט), creator, adv (תצוגה מתקדמת של המבקש: true = סעיף ההגשה המלא; אחרת סיכום קצר),
   //     advisories (מערך ReqAdvisory.compute) ו-advisoryAck ({id:true}) — שורות ״הודעות ותזכורות לידיעת המבקש״ בסוף דף הבדיקות (advisoryRows),
   //     parties (שלב ב׳: מערך שורות ReqParties — עמוד "דיווח לגורמים נוספים" אחרי התמונות ולפני דף הבדיקות; [] = עמוד עם "לא נמצאו גורמים"), partiesDropped (מספר שורות שנחתכו בתקרה), partiesFailed (בניית הרשימה נכשלה)}
+  // שדה 8 שיש בו יותר מ-F8_SPLIT_LINES שורות (הרבה אזורים ופריטים; כל פרט בשורה משלו) לא נכנס בשארית עמוד 1 — כשהשורה "לא נשברת" היא נדחית כולה לעמוד 2 ועמוד 1 נשאר ריק למחצה. לכן שורה ארוכה מותר לה להישבר בין עמודים (כמו בנתיב); קצרה — נשארת שלמה כמו תמיד
+  const F8_SPLIT_LINES = 40;
   function docxModel(res, data, cfg, o) {
     o = o || {};
     const inp = res.inp, now = o.now || new Date(), pn = o.providerNames || {}, sub = submissionSection(res, cfg, data, o.adv);
     const prov = (k, dflt) => { const p = pn[k] != null ? pn[k] : dflt; return p ? " — " + p : ""; };
     const model = {
-      docTitle: "בקשה לסגירה אווירית — " + fileBase(res), creator: o.creator || orgName(inp),
+      docTitle: "בקשה לסגירה אווירית — " + ((typeof o.base === "string" && safeName(o.base, 120)) || fileBase(res, o)), creator: o.creator || orgName(inp),   // o.base: שם הבסיס שנקבע בדף (ui.js baseName) — אותו שם כמו הקובץ; בלעדיו שם לפי הבקשה (ובדיקות)
       title: "פמ״ת פנים ארצי א-11 — נספח ג׳", subtitle: "טופס בקשה לסגירה אווירית",
       draftText: o.draft ? "טיוטה — לא מוכן לשליחה: " + o.draft : "",
-      rows: buildForm(res, cfg).map(r => (isRoute(res) && r.n === 8 ? { n: r.n, label: r.label, sub: r.sub, html: r.html, split: true, cls: "f8route" } : { n: r.n, label: r.label, sub: r.sub, html: r.html })),   // נתיב: שורת שדה 8 ארוכה ולכן מותר לה להישבר בין עמודים (split: Word) ומקבלת class ‏f8route (מסך/הדפסה); במעגל השורה כמו תמיד
+      rows: buildForm(res, cfg).map(r => (isRoute(res) && r.n === 8 ? { n: r.n, label: r.label, sub: r.sub, html: r.html, split: true, cls: "f8route" } : r.n === 8 && r.html.split("<br>").length > F8_SPLIT_LINES ? { n: r.n, label: r.label, sub: r.sub, html: r.html, split: true } : { n: r.n, label: r.label, sub: r.sub, html: r.html })),   // נתיב: שורת שדה 8 ארוכה ולכן מותר לה להישבר בין עמודים (split: Word) ומקבלת class ‏f8route (מסך/הדפסה)
       attachLine: attachmentsLine(),
       mailLine: "*את הבקשה יש להגיש לכתובות המייל: " + cfg.mail.to.join(", "),
       formFooter: cfg.form + " · הופק " + now.toLocaleDateString("he-IL"),
@@ -421,7 +461,7 @@
       includeChecks: !!o.includeChecks,
       checkPoint: C.dmsLat(inp.lat) + " " + C.dmsLon(inp.lon) + " · ירוק: " + res.R + " מ׳ · כתום: עד " + 2 * res.R + " מ׳ · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)",
       visitNote: visitNoteHtml(res),
-      checks: buildChecks(res, data, cfg).map(r => [r[0], r[1], r[2]]).concat(advisoryRows(o, cfg, data)),
+      checks: (o.exceptionsOnly ? buildChecksX(res, data, cfg).filter(r => r[3]) : buildChecks(res, data, cfg)).map(r => [r[0], r[1], r[2]]).concat(advisoryRows(o, cfg, data), o.exceptionsOnly && Array.isArray(o.soraRows) ? o.soraRows.map(r => [r[0], r[1], r[2]]) : []),   // exceptionsOnly: רק שורות מסומנות כחריג (איבר רביעי true ב-buildChecks) + הודעות + חריג SORA
       coverage: (function () { const c = buildCoverage(res, data, cfg); return { groups: c.groups, censusOnly: c.censusOnly.map(i => ({ title: i.title, dist: dLabel(i.d) })), censusMore: c.censusMore }; })(),
       dayNightHead: ["תאריך", "זריחה", "שקיעה", "שעות יום בחלון", "שעות לילה בחלון"],
       dayNight: res.sun.map(r => ["יום " + r.dayName + " " + C.ddmmyyyy(r.date), r.sunrise, r.sunset, C.fmtHM(r.dayMin), C.fmtHM(r.nightMin)]),
@@ -435,6 +475,12 @@
       // שלוש שורות (\n; docx.js מפצל לפסקאות): סיכום בעברית, ואז התחלה וסוף — כל אחת מסתיימת בגוש לטיני אחד (P1/P5 ונ.צ.) בלי סוגריים ובלי מפריד אחריו, כי ב-Word מפריד או סוגר שאחרי ריצה לטינית נכנס לתוכה והשורה מתהפכת
       model.checkPoint = "נתיב: " + a.pts.length + " נקודות · אורך " + routeKm(res) + " ק״מ · ירוק: " + res.R + " מ׳ מכל צד של הציר · כתום: עד " + 2 * res.R + " מ׳ מהציר · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)\nהתחלה: P1 " + dmsText(a.pts[0]) + "\nסוף: P" + a.pts.length + " " + dmsText(last);
       model.pointHeading = "הנתיב"; model.itemsDistHead = "מרחק מהציר";
+    }
+    // דף הבדיקות כ״חריגים בלבד״ (ui.js): בלי הנקודה, המצאי, יום/לילה וסעיף ההגשה — רק מה שדורש תשומת לב, ושורת הסתייגות כללית אחת. בלי חריגים ← checksNone: אין דף בדיקות כלל (docx.js) ובמסך שורה אחת ״אין ממצאים״
+    if (o.exceptionsOnly) {
+      model.exceptionsOnly = true; model.coverage = null; model.dayNight = []; model.summary = []; model.submission = ""; model.submissionHead = "";
+      model.checksHead = "חריגים שנמצאו"; model.checksCaveat = CHECKS_CAVEAT;
+      model.checksNone = !(model.checks.length || model.visitNote);   // ״אישור סקירה אנושית״ לבדו אינו סיבה לדף
     }
     if (o.markChecks) model.markChecks = true;   // ui.js: דף הבדיקות שב-Word מסומן בצבע ל"למחיקה לפני שליחה" + תזכורת בראש המסמך (docx.js). בלי האפשרות — המודל והקובץ כמו קודם
     // הכביש הקרוב ביותר (best-effort; נמדד כמו שאר הפריטים — מהנקודה / מציר הנתיב). נכנס למודל רק כשנמצא, כך שמודל בלי כביש זהה לקודם
@@ -539,12 +585,12 @@
   }
 
   /* ---------- דוח "בדיקה חוזרת" (Word נפרד; לא מצורף לבקשה שנשלחה למודיעין טיס) ---------- */
-  // since = ReqRecheck.sinceModel(diff, ctx) (טקסט רגיל; שורות עודפות ב-rest). מחזיר מודל ל-ReqDocx.buildRecheck, או null כשהדגל כבוי / המודול לא נטען / אין מודל.
+  // since = ReqRecheck.sinceModel(diff, ctx) (טקסט רגיל; שורות עודפות ב-rest). מחזיר מודל ל-ReqDocx.buildRecheck, או null כשהדגל כבוי / המודול לא נטען / אין מודל. o.name = שם הבקשה השמורה (שם תיקיית הבקשה בדרייב: מבקש - מקום - תאריך) — זהות הבקשה בדוח; בלעדיו שם לפי נתוני הבקשה (המקום ויום ה-now/o.day, ובלי שם המבקש: הדוח אינו לוקח אותו מקלט הניתוח — o.login = שם החשבון, ואחרת ״ללא שם״).
   // דף הבדיקות העדכני מצורף (o.includeChecks !== false) בלי סעיף ההגשה ובלי אישור הסקירה — הם שייכים לבקשה עצמה. o: {now, includeChecks, creator}
   function recheckDocxModel(res, data, cfg, since, o) {
     const RC = lazy("recheck"); if (!RC || typeof RC.enabled !== "function" || !RC.enabled(cfg) || !since || typeof since !== "object") return null;
     o = o || {};
-    const inp = res.inp, now = o.now || new Date(), STR = RC.STR || {}, name = fileBase(res), b = since.banner || {}, cap = (RC.LIMITS && RC.LIMITS.rowsWord) || 100;
+    const inp = res.inp, now = o.now || new Date(), STR = RC.STR || {}, name = (typeof o.name === "string" ? safeName(o.name, 120) : "") || fileBase({ inp: Object.assign({}, inp, { requesterName: "" }) }, o), b = since.banner || {}, cap = (RC.LIMITS && RC.LIMITS.rowsWord) || 100;
     const base = docxModel(res, data, cfg, { now, includeChecks: true, creator: o.creator });   // שדות דף הבדיקות (לא כולל parties: לא הועבר)
     const rc = {
       banner: [{ t: b.text, b: true, size: 26 }].concat(b.sub ? [{ t: b.sub, b: true, size: 22 }] : [], b.resend ? [{ t: b.resend, size: 20 }] : []),
@@ -632,7 +678,7 @@
   /* ---------- מייל ---------- */
   // נוסח קצר בנקודות: כל הפרטים כבר בטופס ה-Word המצורף, ולכן במייל רק העיקר. שורות הנקודות פותחות ב-"• " (חוזה מול השרת: הוא בונה מהן רשימה ב-htmlBody RTL; בלי שורות כאלה הגוף מוצג כפסקאות)
   // opts (שלב ב׳, אופציונלי): parties = שורות הגורמים (או סיכום {total, done}) — שורת "• דיווח לגורמים נוספים: …" אחרי שורת הסגירה, רק כשיש גורמים והדגל פעיל;
-  // update = {sentAt} — שליחה מחדש כעדכון אחרי בדיקה חוזרת (mailUpdate). בלי opts (או עם דגלים כבויים) המייל זהה לשלב א׳
+  // update = {sentAt} — שליחה מחדש כעדכון אחרי בדיקה חוזרת (mailUpdate); sora = נוהל הסיכונים (SORA 2.5) מצורף לבקשה — שורת המצורפים מציינת אותו (ui.js מעביר רק כשהקובץ באמת בחבילה). טופס התיאומים למטיס אינו מוזכר לעולם: הוא אינו נשלח. בלי opts (או עם דגלים כבויים) המייל זהה לשלב א׳
   function mail(res, cfg, opts) {
     opts = opts || {};
     const inp = res.inp, a = C.parseDate(inp.dateFrom), b = C.parseDate(inp.dateTo);
@@ -648,7 +694,7 @@
       "• מיקום: " + inp.siteName,
       "• מועד: " + dates + (inp.dateFrom === inp.dateTo ? "" : ", בכל יום") + " " + win + " (שעון מקומי)",
       "• סגירה: " + (isRoute(res) ? "נתיב באורך " + C.fmtDist(res.area.lengthM) + " (" + res.area.pts.length + " נקודות), רוחב " + res.R + " מטר מכל צד של הציר" : "מעגל ברדיוס " + res.R + " מטר") + " · גובה " + res.ft.toFixed(1) + " רגל (" + C.trimNum(inp.heightM, 2) + " מטר) מעפ״ש (AGL)"].concat(partiesBullet ? ["• " + partiesBullet] : [], [""], [
-      "קבצים מצורפים: טופס הבקשה (Word), קובץ KML וארבע תמונות מפה — תצ״א ומפת רחובות בתקריב, הדמיה וסימונים במבט כללי ומפת אזור מרוחקת.",
+      "קבצים מצורפים: טופס הבקשה (Word), קובץ KML וארבע תמונות מפה — תצ״א ומפת רחובות בתקריב, הדמיה וסימונים במבט כללי ומפת אזור מרוחקת" + (opts.sora ? ", וכן נוהל סיכונים (SORA 2.5)." : "."),
       "כל הפרטים — בטופס המצורף.", "",
       "בברכה,", inp.requesterName, orgName(inp)
     ]);
@@ -709,6 +755,6 @@
     return u === m ? m : Object.assign({}, u, { subject: m.subject, subjectFull: u.subject });
   }
 
-  return { isRoute, routeCorners, routeF8Head, fileBase, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, eml, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
+  return { isRoute, routeCorners, routeF8Head, fileBase, baseParts, twinKey, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, eml, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
     partiesPage, partiesHtml, partiesMailLine, advisoryRows, recheckDocxModel, mailUpdate };
 });
