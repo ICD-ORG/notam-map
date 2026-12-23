@@ -41,12 +41,12 @@ test("index.html: גרסאות הסקריפטים הוקפצו (ui 18, recheck 3
 
 /* ============ ui.js: חיווט ============ */
 test("ui.js: מצב — S.areaKind (מעגל כברירת מחדל) ו-S.route.pts; readInputs מעגל נשאר האובייקט כמות שהוא, ונתיב מוחלף ב-routeShape; scanKeyOf עם שני ענפים ובו שורת המעגל כלשונה", () => {
-  assert.match(ui, /driveTry: -1, saved: null, areaKind: "circle", route: \{ pts: \[\] \}, adv: \[\], advAck: \{\}, advKey: "" \};/);
+  assert.match(ui, /driveTry: -1, saved: null, areaKind: "circle", route: \{ pts: \[\], cuts: \[\], starts: \[\], pend: \[\], erase: false, eraseA: null, undo: \[\] \}, adv: \[\], advAck: \{\}, advKey: "" \};/);
   const ri = fnSrc("readInputs");
   assert.ok(ri.includes('const inp = {\n      lat: c.lat, lon: c.lon, radius: parseFloat($("radius").value), heightM: parseFloat($("height").value),') && /\};\n    return routeMode\(\) \? routeShape\(inp\) : inp;/.test(ri), "מעגל: אותו אובייקט, בלי מפתח area (גם לא undefined)");
   const rs = fnSrc("routeShape");
   assert.ok(/k === "radius"\) o\.area = area/.test(rs) && /k === "lat"\) o\.lat = an\[0\]/.test(rs) && /k === "lon"\) o\.lon = an\[1\]/.test(rs), "area במקום radius (אותו מקום), lat/lon = העוגן");
-  assert.ok(ui.includes('JSON.stringify([i.lat, i.lon, i.radius, i.heightM, i.dateFrom, i.dateTo, i.timeFrom, i.timeTo])') && /const scanKeyOf = i => \(i\.area \? JSON\.stringify\(\["route", i\.area\.pts, i\.area\.halfWidth, i\.heightM,/.test(ui), "מפתח הסריקה: הנקודות והרוחב לנתיב; שורת המעגל כלשונה");
+  assert.ok(ui.includes('JSON.stringify([i.lat, i.lon, i.radius, i.heightM, i.dateFrom, i.dateTo, i.timeFrom, i.timeTo])') && /const scanKeyOf = i => \(i\.area \? JSON\.stringify\(\[i\.area\.kind === "poly" \? "poly" : "route", i\.area\.pts, i\.area\.halfWidth, i\.heightM,/.test(ui), "מפתח הסריקה: הנקודות והרוחב לנתיב; שורת המעגל כלשונה");
   assert.ok(ui.includes("const scanKey = () => scanKeyOf(readInputs());") && /S\.res = res; S\.scanKey = scanKeyOf\(inp0\);/.test(ui), "הקריאות הקיימות ללא שינוי");
 });
 
@@ -80,10 +80,10 @@ test("ui.js: המפה — לחיצה מוסיפה נקודה אחרי בחירת
   assert.ok(/if \(S\.pick\) \{[^\n]*return; \}\n\s*if \(routeMode\(\)\) \{ const w = e\.latlng\.wrap\(\); addRoutePoint\(w\.lat, w\.lng, e\); return; \}[^\n]*\n\s*const moved = setCenter\(e\.latlng\.lat, e\.latlng\.lng, false\);\n\s*showHitsAt\(e\.latlng, moved\);/.test(im), "S.pick קודם; בנתיב אין כרטיס לחיצה ולא setCenter");
   assert.match(fnSrc("drawCircles"), /^function drawCircles\(\) \{\n    if \(routeMode\(\) \|\| !S\.lf\.m \|\| !S\.center\) return;/);
   const sk = fnSrc("setAreaKind");
-  for (const frag of ["S.areaKind = route ? \"route\" : \"circle\"", '$("akRoute").checked = route', '["coordBox", "radiusBox"].forEach(id => { $(id).hidden = route; })', '["hwBox", "routeBox", "routeBar"].forEach(id => { $(id).hidden = !route; })', "m.doubleClickZoom.disable()", "m.doubleClickZoom.enable()", 'classList.toggle("routeMode", route)', "m.removeLayer(l)", "l.addTo(m)", "if (!route) drawCircles();", "if (!quiet) { closeCard(); onScanInputChange(); scheduleLayerUpdate(); }", "routeLim().maxPts"]) assert.ok(sk.includes(frag), "setAreaKind: " + frag);
+  for (const frag of ["S.areaKind = poly ? \"poly\" : route ? \"route\" : \"circle\"", '$("akRoute").checked = route', '$("akPoly").checked = poly', '["coordBox", "radiusBox"].forEach(id => { $(id).hidden = area; })', '["hwBox", "routeBox", "routeBar"].forEach(id => { $(id).hidden = !area; })', "m.doubleClickZoom.disable()", "m.doubleClickZoom.enable()", 'classList.toggle("routeMode", area)', "m.removeLayer(l)", "l.addTo(m)", "if (!area) drawCircles();", "if (!quiet) { closeCard(); onScanInputChange(); scheduleLayerUpdate(); }", "routeLim().maxPts"]) assert.ok(sk.includes(frag), "setAreaKind: " + frag);
   const dr = fnSrc("drawRoute");
   assert.ok(/draggable: true/.test(dr) && /mk\.on\("drag"/.test(dr) && /mk\.on\("dragend"/.test(dr) && /mk\.on\("contextmenu"/.test(dr) && !/dblclick/.test(dr.replace(/\/\/[^\n]*/g, "")), "גרירה חיה + שמירה בסיום; לחיצה כפולה לא מוחקת (היא נוחתת על הסמן שזה עתה נוסף)");
-  assert.ok(/C\.corridorRing\(a, 1\)\.ring/.test(dr) && /C\.corridorRing\(a, 2\)/.test(dr) && /g2 = r2\.simple \? r2\.ring : null/.test(dr), "אותו פוליגון כמו בשדה 8: ירוק (1) וכתום (2); הכתום מושמט כשהטבעת הכפולה אינה פשוטה");
+  assert.ok(/C\.corridorRings\(a, 1\)\.map\(r => r\.ring\)/.test(dr) && /C\.corridorRings\(a, 2\)/.test(dr) && /g2 = r2\.every\(r => r\.simple\) \? r2\.map\(r => r\.ring\)/.test(dr), "אותו פוליגון כמו בשדה 8: ירוק (1) וכתום (2); הכתום מושמט כשהטבעת הכפולה אינה פשוטה");
   assert.ok((ui.match(/interactive: false/g) || []).length >= 5, "שכבות הנתיב אינן בולעות לחיצה");
   assert.ok(/#22c55e/.test(dr + fnSrc("routeLayers")) && /#ff9500/.test(fnSrc("routeLayers")), "אותם צבעים כמו המעגלים");
   assert.match(fnSrc("drawRoute"), /try \{[\s\S]*catch \(e\) \{ try \{ console\.error\("\[route\] drawRoute", e\); \}/, "כשל בציור לא זורק ללחיצה");
@@ -91,12 +91,12 @@ test("ui.js: המפה — לחיצה מוסיפה נקודה אחרי בחירת
 
 test("ui.js: עריכת הנתיב — תקרת נקודות מההגדרות עם הודעה גלויה, מינימום מטר מהנקודה הקודמת, עיגול ל-6 ספרות, הדבקה ״הכול או כלום״, וכל שינוי עובר routeChanged (ציור, רשימה, ישן, פס)", () => {
   const ar = fnSrc("addRoutePoint");
-  assert.ok(/pts\.length >= lim\.maxPts\) \{ routeMsg\("הנתיב מוגבל ל-" \+ lim\.maxPts \+ " נקודות — מחקו נקודה כדי להוסיף\."\); return false; \}/.test(ar) && /lengthM < 1\) \{ routeMsg\(/.test(ar) && /round6\(lat\), round6\(lon\)/.test(ar), "תקרה בהודעה (לא נעלמת בשקט), מטר, 6 ספרות");
+  assert.ok(/pts\.length >= ptLimit\(\)\) \{ routeMsg\(polyMode\(\) \? "הפוליגון מוגבל ל-" \+ ptLimit\(\) \+ " פינות — מחקו פינה כדי להוסיף\." : "הנתיב מוגבל ל-" \+ lim\.maxPts \+ " נקודות — מחקו נקודה כדי להוסיף\."\); return false; \}/.test(ar) && /lengthM < 1\) \{ routeMsg\(/.test(ar) && /round6\(lat\), round6\(lon\)/.test(ar), "תקרה בהודעה (לא נעלמת בשקט), מטר, 6 ספרות");
   const rc = fnSrc("routeChanged");
   assert.ok(rc.includes("closeCard();") && rc.includes("drawRoute(); renderRouteList(); routeInfoLine();") && rc.includes("onScanInputChange(); scheduleLayerUpdate();"), "שינוי נתיב: ציור, רשימה, מידע, ישן ופס");
   for (const f of ["movePoint", "removeRoutePoint", "clearRoute", "setRoute"]) assert.ok(/routeChanged\(/.test(fnSrc(f)), f + " עובר routeChanged");
   const ap = fnSrc("applyRouteText");
-  assert.ok(/r\.bad\.length\) \{[^}]*לא נטען דבר/.test(ap) && /r\.pts\.length > lim\.maxPts\) \{[^}]*לא נטען דבר/.test(ap) && /r\.pts\.length < 2/.test(ap) && /setRoute\(r\.pts, null, true\)/.test(ap), "הדבקה: שורה פגומה / יותר מדי / פחות משתיים ← לא נטען דבר; תקין ← setRoute עם קירוב");
+  assert.ok(/r\.bad\.length\) \{[^}]*לא נטען דבר/.test(ap) && /r\.pts\.length > ptLimit\(\)\) \{[^}]*לא נטען דבר/.test(ap) && /r\.pts\.length < ptMin\(\)/.test(ap) && /setRoute\(r\.pts, null, true\)/.test(ap), "הדבקה: שורה פגומה / יותר מדי / פחות משתיים ← לא נטען דבר; תקין ← setRoute עם קירוב");
   assert.ok(/C\.parseCoordList\(t\)/.test(ap) && /C\.parseCoordInput\(el\.value\)/.test(fnSrc("editRoutePoint")), "אותם מנתחי נ״צ של הליבה");
   assert.match(fnSrc("setRoute"), /S\.route\.pts = C\.roundPts\(pts\);/);
   assert.ok(/mapTitle|lgGreen/.test(fnSrc("setAreaKind")) && /if \(rows\.length === pts\.length\)/.test(fnSrc("renderRouteList")), "הרשימה מתעדכנת במקום כשהמספר זהה (× אחרי עריכה לא הולך לאיבוד)");
@@ -115,7 +115,7 @@ test("ui.js: האזור בהרצה — שאילתות Overpass על הקו הש�
   assert.ok(an.includes("const q = inp.area ? C.buildQueries(inp.lat, inp.lon, inp.area.halfWidth, S.cfg, inp.area) : C.buildQueries(inp.lat, inp.lon, inp.radius, S.cfg), fetchOpts"), "בדיקה חוזרת: אותן שאילתות");
   assert.ok(!/\bS\.res\b/.test(an), "recheckAnalyze עדיין לא נוגע בבקשה שבטופס");
   // מזהה הבקשה (ensureRid) משותף לשמירה בדרייב ולגיבוי; מפתח הבקשה (ridKeyOf) הוא אותו מפתח כמו קודם: בנתיב — הנקודות
-  assert.ok(ui.includes("const ridKeyOf = i0 => i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts]) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);"), "נתיב אחר באותו עוגן ותאריך — תיקייה אחרת");
+  assert.ok(ui.includes("const ridKeyOf = i0 => i0.area ? JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo, i0.area.pts].concat(i0.area.cuts && i0.area.cuts.length ? [i0.area.cuts] : i0.area.starts && i0.area.starts.length ? [i0.area.starts] : [])) : JSON.stringify([i0.lat, i0.lon, i0.dateFrom, i0.dateTo]);"), "נתיב אחר באותו עוגן ותאריך — תיקייה אחרת");
   const er = fnSrc("ensureRid");
   assert.ok(er.includes("const key = ridKeyOf(i0);") && er.includes("if (!S.rid || (S.ridKey && S.ridKey !== key)) S.rid = newRid();") && er.includes("S.ridKey = key;"), "ensureRid: בקשה אחרת (מפתח שונה) — מזהה חדש, אותה בקשה — אותו מזהה");
   const pd = fnSrc("persistToDrive");
@@ -130,9 +130,9 @@ test("ui.js: הרשומה השמורה ושחזורה — inputsForRecord מוח
   assert.ok(/forEach\(k => \{[^\n]*o\[k\] = S\.res\.inp\[k\]; \}\);\n\s*if \(o\.area\) \{ delete o\.lat; delete o\.lon; delete o\.radius; \}/.test(rec) && rec.indexOf("delete o.lat") < rec.indexOf("const rec = {"), "נמחקים לפני בניית הרשומה; area עובר כמות שהוא");
   assert.ok(/return myreqSnapRecord\(rec\);/.test(rec) && rec.indexOf("rec.parties") < rec.indexOf("myreqSnapRecord(rec)"), "השאר כמו תמיד");
   const lb = /function myreqLoadBase\(inp\) \{[^]*?\n  \}\n/.exec(ui)[0];
-  assert.ok(lb.indexOf('setAreaKind(inp.area ? "route" : "circle", true);') > lb.indexOf("clearOutcome();") && lb.indexOf('setAreaKind(inp.area ? "route"') < lb.indexOf('$("height").value = inp.heightM'), "מצב האזור נקבע אחרי איפוס הבקשה ולפני השדות");
+  assert.ok(lb.indexOf('setAreaKind(inp.area ? (inp.area.kind === "poly" ? "poly" : "route") : "circle", true);') > lb.indexOf("clearOutcome();") && lb.indexOf('setAreaKind(inp.area ?') < lb.indexOf('$("height").value = inp.heightM'), "מצב האזור נקבע אחרי איפוס הבקשה ולפני השדות");
   assert.ok(lb.includes('if (!inp.area) $("radius").value = inp.radius;'), "נתיב לא כותב undefined לרדיוס");
-  assert.ok(lb.includes("if (inp.area) setRoute(inp.area.pts, inp.area.halfWidth, true);") && /else \{ dropRoute\(\); \$\("coord"\)\.value = inp\.lat \+ ", " \+ inp\.lon; setCenter\(inp\.lat, inp\.lon, true\); \}/.test(lb), "מעגל: ללא נתיב שנשאר בזיכרון ועם השורות המקוריות");
+  assert.ok(lb.includes("if (inp.area) setRoute(inp.area.pts, inp.area.halfWidth, true, inp.area);") && /else \{ dropRoute\(\); \$\("coord"\)\.value = inp\.lat \+ ", " \+ inp\.lon; setCenter\(inp\.lat, inp\.lon, true\); \}/.test(lb), "מעגל: ללא נתיב שנשאר בזיכרון ועם השורות המקוריות");
   assert.ok(/const c = readInputs\(\); S\.manualKey = c\.lat \+ "," \+ c\.lon;[^\n]*\n\s*if \(c\.area\) S\.manualKey = areaKey\(c\);/.test(lb), "מפתח התוספות לפי הנקודות");
   for (const never of ["reqName", "setRows(", "savePerson", "PERSON_KEY", "contactList", "localStorage"]) assert.ok(!lb.includes(never), never);
   assert.ok(/const myreqInProgress = \(\) => !!S\.res \|\| S\.manual\.length > 0 \|\| S\.route\.pts\.length > 0 \|\|/.test(ui), "נתיב שסומן ועדיין לא הורץ נחשב בקשה בעבודה (אישור לפני החלפה)");
@@ -159,7 +159,7 @@ test("ui.js: איפוס ואתחול — resetPage ו-enterUser מחזירים �
   assert.ok(/const FREE_FIELDS = \["coord", "rtText",/.test(ui), "הטקסט המודבק נמחק עם שאר השדות החופשיים");
   const ini = fnSrc("init");
   assert.ok(/initMap\(\);\n    setAreaKind\("circle", true\);/.test(ini), "מצב ברירת המחדל מכריח את הרדיו (גם כשהדפדפן שחזר אותו)");
-  for (const frag of ['["akCircle", "akRoute"].forEach(id => $(id).addEventListener("change"', '$("halfWidth").addEventListener("input", () => { drawRoute(); routeInfoLine(); onScanInputChange(); });', '$("rtUndo").onclick = undoRoutePoint; $("rtClear").onclick = clearRoute; $("rtApply").onclick = applyRouteText;', '$("routeList").addEventListener("change"', '$("routeList").addEventListener("click"', "setAreaKind, addRoutePoint, removeRoutePoint, undoRoutePoint, clearRoute, setRoute };"]) assert.ok(ini.includes(frag), frag);
+  for (const frag of ['["akCircle", "akRoute", "akPoly"].forEach(id => $(id).addEventListener("change"', '$("halfWidth").addEventListener("input", () => { drawRoute(); routeInfoLine(); onScanInputChange(); });', '$("rtUndo").onclick = undoRoutePoint; $("rtClear").onclick = clearRoute; $("rtApply").onclick = applyRouteText;', '$("erBtn").onclick = toggleErase; $("erUndo").onclick = undoErase;', '$("routeList").addEventListener("change"', '$("routeList").addEventListener("click"', "setAreaKind, addRoutePoint, removeRoutePoint, undoRoutePoint, clearRoute, setRoute };"]) assert.ok(ini.includes(frag), frag);
   const help = Object.fromEntries([...ui.matchAll(/\n    (akTitle|rtUndo|rtClear|rtApply): "([^"]*)"/g)].map(m => [m[1], m[2]])), names = ui.slice(ui.indexOf("const HELP_NAME"), ui.indexOf("const HELP_FIELD"));
   assert.deepEqual(Object.keys(help).sort(), ["akTitle", "rtApply", "rtClear", "rtUndo"]);
   for (const [k, t] of Object.entries(help)) { assert.ok(t.length > 25, k); assert.ok(new RegExp(k + ': "[^"]+"').test(names), "שם נגיש ל-" + k); }
@@ -256,14 +256,14 @@ test("ui.js [3]: תוספות ידניות — עריכת קודקודים אי�
   step(R(p3)); assert.equal(S.manual.length, 0, "אחרי ״נקה נתיב״ — התחלה מחדש"); assert.equal(renders, 5);
   S.manual = [{ name: "x" }]; step({ lat: 32.1, lon: 34.8, radius: 100 }); assert.equal(S.manual.length, 0, "מעבר לנקודה ורדיוס ← מפתח אחר ← אופס"); assert.equal(S.manualKey, "32.1,34.8");
   S.manual = [{ name: "x" }]; step({ lat: 32.1, lon: 34.8, radius: 300 }); assert.equal(S.manual.length, 1, "מעגל: אותה נקודה ← נשמר (כמו תמיד)"); step({ lat: 32.1001, lon: 34.8, radius: 300 }); assert.equal(S.manual.length, 0, "מעגל: נקודה אחרת ← אופס (כמו תמיד)");
-  for (const [f, src] of [["addRoutePoint", fnSrc("addRoutePoint")], ["movePoint", fnSrc("movePoint")], ["removeRoutePoint", oneLine("removeRoutePoint")], ["setRoute", fnSrc("setRoute")], ["applyRouteText", fnSrc("applyRouteText")], ["editRoutePoint", fnSrc("editRoutePoint")]]) assert.ok(!/S\.manual/.test(src), f + " אינו נוגע בתוספות הידניות");
-  assert.ok(/function clearRoute\(\) \{[^\n]*S\.route\.pts = \[\]; S\.manualKey = "";/.test(oneLine("clearRoute")), "״נקה נתיב״ מאפס את מפתח התוספות");
+  for (const [f, src] of [["addRoutePoint", fnSrc("addRoutePoint")], ["movePoint", fnSrc("movePoint")], ["removeRoutePoint", fnSrc("removeRoutePoint")], ["setRoute", fnSrc("setRoute")], ["applyRouteText", fnSrc("applyRouteText")], ["editRoutePoint", fnSrc("editRoutePoint")]]) assert.ok(!/S\.manual/.test(src), f + " אינו נוגע בתוספות הידניות");
+  assert.ok(/function clearRoute\(\) \{[^\n]*S\.route\.pts = \[\];[^\n]*S\.manualKey = "";/.test(oneLine("clearRoute")), "״נקה נתיב״ מאפס את מפתח התוספות");
   assert.ok(!/S\.manual\b/.test(fnSrc("setAreaKind")), "מעבר סוג נפתר במפתח (route מול lat,lon), לא בניקוי מיידי של הרשימה");
 });
 
 test("ui.js [5]: רמז הערות המבקש — שם הסעיף לפי סוג האזור (מעגל כלשונו, נתיב ״הנתיב״), ועזרת ״!״ ניטרלית לשני הסוגים", () => {
   assert.ok(html.includes('מופיעים בדף הבדיקות (בסעיף <span id="visitSec">"הנקודה"</span>) ובקובץ ה-Word בלבד — לא בשדות הטופס ולא במייל.'), "במעגל: הטקסט הנראה זהה למה שהיה");
-  assert.ok(/\$\("visitSec"\)\.textContent = route \? '"הנתיב"' : '"הנקודה"';/.test(fnSrc("setAreaKind")), "setAreaKind מחליף (גם ב-quiet: טעינת בסיס)");
+  assert.ok(/\$\("visitSec"\)\.textContent = poly \? '"הפוליגון"' : route \? '"הנתיב"' : '"הנקודה"';/.test(fnSrc("setAreaKind")), "setAreaKind מחליף (גם ב-quiet: טעינת בסיס)");
   const help = /visitNotes: "([^"]*)"/.exec(ui.slice(ui.indexOf("const HELP_FIELD")))[1];
   assert.ok(/הנקודה/.test(help) && /הנתיב/.test(help) && !/בסעיף ״הנקודה״\)/.test(help), "העזרה מזכירה את שני השמות לפי הסוג: " + help);
 });
@@ -292,7 +292,7 @@ test("ui.js [7]: הודעות ההדבקה ועריכת שורה ב-#rtLocal (מ
   routeMsg("מפה"); assert.deepEqual([els.rtMsg.textContent, els.rtLocal.textContent], ["מפה", ""]); routeLocal("רשימה"); assert.deepEqual([els.rtMsg.textContent, els.rtLocal.textContent], ["", "רשימה"]); routeMsg(""); assert.deepEqual([els.rtMsg.textContent, els.rtLocal.textContent], ["", ""], "ניקוי מנקה את שניהם");
   const nz = f => (fnSrc(f).match(/routeMsg\("[^"]+/g) || []);
   assert.ok(nz("editRoutePoint").length === 0 && nz("applyRouteText").length === 0 && /routeLocal\(/.test(fnSrc("editRoutePoint")) && (fnSrc("applyRouteText").match(/routeLocal\(/g) || []).length >= 5, "הדבקה ועריכת שורה ← routeLocal בלבד");
-  assert.ok(/routeMsg\("הנתיב מוגבל/.test(fnSrc("addRoutePoint")) && /routeMsg\("הנקודה קרובה פחות ממטר/.test(fnSrc("addRoutePoint")), "הודעות הלחיצה נשארות ב-#rtMsg");
+  assert.ok(/"הנתיב מוגבל ל-"/.test(fnSrc("addRoutePoint")) && /routeMsg\("הנקודה קרובה פחות ממטר/.test(fnSrc("addRoutePoint")), "הודעות הלחיצה נשארות ב-#rtMsg");
   assert.ok(!/\.err\[id\^=e_\]/.test("") && /querySelectorAll\("\.err\[id\^=e_\]"\)/.test(fnSrc("showErrors")), "showErrors מנקה רק e_…");
 });
 
@@ -366,7 +366,7 @@ test("ui.js [10]: בזמן הרצה סוג האזור ועריכת הנתיב נ
   assert.ok(/if \(inp0\.area\) \{ inp\.area = inp0\.area; delete inp\.radius; \} else delete inp\.area;/.test(run), "מעגל: delete inp.area; נתיב: כמו שהיה");
   const rl = /const RUN_LOCK = \[([^\]]*)\]/.exec(ui)[1]; for (const id of ["akCircle", "akRoute", "halfWidth", "rtUndo", "rtClear", "rtApply", "rtText"]) assert.ok(rl.includes('"' + id + '"'), id);
   const sl = fnSrc("syncRunLock"); assert.ok(/e\.disabled = on/.test(sl) && /#routeList input,#routeList button/.test(sl) && /dragging\.disable\(\)/.test(sl) && /dragging\.enable\(\)/.test(sl));
-  for (const [f, src] of [["addRoutePoint", fnSrc("addRoutePoint")], ["movePoint", fnSrc("movePoint")], ["removeRoutePoint", oneLine("removeRoutePoint")], ["clearRoute", oneLine("clearRoute")], ["applyRouteText", fnSrc("applyRouteText")], ["editRoutePoint", fnSrc("editRoutePoint")]]) assert.ok(/routeBusy\(\)/.test(src), f + " חסום בזמן הרצה");
+  for (const [f, src] of [["addRoutePoint", fnSrc("addRoutePoint")], ["movePoint", fnSrc("movePoint")], ["removeRoutePoint", fnSrc("removeRoutePoint")], ["clearRoute", oneLine("clearRoute")], ["applyRouteText", fnSrc("applyRouteText")], ["editRoutePoint", fnSrc("editRoutePoint")]]) assert.ok(/routeBusy\(\)/.test(src), f + " חסום בזמן הרצה");
   assert.ok(/renderRouteList[^]*?if \(S\.running\) syncRunLock\(\);/.test(fnSrc("renderRouteList")) && /if \(S\.running\) syncRunLock\(\);/.test(fnSrc("drawRoute")), "שורות וסמנים שנבנו מחדש בזמן הרצה — נעולים");
   // ההדמיה: מה ש-run עושה אחרי ההמתנות, מול readInputs במצב נתיב וקלט המעגל שנלקח בתחילה
   const circ0 = { lat: 32.1, lon: 34.8, radius: 200, heightM: 80, dateFrom: "d", dateTo: "d", timeFrom: "t", timeTo: "t" };
@@ -380,13 +380,13 @@ test("ui.js [10]: בזמן הרצה סוג האזור ועריכת הנתיב נ
 });
 
 test("ui.js [1/4/12]: הפס הכתום מושמט מהמפה כשהטבעת הכפולה אינה פשוטה, והודעה בשורת המידע (orangeCut); נתיב רגיל — מצויר בלי הערה", () => {
-  const orangeCut = new Function("C", "routeLim", lineOf("orangeCut") + "\nreturn orangeCut;")(C, () => C.routeLim(cfg));
+  const orangeCut = new Function("C", "routeLim", "ptMin", "readArea", lineOf("orangeCut") + "\nreturn orangeCut;")(C, () => C.routeLim(cfg), () => 2, () => ({ kind: "route" }));
   const bad = [[32.1, 34.8], [32.097451, 34.802165], [32.09733, 34.802789], [32.097773, 34.806112]];
   assert.equal(C.validateRoute({ area: { kind: "route", pts: bad, halfWidth: 100 } }, cfg).length, 0, "הנתיב עצמו תקין"); assert.equal(C.corridorRing({ kind: "route", pts: bad, halfWidth: 100 }, 2).simple, false);
   assert.equal(orangeCut(bad, 100), true); assert.equal(orangeCut(base7, 50), false, "נתיב מתעקל מתון"); assert.equal(orangeCut([base7[0]], 50), false, "נקודה אחת"); assert.equal(orangeCut(bad, NaN), false); assert.equal(orangeCut(bad, 0), false);
   assert.equal(orangeCut(bad, 99999), orangeCut(bad, 1000), "מחוץ לטווח — מוגבל כמו בציור");
   assert.doesNotThrow(() => orangeCut([[0, 0], [0, 0]], 50));
-  const ri = fnSrc("routeInfoLine"); assert.ok(/cut = orangeCut\(pts, W\)/.test(ri) && ri.includes("הפס הכתום (עד פי 2) אינו מצויר בצורת נתיב זו — המרחקים והרשימות אינם מושפעים") && /locateRouteErrs\(C\.validateRoute\(\{ area: a \}, S\.cfg\), a\)/.test(ri), "שורת המידע: הערה ומספר נקודה");
+  const ri = fnSrc("routeInfoLine"); assert.ok(/cut = orangeCut\(pts, W\)/.test(ri) && ri.includes("הפס הכתום (עד פי 2) אינו מצויר בצורת נתיב זו — המרחקים והרשימות אינם מושפעים") && /locateRouteErrs\(C\.validateArea\(\{ area: a \}, S\.cfg\), a\)/.test(ri), "שורת המידע: הערה ומספר נקודה");
   const dr = fnSrc("drawRoute"); assert.ok(/put\(R\.outer, !!\(g2 && g2\.length\)\)/.test(dr), "g2 ריק ← הכתום מוסר מהמפה");
 });
 
@@ -417,7 +417,7 @@ test("ui.js: טעינת קובץ — הכול או כלום דרך ReqRouteFile.
   assert.ok(/if \(!r\.ok\) \{ routeLocal\("לא נטען דבר: " \+ r\.error\); return; \}/.test(f) && /file\.size > RF\.MAX_BYTES/.test(f), "כשל סגור: הודעה ובלי שינוי בנתיב; גודל נבדק לפני הקריאה");
   assert.ok(/pendingDev = r\.devM; loadingFile = true;\s*try \{ setRoute\(r\.pts, null, true\); \} finally \{ loadingFile = false; pendingDev = null; \}/.test(f), "setRoute (כמו הדבקה): מקרב את המפה, מסמן ישן; הדגל מתאפס גם בחריגה");
   assert.ok(/routeDev = loadingFile \? pendingDev : null;/.test(fnSrc("routeChanged")), "כל שינוי נקודות שאינו טעינה מאפס את הסטייה");
-  assert.ok(/function dropRoute\(\) \{ S\.route\.pts = \[\]; routeDev = null;/.test(src) && /function resetRoute\(\) \{ S\.route\.pts = \[\]; routeDev = null;/.test(src));
+  assert.ok(/function dropRoute\(\) \{ S\.route\.pts = \[\]; S\.route\.cuts = \[\]; S\.route\.starts = \[\]; S\.route\.undo = \[\]; cancelErase\(\); routeDev = null;/.test(src) && /function resetRoute\(\) \{ S\.route\.pts = \[\]; S\.route\.cuts = \[\]; S\.route\.starts = \[\]; S\.route\.undo = \[\]; cancelErase\(\); routeDev = null;/.test(src));
   assert.ok(/const thin = routeDev != null && isFinite\(W\) && routeDev > RF_FRAC\(\) \* W;/.test(fnSrc("routeInfoLine")) && /errs\.length > 0 \|\| cut \|\| thin/.test(fnSrc("routeInfoLine")), "אזהרה כשהרוחב הוקטן אחרי הטעינה");
   const ini = fnSrc("init"); assert.ok(ini.includes('$("rtFileBtn").onclick = () => { if (!routeBusy()) $("rtFile").click(); };') && /\$\("rtFile"\)\.onchange = \(\) => \{ const f = \$\("rtFile"\)\.files && \$\("rtFile"\)\.files\[0\]; \$\("rtFile"\)\.value = ""; if \(f\) applyRouteFile\(f\); \};/.test(ini), "בחירת קובץ: השדה מתאפס (אותו קובץ אפשר לטעון שוב)");
   assert.ok(/const RUN_LOCK = \[[^\]]*"rtFileBtn"/.test(ui));

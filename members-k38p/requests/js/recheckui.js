@@ -80,11 +80,12 @@ if (typeof window !== "undefined") window.ReqRecheckUIBackupGate = 1;   /* סי�
     return (x && y && x !== y ? x + " עד " + y : x) + (tf && tt ? " · " + tf + "–" + tt + " (שעון מקומי)" : "");
   };
   const routeScanOf = inp => ({ area: { kind: inp.area.kind, pts: Array.isArray(inp.area.pts) ? inp.area.pts.map(q => (Array.isArray(q) ? [q[0], q[1]] : q)) : inp.area.pts, halfWidth: inp.area.halfWidth }, heightM: inp.heightM, dateFrom: inp.dateFrom, dateTo: inp.dateTo, timeFrom: inp.timeFrom, timeTo: inp.timeTo });   // נתיב: בלי lat/lon/radius (הם אינם חלק מהסריקה)
-  const scanOf = inp => (inp && isObj(inp.area) ? routeScanOf(inp) : { lat: inp.lat, lon: inp.lon, radius: inp.radius, heightM: inp.heightM, dateFrom: inp.dateFrom, dateTo: inp.dateTo, timeFrom: inp.timeFrom, timeTo: inp.timeTo });
+  const withExtra = (sc, inp) => { if (Array.isArray(inp.area.cuts) && inp.area.cuts.length) sc.area.cuts = inp.area.cuts.map(c => (Array.isArray(c) ? c.map(q => (Array.isArray(q) ? [q[0], q[1]] : q)) : c)); if (Array.isArray(inp.area.starts) && inp.area.starts.length) sc.area.starts = inp.area.starts.slice(); return sc; };   // פוליגון: הקטעים שנמחקו; נתיב: מקומות הדילוג — חלק מהסריקה
+  const scanOf = inp => (inp && isObj(inp.area) ? withExtra(routeScanOf(inp), inp) : { lat: inp.lat, lon: inp.lon, radius: inp.radius, heightM: inp.heightM, dateFrom: inp.dateFrom, dateTo: inp.dateTo, timeFrom: inp.timeFrom, timeTo: inp.timeTo });
   // סריקת נתיב זהה: אותו מספר נקודות ולכל נקודה עד מיקרון-מעלה, אותו רוחב, גובה, תאריכים ושעות. אחד מהצדדים נתיב והשני מעגל ← false
   function sameRouteScan(a, b) {
-    const ok = x => isObj(x.area) && x.area.kind === "route" && Array.isArray(x.area.pts) && x.area.pts.length >= 2 && x.area.pts.every(q => Array.isArray(q) && q.length === 2 && num(q[0]) && num(q[1])) && num(x.area.halfWidth) && num(x.heightM);
-    if (!ok(a) || !ok(b) || a.area.pts.length !== b.area.pts.length || a.area.halfWidth !== b.area.halfWidth || a.heightM !== b.heightM) return false;
+    const ok = x => isObj(x.area) && (x.area.kind === "route" || x.area.kind === "poly") && Array.isArray(x.area.pts) && x.area.pts.length >= (x.area.kind === "poly" ? 3 : 2) && x.area.pts.every(q => Array.isArray(q) && q.length === 2 && num(q[0]) && num(q[1])) && num(x.area.halfWidth) && num(x.heightM);
+    if (!ok(a) || !ok(b) || a.area.kind !== b.area.kind || JSON.stringify(a.area.cuts || null) !== JSON.stringify(b.area.cuts || null) || JSON.stringify(a.area.starts || null) !== JSON.stringify(b.area.starts || null) || a.area.pts.length !== b.area.pts.length || a.area.halfWidth !== b.area.halfWidth || a.heightM !== b.heightM) return false;
     return a.area.pts.every((q, i) => Math.abs(q[0] - b.area.pts[i][0]) <= 1e-6 && Math.abs(q[1] - b.area.pts[i][1]) <= 1e-6) && ["dateFrom", "dateTo", "timeFrom", "timeTo"].every(k => typeof a[k] === "string" && a[k] !== "" && a[k] === b[k]);
   }
   // סריקה זהה: אותה נקודה (עד מיקרון-מעלה), רדיוס, גובה, תאריכים ושעות. כל קלט לא תקין ← false (נכשל סגור)

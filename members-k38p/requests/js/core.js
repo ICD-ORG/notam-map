@@ -60,9 +60,12 @@
     const x = ax + t * dx, y = ay + t * dy;
     return { d: Math.hypot(px - x, py - y), x, y, t };
   }
-  function routeNearest(route, px, py) { // הנקודה הקרובה על הקו השבור: {d, x, y, i (הקטע)}
+  function inRegion(rg, x, y) { return pointInRingXY(x, y, rg.outer) && !rg.cuts.some(c => pointInRingXY(x, y, c)); }   // פוליגון: בתוך השטח הנסגר (בתוך הגבול ומחוץ לכל קטע שנמחק)
+  function routeNearest(route, px, py) { // הנקודה הקרובה על הקו השבור: {d, x, y, i (הקטע)}. פוליגון (route.region): בתוך השטח — מרחק 0
+    if (route.region && inRegion(route.region, px, py)) return { d: 0, x: px, y: py, i: 0 };
     let best = { d: Infinity, x: route[0][0], y: route[0][1], i: 0 };
     for (let i = 0; i < route.length - 1; i++) {
+      if (route.gap && route.gap.has(i)) continue;   // קטע ביניים שאין בו טיסה (ראו routeParts): אינו חלק מהאזור
       const r = ptSeg(px, py, route[i][0], route[i][1], route[i + 1][0], route[i + 1][1]);
       if (r.d < best.d) best = { d: r.d, x: r.x, y: r.y, i };
     }
@@ -102,16 +105,18 @@
       const ax = pts[i][0], ay = pts[i][1], bx = pts[i + 1][0], by = pts[i + 1][1];
       const gx0 = Math.min(ax, bx), gy0 = Math.min(ay, by), gx1 = Math.max(ax, bx), gy1 = Math.max(ay, by);
       for (let j = 0; j < route.length - 1; j++) {
+        if (route.gap && route.gap.has(j)) continue;
         const q = rb[j], m = best.d;
         if (gx0 - q[2] > m || q[0] - gx1 > m || gy0 - q[3] > m || q[1] - gy1 > m) continue;
         const r = segSegDist(ax, ay, bx, by, route[j][0], route[j][1], route[j + 1][0], route[j + 1][1]);
         if (r.d < best.d) best = { d: r.d, p: r.p };
       }
     }
+    if (route.region) { const zin = pts.find(q => inRegion(route.region, q[0], q[1])); if (zin) return { d: 0, p: [zin[0], zin[1]], inside: false }; }   // פוליגון: צורה שמתחילה בתוך השטח
     const isClosed = closed && pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1];
     if (isClosed) {
       if (best.d === 0) return { d: 0, p: best.p, inside: true };
-      const v = route.find(r => pointInRingXY(r[0], r[1], pts));   // הנתיב כולו בתוך הטבעת
+      const v = (route.region ? route.region.outer : route).find(r => pointInRingXY(r[0], r[1], pts));   // האזור כולו בתוך הטבעת
       if (v) return { d: 0, p: [v[0], v[1]], inside: true };
     }
     return { d: best.d, p: best.p, inside: false };
@@ -130,31 +135,62 @@
      מעגל: inp.lat / inp.lon / inp.radius (בלי inp.area). נתיב: inp.area = {kind:"route", pts:[[lat,lon],...2..20], halfWidth} — קו שבור שמסומן במפה לאורך הכביש, ו-halfWidth = המרחק מהקו לכל צד.
      בנתיב inp.lat/inp.lon הם נקודת עוגן על הקו (אמצע האורך): לשעות זריחה ושקיעה ולהצעת שם המקום — ו-inp.radius אינו קיים. כל החישובים שמוגדרים "מרחק מהמרכז פחות R" הופכים ל"מרחק מהקו פחות halfWidth"
      (res.R = halfWidth, והמרחק d של כל פריט הוא מציר הנתיב): כך כל מה שבנוי על d ו-R (אזורי איסור, נוטמים, מכשולים, הטבעת עד פי 2) ממשיך לעבוד בלי שינוי. אזור הסגירה לניתוח הוא "קפסולה": כל נקודה במרחק עד halfWidth מהקו. */
-  const isRoute = inp => !!(inp && inp.area && inp.area.kind === "route");
+  // isRoute = כל אזור שאינו מעגל (נתיב או פוליגון): מרחק d של פריט נמדד מהאזור, ו-halfWidth = המרווח מסביבו (res.R). isPoly = פוליגון (area.kind === "poly": pts = פינות, cuts = קטעים שנמחקו בתוכו)
+  const isPoly = inp => !!(inp && inp.area && inp.area.kind === "poly");
+  const isRoute = inp => !!(inp && inp.area && (inp.area.kind === "route" || inp.area.kind === "poly"));
+  const polyLim = cfg => { const d = (cfg && cfg.defaults) || {}; return { maxPts: d.poly_max_points || 5, maxCuts: d.poly_max_cuts || 5, maxCutPts: d.poly_max_cut_points || 5, maxSpan: d.poly_max_span_m || 5000, minW: d.route_min_half_width_m || 10, maxW: d.route_max_half_width_m || 1000 }; };
   const routeLim = cfg => { const d = (cfg && cfg.defaults) || {}; return { maxPts: d.route_max_points || 20, minW: d.route_min_half_width_m || 10, maxW: d.route_max_half_width_m || 1000, maxLen: d.route_max_length_m || 25000 }; };
   function segLenM(a, b) { // אורך קטע במטרים, בהיטל מקומי סביב אמצעו (שגיאה זניחה גם בקטעים ארוכים)
     const P = new Proj((a[0] + b[0]) / 2, (a[1] + b[1]) / 2), u = P.xy(a[0], a[1]), v = P.xy(b[0], b[1]);
     return Math.hypot(v[0] - u[0], v[1] - u[1]);
   }
   // אורך, תיבה ונקודת עוגן (אמצע האורך, 6 ספרות) של קו שבור pts = [[lat,lon],...]
-  function routeInfo(pts) {
-    const segs = []; let L = 0, mnLa = Infinity, mnLo = Infinity, mxLa = -Infinity, mxLo = -Infinity;
+  /* מקטעים (כמה חלקים של אותו כביש באותה בקשה): inp.area.starts = אינדקסים (מ-0) של הנקודות שפותחות מקטע חדש; בין הנקודה הקודמת לנקודה כזו אין טיסה ואין סגירה (קטע "דילוג").
+     בלי starts (או ריק) — נתיב אחד, בדיוק כמו תמיד. כל מקטע כולל שתי נקודות לפחות. routeParts מחזיר [{i0, i1, pts}] (i0..i1 כולל); routeGapEdges — אינדקסי הקטעים שבין הנקודות שאין בהם טיסה (j-1 לכל התחלה j) */
+  const startsOf = (starts, n) => (Array.isArray(starts) ? starts.filter(j => Number.isInteger(j) && j >= 1 && j <= n - 1) : []);
+  function routeParts(pts, starts) {
+    const cuts = [0].concat(startsOf(starts, pts.length), [pts.length]), out = [];
+    for (let k = 0; k < cuts.length - 1; k++) out.push({ i0: cuts[k], i1: cuts[k + 1] - 1, pts: pts.slice(cuts[k], cuts[k + 1]) });
+    return out;
+  }
+  const routeGapEdges = (pts, starts) => new Set(startsOf(starts, pts.length).map(j => j - 1));
+  function routeInfo(pts, starts) {
+    const segs = [], gap = routeGapEdges(pts, starts); let L = 0, Lall = 0, mnLa = Infinity, mnLo = Infinity, mxLa = -Infinity, mxLo = -Infinity;
     pts.forEach((q, i) => {
       mnLa = Math.min(mnLa, q[0]); mxLa = Math.max(mxLa, q[0]); mnLo = Math.min(mnLo, q[1]); mxLo = Math.max(mxLo, q[1]);
-      if (i) { const l = segLenM(pts[i - 1], q); segs.push(l); L += l; }
+      if (i) { const l = segLenM(pts[i - 1], q); segs.push(l); Lall += l; if (!gap.has(i - 1)) L += l; }
     });
     let anchor = pts[0].slice(), acc = 0;
     for (let i = 0; i < segs.length; i++) {
+      if (gap.has(i)) continue;   // העוגן (אמצע אורך הטיסה) תמיד על קטע שטסים בו, לא בדילוג
       if (acc + segs[i] >= L / 2) { const t = segs[i] ? (L / 2 - acc) / segs[i] : 0; anchor = [pts[i][0] + (pts[i + 1][0] - pts[i][0]) * t, pts[i][1] + (pts[i + 1][1] - pts[i][1]) * t]; break; }
       acc += segs[i];
     }
-    return { lengthM: L, segs, bbox: [mnLa, mnLo, mxLa, mxLo], anchor: [Math.round(anchor[0] * 1e6) / 1e6, Math.round(anchor[1] * 1e6) / 1e6] };
+    return { lengthM: L, spanM: Lall, parts: gap.size + 1, segs, bbox: [mnLa, mnLo, mxLa, mxLo], anchor: [Math.round(anchor[0] * 1e6) / 1e6, Math.round(anchor[1] * 1e6) / 1e6] };
   }
+  const ringAreaXY = xy => { let a = 0; for (let i = 0; i < xy.length; i++) { const p = xy[i], q = xy[(i + 1) % xy.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+  // פוליגון: היקף, תיבה, שטח (מ״ר, אחרי הפחתת הקטעים שנמחקו) ונקודת עוגן (מרכז התיבה, 6 ספרות)
+  function polyInfo(pts, cuts) {
+    let mnLa = Infinity, mnLo = Infinity, mxLa = -Infinity, mxLo = -Infinity;
+    pts.forEach(q => { mnLa = Math.min(mnLa, q[0]); mxLa = Math.max(mxLa, q[0]); mnLo = Math.min(mnLo, q[1]); mxLo = Math.max(mxLo, q[1]); });
+    const P = new Proj((mnLa + mxLa) / 2, (mnLo + mxLo) / 2), xy = ring => ring.map(q => P.xy(q[0], q[1])), segs = [];
+    let L = 0; pts.forEach((q, i) => { const l = segLenM(q, pts[(i + 1) % pts.length]); segs.push(l); L += l; });
+    const full = Math.abs(ringAreaXY(xy(pts))), cutM2 = (cuts || []).reduce((t, c) => t + Math.abs(ringAreaXY(xy(c))), 0);
+    return { lengthM: L, segs, bbox: [mnLa, mnLo, mxLa, mxLo], areaM2: full, flownM2: Math.max(0, full - cutM2), spanM: Math.max((mxLa - mnLa) * P.ky, (mxLo - mnLo) * P.kx), anchor: [Math.round(((mnLa + mxLa) / 2) * 1e6) / 1e6, Math.round(((mnLo + mxLo) / 2) * 1e6) / 1e6] };
+  }
+  const areaInfo = area => (area.kind === "poly" ? polyInfo(area.pts, area.cuts) : routeInfo(area.pts, area.starts));
   // ההיטל לניתוח: מעגל — סביב המרכז (כמו תמיד); נתיב — סביב מרכז התיבה של הנתיב, כשהקו השבור נושא את ההיטל (P.route, במטרים) וכל מרחק נמדד ממנו (ראו Proj.dPt)
   function projFor(inp) {
     if (!isRoute(inp)) return new Proj(inp.lat, inp.lon);
-    const pts = inp.area.pts, bb = routeInfo(pts).bbox, P = new Proj((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2);
+    const pts = inp.area.pts, bb = areaInfo(inp.area).bbox, P = new Proj((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2);
+    if (inp.area.kind === "poly") {   // פוליגון: הגבול והקטעים שנמחקו כקווים סגורים (בין טבעת לטבעת קטע דילוג שאינו נמדד), ו-region לבדיקת "בתוך השטח"
+      const outer = pts.map(q => P.xy(q[0], q[1])), cuts = (inp.area.cuts || []).map(c => c.map(q => P.xy(q[0], q[1]))), line = [], gap = new Set();
+      [outer].concat(cuts).forEach(r => { if (line.length) gap.add(line.length - 1); r.forEach(q => line.push(q)); line.push(r[0]); });
+      line.gap = gap; line.region = { outer, cuts }; P.route = line;
+      return P;
+    }
     P.route = pts.map(q => P.xy(q[0], q[1]));
+    const gap = routeGapEdges(pts, inp.area.starts); if (gap.size) P.route.gap = gap;   // מקטעים: קטעי הדילוג אינם נמדדים (routeNearest / polyNearestRoute)
     return P;
   }
   const areaWidth = inp => (isRoute(inp) ? inp.area.halfWidth : inp.radius);   // R של מעגל / halfWidth של נתיב
@@ -162,7 +198,32 @@
   const roundPts = pts => (pts || []).map(q => [Math.round(q[0] * 1e6) / 1e6, Math.round(q[1] * 1e6) / 1e6]);
   // טבעת האזור הסביב לנתיב ברוחב mult×halfWidth מכל צד, כרשימת [lat,lon] סגורה: היסט מקביל לשני צדי הקו, פינות חדות במיטר (clip ב-2×W) וקצוות מרובעים (הקו מורחב ב-W בכל קצה) —
   // כך הטבעת תמיד מכילה את הקפסולה (כל הנקודות במרחק עד W מהקו). simple=false (טבעת לא תקינה) כשהטבעת חותכת את עצמה, או כשפינה פנימית חולפת על פני קטע קצר מדי ביחס לרוחב ואז הפוליגון חותך את האזור (פנייה חדה או קטעים קצרים) — אז אין ערובה שהטבעת מכילה את הקפסולה
+  // פוליגון: הטבעת סביב השטח (היסט החוצה ב-mult×halfWidth, פינות חדות נחתכות ב-2×W מהקודקוד, כמו בנתיב); simple=false כשהיסט חותך את עצמו (פינה חדה/צלע קצרה ביחס למרווח)
+  function polygonRing(area, mult) {
+    const W = area.halfWidth * (mult || 1), P = projFor({ area }), o = P.route.region.outer, r = [o[0]];
+    for (let i = 1; i < o.length; i++) if (Math.hypot(o[i][0] - r[r.length - 1][0], o[i][1] - r[r.length - 1][1]) >= 0.5) r.push(o[i]);
+    if (r.length > 1 && Math.hypot(r[0][0] - r[r.length - 1][0], r[0][1] - r[r.length - 1][1]) < 0.5) r.pop();
+    const n = r.length; if (n < 3) return { ring: [], simple: false };
+    const ccw = ringAreaXY(r) > 0, u = [], nl = [], Ls = [];
+    for (let i = 0; i < n; i++) { const q = r[(i + 1) % n], dx = q[0] - r[i][0], dy = q[1] - r[i][1], L = Math.hypot(dx, dy); Ls.push(L); u.push([dx / L, dy / L]); nl.push(ccw ? [dy / L, -dx / L] : [-dy / L, dx / L]); }
+    let monotone = true; const out = [], ps = new Array(n).fill(0), pe = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      const e = (i + n - 1) % n, a = u[e], b = u[i], na = nl[e], nb = nl[i], pp = r[i];
+      const den = 1 + na[0] * nb[0] + na[1] * nb[1], cross = a[0] * b[1] - a[1] * b[0], convex = ccw ? cross > 0 : cross < 0;
+      if (den < 1e-6) return { ring: [], simple: false };
+      const mx = (na[0] + nb[0]) / den, my = (na[1] + nb[1]) / den;
+      if (!convex || Math.hypot(mx, my) <= 2) { out.push([pp[0] + W * mx, pp[1] + W * my]); pe[e] = Ls[e] + W * (mx * a[0] + my * a[1]); ps[i] = W * (mx * b[0] + my * b[1]); continue; }
+      const bl = Math.hypot(na[0] + nb[0], na[1] + nb[1]), bx = (na[0] + nb[0]) / bl, by = (na[1] + nb[1]) / bl, D = 2 * W;
+      const oa = [pp[0] + W * na[0], pp[1] + W * na[1]], ob = [pp[0] + W * nb[0], pp[1] + W * nb[1]];
+      const sa = (D - ((oa[0] - pp[0]) * bx + (oa[1] - pp[1]) * by)) / (a[0] * bx + a[1] * by), sb = (D - ((ob[0] - pp[0]) * bx + (ob[1] - pp[1]) * by)) / (-b[0] * bx - b[1] * by);
+      out.push([oa[0] + sa * a[0], oa[1] + sa * a[1]], [ob[0] - sb * b[0], ob[1] - sb * b[1]]);
+      pe[e] = Ls[e] + sa; ps[i] = -sb;
+    }
+    for (let k = 0; k < n; k++) if (ps[k] > pe[k] + 1e-6) monotone = false;
+    return { ring: out.map(q => P.ll(q[0], q[1])).concat([P.ll(out[0][0], out[0][1])]), simple: monotone && ringSimple(out) };
+  }
   function corridorRing(area, mult) {
+    if (area.kind === "poly") return polygonRing(area, mult);
     const W = area.halfWidth * (mult || 1), P = projFor({ area }), r0 = P.route;
     const r = [r0[0]];
     for (let i = 1; i < r0.length; i++) if (Math.hypot(r0[i][0] - r[r.length - 1][0], r0[i][1] - r[r.length - 1][1]) >= 0.5) r.push(r0[i]);
@@ -194,6 +255,13 @@
     const xy = side(1).concat(side(-1).reverse());
     return { ring: xy.map(q => P.ll(q[0], q[1])).concat([P.ll(xy[0][0], xy[0][1])]), simple: monotone && ringSimple(xy) };
   }
+  // טבעת לכל מקטע (ראו routeParts): [{ring, simple, i0, i1}]. נתיב ללא מקטעים — איבר אחד, אותה טבעת בדיוק כמו corridorRing(area, mult)
+  function corridorRings(area, mult) {
+    if (area.kind === "poly") return [Object.assign({ i0: 0, i1: area.pts.length - 1 }, polygonRing(area, mult))];
+    const starts = startsOf(area.starts, (area.pts || []).length);
+    if (!starts.length) return [Object.assign({ i0: 0, i1: area.pts.length - 1 }, corridorRing(area, mult))];
+    return routeParts(area.pts, starts).map(pt => Object.assign({ i0: pt.i0, i1: pt.i1 }, corridorRing({ kind: "route", pts: pt.pts, halfWidth: area.halfWidth }, mult)));
+  }
   function ringSimple(xy) { // אף שני קטעים לא-סמוכים בטבעת אינם נחתכים
     const n = xy.length, o = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
     for (let i = 0; i < n; i++) {
@@ -224,15 +292,82 @@
     else if (pts.some(q => !Array.isArray(q) || !isFinite(q[0]) || !isFinite(q[1]))) push("route", "נקודה בנתיב אינה תקינה");
     else if (pts.some(q => !(q[0] >= 29 && q[0] <= 34 && q[1] >= 34 && q[1] <= 36.5))) push("route", "נקודה בנתיב מחוץ לתחום ישראל והסביבה");
     else {
-      const info = routeInfo(pts);
+      const info = routeInfo(pts, a.starts);
       if (info.segs.some(l => l < 1)) push("route", "שתי נקודות עוקבות בנתיב זהות או קרובות מדי (פחות ממטר) — יש למחוק אחת מהן");
-      else if (routeReverses(pts)) push("route", "הנתיב חוזר על עצמו בפנייה של כמעט 180° — יש לפצל לשני נתיבים או להחליק את הפנייה");
+      else if (routeParts(pts, startsOf(a.starts, pts.length)).some(pp => routeReverses(pp.pts))) push("route", "הנתיב חוזר על עצמו בפנייה של כמעט 180° — יש לפצל לשני נתיבים או להחליק את הפנייה");
       else if (info.lengthM > lim.maxLen) push("route", "אורך הנתיב " + fmtInt(Math.round(info.lengthM)) + " מ׳ — מעל המותר (עד " + fmtInt(lim.maxLen) + " מ׳)");
     }
+    if (!errs.length && a.starts != null) { const st = a.starts, n = pts.length; if (!Array.isArray(st) || st.some((j, k) => !Number.isInteger(j) || j < 2 || j > n - 2 || (k && j - st[k - 1] < 2))) push("route", "מחיקת קטע בכביש אינה תקינה — בכל חלק שנשאר צריכות להיות לפחות שתי נקודות"); }
     if (!(a.halfWidth >= lim.minW && a.halfWidth <= lim.maxW)) push("halfWidth", "מרחק מהקו לכל צד בין " + lim.minW + " ל-" + fmtInt(lim.maxW) + " מטר");
-    else if (!errs.length && !corridorRing(a, 1).simple) push("route", "הנתיב חד או צפוף מדי ביחס לרוחב שנבחר (האזור סביבו נחתך בעצמו) — הגדילו את המרחק בין הנקודות, החליקו פניות חדות או הקטינו את המרחק מהקו");
+    else if (!errs.length && !corridorRings(a, 1).every(r => r.simple)) push("route", "הנתיב חד או צפוף מדי ביחס לרוחב שנבחר (האזור סביבו נחתך בעצמו) — הגדילו את המרחק בין הנקודות, החליקו פניות חדות או הקטינו את המרחק מהקו");
     return errs;
   }
+  // מחיקת קטע מנתיב: שתי לחיצות (a, b = [lat,lon]) ליד הכביש — כל אחת נצמדת לנקודה הקרובה על הקו; הקטע ביניהן נמחק (נקודות הביניים יוצאות, ובין שתי נקודות הקצה נשאר "דילוג" בלי טיסה: starts).
+  // קצה הנתיב נקצץ (בלי דילוג) כשהמחיקה מגיעה לתחילתו או לסופו. מחזיר {pts, starts} או {error}. לא משנה את הקלט
+  function routeCut(pts, starts, a, b, maxPts, tolM) {
+    const st = startsOf(starts, pts.length), gap = new Set(st.map(j => j - 1)), n = pts.length;
+    if (n < 2) return { error: "אין נתיב למחוק ממנו" };
+    const bb = routeInfo(pts).bbox, P = new Proj((bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2), xy = pts.map(q => P.xy(q[0], q[1]));
+    const snap = c => {
+      const p = P.xy(c[0], c[1]); let best = null;
+      for (let i = 0; i < n - 1; i++) { if (gap.has(i)) continue; const r = ptSeg(p[0], p[1], xy[i][0], xy[i][1], xy[i + 1][0], xy[i + 1][1]); if (!best || r.d < best.d) best = { d: r.d, i, t: r.t, len: Math.hypot(xy[i + 1][0] - xy[i][0], xy[i + 1][1] - xy[i][1]) }; }
+      return best;
+    };
+    const A = snap(a), B = snap(b), tol = tolM || 150;
+    if (!A || !B || A.d > tol || B.d > tol) return { error: "לחצו קרוב יותר לכביש (עד " + fmtInt(tol) + " מ׳ מהקו)" };
+    let lo = A, hi = B; if (B.i + B.t < A.i + A.t) { lo = B; hi = A; }
+    const vert = e => (e.t * e.len < 3 ? e.i : (1 - e.t) * e.len < 3 ? e.i + 1 : -1);   // קרוב לקודקוד קיים: משתמשים בו
+    const va = vert(lo), vb = vert(hi), pt = e => [Math.round((pts[e.i][0] + (pts[e.i + 1][0] - pts[e.i][0]) * e.t) * 1e6) / 1e6, Math.round((pts[e.i][1] + (pts[e.i + 1][1] - pts[e.i][1]) * e.t) * 1e6) / 1e6];
+    const ea = va >= 0 ? va : lo.i, eb = vb >= 0 ? vb : hi.i;   // הקצה החיצוני של הנקודות שנשארות לפני / אחרי
+    if (va >= 0 && vb >= 0 && va === vb) return { error: "שתי הלחיצות קרובות מדי — סמנו קטע ארוך יותר" };
+    if (va < 0 && vb < 0 && lo.i === hi.i && Math.abs(hi.t - lo.t) * lo.len < 3) return { error: "שתי הלחיצות קרובות מדי — סמנו קטע ארוך יותר" };
+    for (let k = lo.i; k <= hi.i; k++) if (gap.has(k)) return { error: "הקטע כולל חלק שכבר נמחק" };
+    const head = (va >= 0 ? pts.slice(0, va + 1) : pts.slice(0, lo.i + 1).concat([pt(lo)])).map(q => q.slice());
+    const tailFrom = vb >= 0 ? vb : hi.i + 1, tail = (vb >= 0 ? [] : [pt(hi)]).concat(pts.slice(tailFrom)).map(q => q.slice());
+    const keptHead = va >= 0 ? va : lo.i, shift = old => (old <= keptHead ? old : old - tailFrom + head.length);   // אינדקס ישן -> חדש (רק לנקודות ששרדו)
+    let out, ns = st.filter(j => j <= keptHead).concat(st.filter(j => j >= tailFrom).map(j => j - tailFrom + head.length));
+    if (head.length < 2 && tail.length < 2) return { error: "לא נשאר נתיב אחרי המחיקה" };
+    if (head.length < 2) { out = tail; ns = st.filter(j => j >= tailFrom).map(j => j - tailFrom); }
+    else if (tail.length < 2) { out = head; ns = st.filter(j => j <= keptHead); }
+    else { out = head.concat(tail); ns = ns.concat([head.length]).sort((x, y) => x - y); }
+    if (out.length > (maxPts || 20)) return { error: "אחרי המחיקה יהיו " + out.length + " נקודות — מותר עד " + (maxPts || 20) + ". מחקו נקודה אחת או יותר ונסו שוב" };
+    if (ns.some((j, k) => j < 2 || j > out.length - 2 || (k && j - ns[k - 1] < 2))) return { error: "בכל חלק שנשאר צריכות להיות לפחות שתי נקודות" };
+    return { pts: out, starts: ns };
+  }
+  // חיתוך אמיתי של שני קטעים (בלי נגיעה בקצוות)
+  function segsCross(a, b, c, d) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]), o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b); return ((o1 > 1e-6 && o2 < -1e-6) || (o1 < -1e-6 && o2 > 1e-6)) && ((o3 > 1e-6 && o4 < -1e-6) || (o3 < -1e-6 && o4 > 1e-6)); }
+  const ringsCross = (A, B) => A.some((p, i) => B.some((q, j) => segsCross(p, A[(i + 1) % A.length], q, B[(j + 1) % B.length])));
+  const inBox = q => Array.isArray(q) && isFinite(q[0]) && isFinite(q[1]) && q[0] >= 29 && q[0] <= 34 && q[1] >= 34 && q[1] <= 36.5;
+  // אימות פוליגון: 3..maxPts פינות בתחום ישראל, בלי צלעות קצרות מדי או חוצות, מימד עד maxSpan, מרווח בטווח; קטעים שנמחקו (cuts): עד maxCuts, כל אחד 3..maxCutPts פינות, כולו בתוך הפוליגון, בלי חיתוך ובלי חפיפה ביניהם. מחזיר [{field, msg}] (field: route / halfWidth)
+  function validatePoly(inp, cfg) {
+    const a = inp.area, lim = polyLim(cfg), errs = [], pts = Array.isArray(a.pts) ? a.pts : [], cuts = Array.isArray(a.cuts) ? a.cuts : [];
+    const push = m => errs.push({ field: "route", msg: m });
+    if (pts.length < 3) push("פוליגון דורש לפחות שלוש פינות — לחצו על המפה");
+    else if (pts.length > lim.maxPts) push("פוליגון: עד " + lim.maxPts + " פינות");
+    else if (!pts.every(inBox)) push("פינה בפוליגון אינה תקינה או מחוץ לתחום ישראל והסביבה");
+    else {
+      const info = polyInfo(pts, cuts), P = new Proj((info.bbox[0] + info.bbox[2]) / 2, (info.bbox[1] + info.bbox[3]) / 2), xy = r => r.map(q => P.xy(q[0], q[1]));
+      const o = xy(pts);
+      if (info.segs.some(l => l < 1)) push("שתי פינות עוקבות בפוליגון זהות או קרובות מדי (פחות ממטר) — יש למחוק אחת מהן");
+      else if (ringsCross(o, o) || Math.abs(ringAreaXY(o)) < 100) push("הפוליגון חותך את עצמו או קטן מדי — סמנו את הפינות לפי הסדר סביב השטח");
+      else if (info.spanM > lim.maxSpan) push("הפוליגון גדול מדי (" + fmtInt(Math.round(info.spanM)) + " מ׳ במימד הארוך) — עד " + fmtInt(lim.maxSpan) + " מ׳; אפשר לפצל לכמה בקשות");
+      else if (cuts.length > lim.maxCuts) push("אפשר למחוק עד " + lim.maxCuts + " קטעים");
+      else {
+        const cx = cuts.map(xy);
+        for (let i = 0; i < cuts.length; i++) {
+          const c = cuts[i];
+          if (!Array.isArray(c) || c.length < 3 || c.length > lim.maxCutPts || !c.every(inBox)) { push("קטע שנמחק צריך 3 עד " + lim.maxCutPts + " פינות תקינות"); break; }
+          if (ringsCross(cx[i], cx[i]) || Math.abs(ringAreaXY(cx[i])) < 1) { push("קטע שנמחק חותך את עצמו — סמנו את פינותיו לפי הסדר"); break; }
+          if (ringsCross(cx[i], o) || !cx[i].every(q => pointInRingXY(q[0], q[1], o))) { push("קטע שנמחק חייב להיות כולו בתוך הפוליגון"); break; }
+          if (cx.some((d, j) => j !== i && (ringsCross(cx[i], d) || cx[i].some(q => pointInRingXY(q[0], q[1], d))))) { push("שני קטעים שנמחקו חופפים או נוגעים זה בזה"); break; }
+        }
+      }
+    }
+    if (!(a.halfWidth >= lim.minW && a.halfWidth <= lim.maxW)) errs.push({ field: "halfWidth", msg: "מרווח סביב הפוליגון בין " + lim.minW + " ל-" + fmtInt(lim.maxW) + " מטר" });
+    else if (!errs.length && !polygonRing(a, 1).simple) push("הפוליגון חד או צפוף מדי ביחס למרווח שנבחר — הקטינו את המרווח או החליקו פינות חדות");
+    return errs;
+  }
+  const validateArea = (inp, cfg) => (inp.area.kind === "poly" ? validatePoly(inp, cfg) : validateRoute(inp, cfg));
   // רשימת נקודות מטקסט (שורה לכל נקודה, או מופרדות בנקודה-פסיק): {pts, bad:[מספרי שורה (מ-1) שלא פוענחו]}
   function parseCoordList(text) {
     const pts = [], bad = [];
@@ -282,14 +417,21 @@
   };
 
   /* ================= שאילתות OpenStreetMap (משותפות לאפליקציה ולבדיקות) ================= */
+  // הקו ש-Overpass מקבל ב-around: נתיב — נקודותיו; פוליגון — מילוי בקווים מקבילים (זיגזג כל 200 מ׳) על פני תיבת הפוליגון, כך שגם פריטים במרכז השטח נכללים (הסינון המדויק נעשה אחר כך לפי המרחק מהשטח)
+  function queryLine(area) {
+    if (area.kind !== "poly") return area.pts;
+    const bb = areaInfo(area).bbox, n = Math.max(1, Math.ceil(((bb[2] - bb[0]) * 111000) / 200)), out = [];
+    for (let k = 0; k <= n; k++) { const la = bb[0] + ((bb[2] - bb[0]) * k) / n, a = [la, bb[1]], b = [la, bb[3]]; if (k % 2) out.push(b, a); else out.push(a, b); }
+    return out;
+  }
   function buildQueries(lat, lon, R, cfg, area) {
     const th = (cfg && cfg.thresholds) || {};
     // מכשולים (מגדלים, חשמל, מבנים גבוהים): עד פי 2 מהרדיוס; אתרים ותשתיות קרקעיות/אוויריות: עד km מקצה הסגירה
     const siteM = th.site_near_m || 1000;
     const A = Math.ceil(2 * R + 150), B = Math.ceil(R + siteM + 50), nearR = Math.max(A, B);
     // נתיב (area = {kind:"route", pts}): Overpass מקבל ב-around גם רשימת נקודות (קו שבור) — "עד R מהקו"; lat/lon הם נקודת העוגן (למקום ולשם האתר)
-    const route = !!(area && area.kind === "route"), rbb = route ? routeInfo(area.pts).bbox : null;
-    const c = lat + "," + lon, pl = route ? area.pts.map(q => q[0].toFixed(6) + "," + q[1].toFixed(6)).join(",") : c;
+    const route = !!(area && (area.kind === "route" || area.kind === "poly")), rbb = route ? areaInfo(area).bbox : null;
+    const c = lat + "," + lon, pl = route ? queryLine(area).map(q => q[0].toFixed(6) + "," + q[1].toFixed(6)).join(",") : c;
     const a = "(around:" + A + "," + pl + ")", b = "(around:" + B + "," + pl + ")";
     const near =
       "[out:json][timeout:120];(" +
@@ -349,7 +491,7 @@
   // הכביש הקרוב ביותר (כל סוגי הכבישים לתנועה, לא רק ראשיים): בקרבה — כל הסוגים עד R+500; רחוק יותר — רק כבישים ראשיים ומשניים עד R+4000. בלי שירותים/חניונים/שבילים. פונקציה נפרדת (לא חלק מ-buildQueries — שהפלט שלה נשאר כמו קודם):
   // best-effort (ui.js): כשל בה אינו עוצר את הבדיקה. area = {kind:"route", pts} — around על הקו השבור, כמו ב-buildQueries
   function buildRoadQuery(lat, lon, R, area) {
-    const pl = area && area.kind === "route" ? area.pts.map(q => q[0].toFixed(6) + "," + q[1].toFixed(6)).join(",") : lat + "," + lon;
+    const pl = area && (area.kind === "route" || area.kind === "poly") ? queryLine(area).map(q => q[0].toFixed(6) + "," + q[1].toFixed(6)).join(",") : lat + "," + lon;
     const roadL = Math.ceil(R + 500), roadF = Math.ceil(R + 4000);
     return "[out:json][timeout:60];(" +
       "way(around:" + roadL + "," + pl + ')[highway~"^(motorway|trunk|primary|secondary|tertiary|unclassified|residential|living_street|road|motorway_link|trunk_link|primary_link|secondary_link|tertiary_link)$"];' +
@@ -913,7 +1055,7 @@
   function validateInput(inp, cfg) {
     const errs = [], push = (k, m) => errs.push({ field: k, msg: m });
     const lim = cfg.defaults;
-    if (isRoute(inp)) validateRoute(inp, cfg).forEach(e => errs.push(e));   // נתיב: נקודות, אורך ורוחב במקום נקודת מרכז ורדיוס
+    if (isRoute(inp)) validateArea(inp, cfg).forEach(e => errs.push(e));   // נתיב: נקודות, אורך ורוחב במקום נקודת מרכז ורדיוס
     else {
       if (!isFinite(inp.lat) || !isFinite(inp.lon)) push("coord", "יש להזין נקודת מרכז (או ללחוץ על המפה)");
       else if (!(inp.lat >= 29 && inp.lat <= 34 && inp.lon >= 34 && inp.lon <= 36.5)) push("coord", "הנקודה מחוץ לתחום ישראל והסביבה");
@@ -1004,9 +1146,10 @@
   // inp: קלט המשתמש. data: {zones, inpa, agri, notams, notamFetchedIso, near, far, ext, reverse}. now: Date
   function analyze(inp, data, cfg, now) {
     const route = isRoute(inp), P = projFor(inp), R = areaWidth(inp), th = cfg.thresholds;
-    const A = route ? routeInfo(inp.area.pts) : null, aLat = route ? A.anchor[0] : inp.lat, aLon = route ? A.anchor[1] : inp.lon;   // נתיב: הנקודה לשעות הזריחה (עוגן על הקו)
+    const A = route ? areaInfo(inp.area) : null, aLat = route ? A.anchor[0] : inp.lat, aLon = route ? A.anchor[1] : inp.lon;   // נתיב: הנקודה לשעות הזריחה (עוגן על הקו)
     const res = { P, R, inp };
-    if (route) res.area = { kind: "route", pts: inp.area.pts, halfWidth: R, lat: aLat, lon: aLon, lengthM: A.lengthM, bbox: A.bbox };
+    if (route && inp.area.kind === "poly") res.area = { kind: "poly", pts: inp.area.pts, cuts: inp.area.cuts || [], halfWidth: R, lat: aLat, lon: aLon, lengthM: A.lengthM, areaM2: A.areaM2, flownM2: A.flownM2, bbox: A.bbox };
+    else if (route) res.area = Object.assign({ kind: "route", pts: inp.area.pts, halfWidth: R, lat: aLat, lon: aLon, lengthM: A.lengthM, bbox: A.bbox }, startsOf(inp.area.starts, inp.area.pts.length).length ? { starts: startsOf(inp.area.starts, inp.area.pts.length), spanM: A.spanM } : {});
     res.nearScan = analyzeNear(P, R, { elements: ((data.near && data.near.elements) || []).concat(manualElements(inp.manualItems)) }, th);
     { const rd = data.road ? nearestRoad(P, data.road) : null; if (rd) res.road = rd; }   // הכביש הקרוב ביותר (best-effort); המפתח נוסף רק כשנמצא כביש — תוצאה בלי כביש זהה לקודמת בייט-בבייט
     res.zones = analyzeZones(P, R, { zones: data.zones && data.zones.zones, inpa: data.inpa }, th.near_zone_m, inp.heightM * M2FT, th.approx_margin_m);
@@ -1087,7 +1230,7 @@
   return {
     M2FT, NM, HEB_DAY, ZONE_KIND, REQUIRED_CHECKS, MIRRORS,
     sha256Hex, userHash, userKey,
-    Proj, polyNearest, circlePoints, isRoute, routeInfo, projFor, areaWidth, roundPts, corridorRing, validateRoute, parseCoordList, routeLim, segSegDist, routeNearest, dms, dmsLat, dmsLon, fmtInt, fmtDist, trimNum, esc, xmlClean, altText, fmtHM,
+    Proj, polyNearest, circlePoints, isRoute, routeInfo, projFor, areaWidth, roundPts, corridorRing, corridorRings, routeParts, routeGapEdges, validateRoute, validatePoly, validateArea, routeCut, isPoly, polyInfo, areaInfo, polyLim, queryLine, startsOf, parseCoordList, routeLim, segSegDist, routeNearest, dms, dmsLat, dmsLon, fmtInt, fmtDist, trimNum, esc, xmlClean, altText, fmtHM,
     altRange, notamQ, manualElements, groupOf, COVERAGE_GROUPS, buildQueries, buildRoadQuery, nearestRoad, overpass, elemGeoms, elemDist, heLabel, classify, analyzeNear, analyzeZones, analyzeAgri, analyzeAirfields,
     suggestSiteName, nearestPlaces, analyzeBorders, sunTimes, localToUtc, dayNightTable, workingDaysBefore, dayName, ddmmyyyy, parseDate, parseTime, hhmm,
     ilToday, splitList, validPhone, matchKnownObstacles, knownSegments, KO_MAX, MAX_PEOPLE, ORG_MAX, ID_MAX, parseCoordInput, notamKind, notamGeometry, notamWindow, analyzeNotams, validateInput, analyze, gate, purposeHasVisible, purposeLen, PURPOSE_MAX

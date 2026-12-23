@@ -411,6 +411,8 @@
     const b = cfg && cfg.sora && cfg.sora.place_population_bands;
     return b == null ? [1000, 10000, 100000] : Array.isArray(b) && b.length === 3 && b.every(x => isNum(x) && x > 0) && b[0] < b[1] && b[1] < b[2] ? b.slice() : null;
   };
+  // פוליגון: קו מילוי (זיגזג כל 200 מ׳ על פני תיבת הפוליגון) — כך שבדיקות "מרחק מקו" מכסות גם את פנים השטח (כמו C.queryLine בליבה)
+  const polyHatch = a => { const la = a.pts.map(q => q[0]), lo = a.pts.map(q => q[1]), a0 = Math.min.apply(null, la), a1 = Math.max.apply(null, la), o0 = Math.min.apply(null, lo), o1 = Math.max.apply(null, lo), n = Math.max(1, Math.ceil(((a1 - a0) * 111000) / 200)), out = []; for (let k = 0; k <= n; k++) { const x = a0 + ((a1 - a0) * k) / n; if (k % 2) out.push([x, o1], [x, o0]); else out.push([x, o0], [x, o1]); } return out; };
   const validLL = (la, lo) => isNum(la) && isNum(lo) && la >= -90 && la <= 90 && lo >= -180 && lo <= 180;
   const projK = lat => { const p = (lat * Math.PI) / 180; return { ky: 111132.92 - 559.82 * Math.cos(2 * p) + 1.175 * Math.cos(4 * p) - 0.0023 * Math.cos(6 * p), kx: 111412.84 * Math.cos(p) - 93.5 * Math.cos(3 * p) + 0.118 * Math.cos(5 * p) }; };
   function segDist(px, py, a, b) {
@@ -420,9 +422,18 @@
   // אזור הפעילות מהבקשה: מעגל (inp.lat/lon + R) או נתיב (קו שבור + halfWidth = res.R). null אם חסר/לא תקין. km2: שטח משוער (נתיב: "קפסולה")
   function areaOf(res) {
     const inp = res && res.inp; if (!inp || typeof inp !== "object") return null;
-    const rt = res.area && res.area.kind === "route" ? res.area : inp.area && inp.area.kind === "route" ? inp.area : null;
-    const R = isNum(res.R) && res.R > 0 ? res.R : rt ? rt.halfWidth : inp.radius;
+    const ar0 = res.area && res.area.pts ? res.area : inp.area && inp.area.pts ? inp.area : null, rt = ar0 && ar0.kind === "route" ? ar0 : null, pg = ar0 && ar0.kind === "poly" ? ar0 : null;
+    const R = isNum(res.R) && res.R > 0 ? res.R : ar0 ? ar0.halfWidth : inp.radius;
     if (!(isNum(R) && R > 0 && R <= 50000)) return null;
+    if (pg) {   // פוליגון: גבול (xy) וקטעים שנמחקו (cuts), היקף ושטח משוער (שטח הפוליגון בלי הקטעים + היקף×R + πR²); המרחק מהקצה — 0 בתוך השטח הנסגר
+      const pts = pg.pts, cuts0 = Array.isArray(pg.cuts) ? pg.cuts : [];
+      if (!Array.isArray(pts) || pts.length < 3 || pts.length > 100 || !pts.every(q => Array.isArray(q) && validLL(q[0], q[1])) || cuts0.length > 20 || !cuts0.every(c => Array.isArray(c) && c.length >= 3 && c.length <= 100 && c.every(q => Array.isArray(q) && validLL(q[0], q[1])))) return null;
+      const k = projK(pts[0][0]), xyOf = r => r.map(q => [(q[1] - pts[0][1]) * k.kx, (q[0] - pts[0][0]) * k.ky]), xy = xyOf(pts), cuts = cuts0.map(xyOf);
+      const ar2 = r => { let t = 0; for (let i = 0; i < r.length; i++) { const p = r[i], q = r[(i + 1) % r.length]; t += p[0] * q[1] - q[0] * p[1]; } return Math.abs(t) / 2; };
+      let L = 0; for (let i = 0; i < xy.length; i++) { const p = xy[i], q = xy[(i + 1) % xy.length]; L += Math.hypot(q[0] - p[0], q[1] - p[1]); }
+      const flown = Math.max(0, ar2(xy) - cuts.reduce((t, c) => t + ar2(c), 0)), hatch = polyHatch(pg);
+      return { kind: "poly", R, k, xy, cuts, lat: pts[0][0], lon: pts[0][1], lengthM: L, km2: (flown + R * L + Math.PI * R * R) / 1e6, pl: hatch.map(q => q[0].toFixed(6) + "," + q[1].toFixed(6)).join(",") };
+    }
     if (rt) {
       const pts = rt.pts;
       if (!Array.isArray(pts) || pts.length < 2 || pts.length > 100 || !pts.every(q => Array.isArray(q) && validLL(q[0], q[1]))) return null;
@@ -438,6 +449,11 @@
     const x = (lon - a.lon) * a.k.kx, y = (lat - a.lat) * a.k.ky;
     let d = Math.hypot(x, y);
     if (a.kind === "route") { d = Infinity; for (let i = 1; i < a.xy.length; i++) d = Math.min(d, segDist(x, y, a.xy[i - 1], a.xy[i])); }
+    else if (a.kind === "poly") {
+      const inR = (r, px, py) => { let c = false; for (let i = 0, n = r.length; i < n; i++) { const p = r[i], q = r[(i + 1) % n]; if ((p[1] > py) !== (q[1] > py) && px < ((q[0] - p[0]) * (py - p[1])) / (q[1] - p[1]) + p[0]) c = !c; } return c; };
+      if (inR(a.xy, x, y) && !a.cuts.some(c => inR(c, x, y))) return 0;
+      d = Infinity; [a.xy].concat(a.cuts).forEach(r => { for (let i = 0; i < r.length; i++) d = Math.min(d, segDist(x, y, r[i], r[(i + 1) % r.length])); });
+    }
     return Math.max(0, d - a.R);
   }
 
@@ -445,7 +461,7 @@
   // סימון around כמו ב-core.buildQueries: מעגל — "lat,lon"; נתיב — רשימת נקודות (קו שבור). זורק אם נתוני האזור חסרים
   function buildScanQueries(res, cfg) {
     const a = areaOf(res); if (!a) throw new Error("buildScanQueries: נתוני אזור הפעילות בבקשה חסרים או אינם תקינים");
-    const sc = scanCfg(cfg), T = "[out:json][timeout:" + sc.timeoutS + "];", ar = m => "(around:" + Math.ceil(m) + "," + a.pl + ")";
+    const sc = scanCfg(cfg), T = "[out:json][timeout:" + sc.timeoutS + "];", ar = m => "(around:" + Math.ceil(a.kind === "poly" ? Math.max(m, 100) : m) + "," + a.pl + ")";   // פוליגון: קו מילוי כל 200 מ׳ — רדיוס של 100 מ׳ לפחות מכסה את כל הפנים
     const hi = Object.keys(PLACE_ROW).filter(k => PLACE_ROW[k] >= 3).join("|"), lo = Object.keys(PLACE_ROW).filter(k => PLACE_ROW[k] < 3).join("|");
     return {
       buildings: T + 'way["building"]' + ar(a.R) + ";out count;",
@@ -697,7 +713,7 @@
     const inp = (() => { try { return res && res.inp && typeof res.inp === "object" ? res.inp : {}; } catch (e) { return {}; } })();
     const parts = [
       part(() => { const a = areaOf(res); return a ? { kind: a.kind, R: a.R, lat: a.lat, lon: a.lon, pl: a.pl } : null; }),
-      part(() => ({ h: inp.heightM, vlos: inp.vlos === true, ra: res && res.area ? { lengthM: res.area.lengthM, halfWidth: res.area.halfWidth, n: Array.isArray(res.area.pts) ? res.area.pts.length : null } : null })),
+      part(() => ({ h: inp.heightM, vlos: inp.vlos === true, ra: res && res.area ? Object.assign({ lengthM: res.area.lengthM, halfWidth: res.area.halfWidth, n: Array.isArray(res.area.pts) ? res.area.pts.length : null }, Array.isArray(res.area.cuts) && res.area.cuts.length ? { cuts: res.area.cuts } : {}, Array.isArray(res.area.starts) && res.area.starts.length ? { st: res.area.starts } : {}) : null })),
       part(() => fleetNames(res).map(n => [n, listedSpec(cfg, n)])),
       part(() => (res && Array.isArray(res.airfields) ? res.airfields.slice(0, 2000).map(a => (a && typeof a === "object" ? [a.type, a.name, a.icao, a.d, a.inactive === true] : "!")) : null)),
       part(() => (scan && typeof scan === "object" ? { complete: scan.complete, problems: scan.problems, buildings: scan.buildings, places: scan.places, venues: scan.venues, ignored: scan.ignored, osmBase: scan.osmBase } : null)),
@@ -795,7 +811,9 @@
     if (cont && cont.level === "X") warns.push("ערכי האזור הסמוך (צפיפות והתקהלות) אינם עומדים בדרישות Containment עבור ה-SAIL הזה (X) — נדרש להגביל את הפעילות או להעריך מחדש.");
     const finals = ok.map(u => u.final);
     const lenM = route ? (isNum(res.area.lengthM) ? res.area.lengthM : A ? A.lengthM : 0) : 0, hw = route ? (isNum(res.area.halfWidth) ? res.area.halfWidth : A ? A.R : 0) : 0, circR = isNum(res.R) ? res.R : A ? A.R : 0;
-    const areaTxt = route
+    const areaTxt = route && res.area.kind === "poly"
+      ? { kind: "poly", text: "פוליגון בשטח " + (isNum(res.area.areaM2) ? (res.area.areaM2 / 1e6).toFixed(2) : "?") + " קמ״ר, " + (Array.isArray(res.area.pts) ? res.area.pts.length : 0) + " פינות, מרווח " + hw + " מ׳ מסביבו" + (Array.isArray(res.area.cuts) && res.area.cuts.length ? ", ללא " + res.area.cuts.length + " קטעים שאין בהם טיסה" : "") }
+      : route
       ? { kind: "route", text: "נתיב באורך " + (lenM / 1000).toFixed(2) + " ק״מ, " + (Array.isArray(res.area.pts) ? res.area.pts.length : 0) + " נקודות, רוחב " + hw + " מ׳ מכל צד של הציר" }
       : { kind: "circle", text: "עיגול ברדיוס " + circR + " מ׳ סביב נקודת מרכז" };
     const auto = state.auto, aAir = auto.air;

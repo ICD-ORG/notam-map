@@ -332,8 +332,8 @@ test("נתיב-מפה: render עם טבעת 2W לא תקינה — הכתום ה
 
 test("נתיב-מפה: מבנה — פינות ה-2W של טבעת לא תקינה אינן נכנסות לציור (בקוד: capsule2 מנתק את ring2), והמעגל לא עובר בענף הזה", () => {
   const code = SRC.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "");
-  assert.ok(/capsule2\s*=\s*!bands\s*&&\s*!c2\.simple/.test(code) && /ring2\s*=\s*bands\s*\|\|\s*capsule2\s*\?\s*\[\]/.test(code), "ring2 ריק כשהטבעת לא תקינה");
-  assert.ok(!/C\.corridorRing\(a,\s*2\)\.ring/.test(code.replace(/c2\s*=\s*C\.corridorRing\(a,\s*2\)/, "")), "אין שימוש ב-ring של 2W בלי בדיקת simple");
+  assert.ok(/capsule2\s*=\s*!bands\s*&&\s*!R2\.every\(r\s*=>\s*r\.simple\)/.test(code) && /rings2\s*=\s*bands\s*\|\|\s*capsule2\s*\?\s*\[\]/.test(code), "ring2 ריק כשהטבעת לא תקינה");
+  assert.ok(!/C\.corridorRing\(a,\s*2\)\.ring/.test(code), "אין שימוש ב-ring של 2W בלי בדיקת simple");
 });
 
 test("נתיב-מפה: טבעת לא תקינה אינה קובעת את גבולות התצוגה — גם אם תיבתה קטנה מהקפסולה, התיבה כוללת את הקפסולה (הגנה לעומק; ובטבעת תקינה התיבה היא תיבת הטבעת)", () => {

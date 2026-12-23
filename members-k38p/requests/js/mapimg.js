@@ -172,11 +172,13 @@
   function routeLayout(res, V, mode) {
     const a = res.area, vp = viewProj(V), X = vp.X, px = rg => rg.map(q => X(q[0], q[1]));
     const axis = a.pts.map(q => X(q[0], q[1])), wG0 = a.halfWidth * vp.pxPerM, wO0 = 2 * wG0, wG = Math.max(wG0, MIN_G), wO = Math.max(wO0, MIN_O);
-    const g1 = C.corridorRing(a, 1).ring, c2 = C.corridorRing(a, 2), g2 = c2.ring, enlarged = wG > wG0 + 0.5 || wO > wO0 + 0.5, bands = enlarged || !g1.length || !g2.length;
+    const poly = a.kind === "poly", R1 = C.corridorRings(a, 1), R2 = C.corridorRings(a, 2), enlarged = !poly && (wG > wG0 + 0.5 || wO > wO0 + 0.5), bands = enlarged || R1.some(r => !r.ring.length) || R2.some(r => !r.ring.length);
     // טבעת ה-2W אינה תמיד תקינה (פינה פנימית חולפת על פני קטע קצר, או חיתוך עצמי) גם כשטבעת ה-W תקינה: אז הכתום הוא הקפסולה המדויקת (קו עבה ברוחב 2×2W בפיקסלים, קצוות ופינות מעוגלים) ולא הפוליגון
-    const capsule2 = !bands && !c2.simple;
-    const ring1 = bands ? [] : px(g1), ring2 = bands || capsule2 ? [] : px(g2), badges = placeBadges(axis, mode === "region");
-    return { axis, ring1, ring2, bands, capsule2, enlarged, wG, wO, badges, anchor: X(a.lat, a.lon), pxPerM: vp.pxPerM, samples: sampleLine(axis, 8).concat(ring1) };
+    const capsule2 = !bands && !R2.every(r => r.simple);
+    const rings1 = bands ? [] : R1.map(r => px(r.ring)), rings2 = bands || capsule2 ? [] : R2.map(r => px(r.ring)), ring1 = rings1[0] || [], ring2 = rings2[0] || [], badges = placeBadges(axis, mode === "region");
+    // חלקי הציר לציור: פוליגון — המסגרת הסגורה; נתיב עם מחיקות — מקטע לכל חלק, וקו מקווקו (gaps) בין החלקים; פוליגון — הקטעים שנמחקו (cuts, בפיקסלים)
+    const st = poly ? [] : C.startsOf(a.starts, a.pts.length), parts = poly ? [axis.concat(axis.length ? [axis[0]] : [])] : C.routeParts(a.pts, st).map(pp => pp.pts.map(q => X(q[0], q[1]))), gaps = st.map(j => [axis[j - 1], axis[j]]), cuts = poly ? (a.cuts || []).map(c => px(c)) : [];
+    return { axis, parts, gaps, cuts, poly, ring1, ring2, rings1, rings2, bands, capsule2, enlarged, wG, wO, badges, anchor: X(a.lat, a.lon), pxPerM: vp.pxPerM, samples: sampleLine(axis, 8).concat(ring1) };
   }
 
   // כותרת הקנבס לפי (תצוגה, ספק) — הקידומת היא שם האתר
@@ -244,7 +246,7 @@
     // ---- טבעת כתומה וירוקה (במפת אזור: בגודל מינימלי גלוי כשהרדיוס האמיתי קטן מדי) ----
     const rG0 = res.R * pxPerM, rO0 = 2 * res.R * pxPerM, rG = region ? Math.max(rG0, 14) : rG0, rO = region ? Math.max(rO0, 28) : rO0;
     const enlarged = !route && region && (rG > rG0 + 0.5 || rO > rO0 + 0.5);
-    const axisPath = c => { c.beginPath(); RL.axis.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1])); };
+    const axisPath = c => { c.beginPath(); RL.parts.forEach(pp => pp.forEach((q, i) => i ? c.lineTo(q[0], q[1]) : c.moveTo(q[0], q[1]))); };
     const ringSub = rg => { rg.forEach((q, i) => i ? g.lineTo(q[0], q[1]) : g.moveTo(q[0], q[1])); g.closePath(); };
     // פס עבה סביב הציר (קצוות ופינות מעוגלים) על קנבס עזר ואז לקנבס הראשי בשקיפות — כך אין כהות כפולה בחפיפות. half = חצי-רוחב בפיקסלים; hole = חצי-רוחב החור (הירוק מתחת לכתום), edge = קו המסגרת
     const band = (half, hole, fill, alpha, edge, edgeW, holeRing) => {
@@ -264,15 +266,19 @@
       else {
         if (RL.capsule2) band(RL.wO, 0, "#ff9500", 0.28, "#ff9500", 3, RL.ring1);   // טבעת ה-2W לא תקינה: קפסולה מדויקת (קו עבה בעל קצוות ופינות מעוגלים) פחות הפוליגון הירוק
         else {
-          g.beginPath(); ringSub(RL.ring2); ringSub(RL.ring1); g.fillStyle = "rgba(255,149,0,0.28)"; g.fill("evenodd");
-          g.lineWidth = 3; g.strokeStyle = "#ff9500"; g.beginPath(); ringSub(RL.ring2); g.stroke();
+          g.beginPath(); RL.rings2.forEach(ringSub); RL.rings1.forEach(ringSub); g.fillStyle = "rgba(255,149,0,0.28)"; g.fill("evenodd");
+          g.lineWidth = 3; g.strokeStyle = "#ff9500"; g.beginPath(); RL.rings2.forEach(ringSub); g.stroke();
         }
-        g.beginPath(); ringSub(RL.ring1); g.fillStyle = "rgba(52,168,83,0.30)"; g.fill();
+        g.beginPath(); RL.rings1.forEach(ringSub); g.fillStyle = "rgba(52,168,83,0.30)"; g.fill();
         g.lineWidth = 3.5; g.strokeStyle = "#22c55e"; g.stroke();
       }
+      // פוליגון: הקטעים שאין בהם טיסה (אפור כהה, מסגרת מקווקווה) מעל הירוק
+      RL.cuts.forEach(cr => { g.beginPath(); ringSub(cr); g.fillStyle = "rgba(31,41,55,0.80)"; g.fill(); g.setLineDash([9, 7]); g.lineWidth = 2.5; g.strokeStyle = "#e5e7eb"; g.stroke(); g.setLineDash([]); });
       // ציר הנתיב: קו לבן עם מסגרת כהה (מעל האזורים, מתחת למכשולים); תגיות הנקודות מצוירות בסוף
       const ka = region ? 0.8 : 1;
       g.lineCap = "round"; g.lineJoin = "round"; axisPath(g); g.lineWidth = 7 * ka; g.strokeStyle = DARK; g.stroke(); g.lineWidth = 3 * ka; g.strokeStyle = "#fff"; g.stroke(); g.lineCap = "butt";
+      // נתיב עם מחיקות: בין החלקים קו מקווקו אפור (אין טיסה)
+      if (RL.gaps.length) { g.setLineDash([11, 9]); g.lineWidth = 3 * ka; g.strokeStyle = "#cbd5e1"; RL.gaps.forEach(sg => { g.beginPath(); g.moveTo(sg[0][0], sg[0][1]); g.lineTo(sg[1][0], sg[1][1]); g.stroke(); }); g.setLineDash([]); }
     } else {
     g.beginPath(); g.arc(W / 2, H / 2, rO, 0, 2 * Math.PI); g.arc(W / 2, H / 2, rG, 0, 2 * Math.PI, true);
     g.fillStyle = "rgba(255,149,0,0.28)"; g.fill("evenodd");
@@ -288,8 +294,15 @@
     const road = view === "overview" && res.road && res.road.d >= 1 ? res.road : null;   // הכביש הקרוב ביותר — במבט הכללי בלבד
     if (road) rows.push([ROAD_COL, "אפור בהיר: הכביש הקרוב ביותר — " + roadText(road)]);
     if (route) {   // נתיב: רוחב מכל צד של הציר במקום רדיוס, ושורה לציר ולנקודותיו
+      if (RL.poly) {
+        rows[0] = ["#22c55e", "ירוק: אזור הסגירה (פוליגון + " + res.R + " מ׳ מסביבו)"]; rows[1] = ["#ff9500", "כתום: עד " + 2 * res.R + " מ׳ משטח הפוליגון"];
+        rows.splice(2, 0, ["#ffffff", "לבן: מסגרת הפוליגון ופינותיו P1–P" + res.area.pts.length]);
+        if (RL.cuts.length) rows.splice(3, 0, ["#9ca3af", "אפור: קטע שאין בו טיסה (לא נסגר)"]);
+      } else {
       rows[0] = ["#22c55e", "ירוק: אזור הסגירה (" + res.R + " מ׳ מכל צד של הציר)"]; rows[1] = ["#ff9500", "כתום: עד " + 2 * res.R + " מ׳ מציר הנתיב"];
       rows.splice(2, 0, ["#ffffff", "לבן: ציר הנתיב ונקודותיו P1–P" + res.area.pts.length + " (לפי הסדר)"]);
+      if (RL.gaps.length) rows.splice(3, 0, ["#cbd5e1", "קו מקווקו: קטע שאין בו טיסה"]);
+      }
       if (RL.enlarged) rows.push([null, "הנתיב מוגדל לקריאות; הרוחב האמיתי " + res.R + " מ׳ מכל צד"]);
     }
     let lx0 = W - 20 - 420, ly0 = H - 20 - rows.length * 26 - 12;
@@ -465,7 +478,7 @@
       g.fillStyle = "rgba(11,18,32,0.92)"; g.fillRect(bx, by, bw, bh); g.lineWidth = 2; g.strokeStyle = "#e11d48"; g.strokeRect(bx, by, bw, bh);
       const cap = ncap === 0 ? "במיקום: לא נמצאו מכשולים/תשתיות — ראו התמונות המקרבות" : ncap === 1 ? "במיקום: מכשול/תשתית אחד — ראו התמונות המקרבות" : "במיקום: " + ncap + " מכשולים/תשתיות — ראו התמונות המקרבות";
       text(site, bx + bw - 14, by + 25, { align: "right", size: 19, max: bw - 28, halo: NOHALO });
-      if (route) text("נתיב " + res.area.pts.length + " נקודות   ·   " + C.fmtDist(res.area.lengthM) + "   ·   " + res.R + " מ׳ מכל צד", bx + bw - 14, by + 54, { align: "right", size: 15, bold: false, color: "#cfe3ff", max: bw - 28, halo: NOHALO });
+      if (route) text((RL.poly ? "פוליגון " + res.area.pts.length + " פינות   ·   " + (res.area.flownM2 / 1e6).toFixed(2) + " קמ״ר   ·   מרווח " + res.R + " מ׳" : "נתיב " + res.area.pts.length + " נקודות   ·   " + C.fmtDist(res.area.lengthM) + "   ·   " + res.R + " מ׳ מכל צד"), bx + bw - 14, by + 54, { align: "right", size: 15, bold: false, color: "#cfe3ff", max: bw - 28, halo: NOHALO });
       else text(C.dmsLat(inp.lat) + "   " + C.dmsLon(inp.lon), bx + bw - 14, by + 54, { align: "right", ltr: true, size: 15, bold: false, color: "#cfe3ff", max: bw - 28, halo: NOHALO });
       text(cap, bx + bw - 14, by + 82, { align: "right", size: 15, bold: false, color: "#ffe9a8", max: bw - 28, halo: NOHALO });
     } else if (!route) {
@@ -488,7 +501,7 @@
     text(titleFor((inp.siteName || "").trim() || "בקשת סגירה אווירית", view, pid), W - 20, 22, { align: "right", size: 20, halo: NOHALO, max: W - 40 });
     if (route) {   // נתיב: אורך ורוחב במקום רדיוס; בפינה — הנקודה הראשונה בלבד (כל הנקודות בטופס)
       const p1 = res.area.pts[0];
-      text("נתיב " + res.area.pts.length + " נקודות   ·   " + C.fmtDist(res.area.lengthM) + "   ·   " + res.R + " מ׳ מכל צד   ·   גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל) מעפ״ש (AGL)", W - 20, 50, { align: "right", size: 15, bold: false, color: "#cfe3ff", halo: NOHALO, max: Math.round(W * 0.6) });
+      text((RL.poly ? "פוליגון " + res.area.pts.length + " פינות   ·   " + (res.area.flownM2 / 1e6).toFixed(2) + " קמ״ר   ·   מרווח " + res.R + " מ׳" : "נתיב " + res.area.pts.length + " נקודות   ·   " + C.fmtDist(res.area.lengthM) + "   ·   " + res.R + " מ׳ מכל צד") + "   ·   גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל) מעפ״ש (AGL)", W - 20, 50, { align: "right", size: 15, bold: false, color: "#cfe3ff", halo: NOHALO, max: Math.round(W * 0.6) });
       text("P1 " + C.dmsLat(p1[0]) + "   " + C.dmsLon(p1[1]), 20, 50, { align: "left", ltr: true, size: 15, bold: false, color: "#cfe3ff", halo: NOHALO, max: Math.round(W * 0.33) });
     } else {
     text("רדיוס " + res.R + " מ׳   ·   גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל) מעפ״ש (AGL)", W - 20, 50, { align: "right", size: 15, bold: false, color: "#cfe3ff", halo: NOHALO });
