@@ -189,6 +189,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     rtUndo: "מוחק את הנקודה האחרונה בנתיב (אפשר ללחוץ שוב כדי להמשיך אחורה). אם כבר הורצו בדיקות, יש להריץ אותן שוב.",
     rtClear: "מוחק את כל נקודות הנתיב כדי להתחיל מחדש. הרוחב שנבחר נשאר, ואין דרך לשחזר את הנקודות שנמחקו.",
     rtApply: "טוען את הנקודות שהודבקו בתיבה — נקודה בכל שורה, ״קו רוחב, קו אורך״, לפי סדר הנתיב — במקום הנתיב הנוכחי, ומקרב אליו את המפה. אם שורה אינה נ״צ תקין, או שיש יותר מדי נקודות, לא נטען דבר. מתאים להדבקה מ-Google Maps או מקובץ.",
+    rtFileBtn: "טוען מסלול מקובץ KML (למשל מ-Google Earth) או GPX (ממכשיר ניווט או מאפליקציית מסלולים), במקום הנתיב הנוכחי, ומקרב אליו את המפה. בקובץ צריך להיות קו (מסלול), לא שטח. קו מפורט מפושט למספר הנקודות המותר בנתיב, והסטייה המרבית מהקו שבקובץ מדווחת; אם הסטייה גדולה מחמישית מהרוחב שנבחר, לא נטען דבר וההודעה מסבירה מה לשנות. קודם קובעים את הרוחב ואז טוענים.",
     stRun: "מריץ מחדש את הבדיקה העצמית: מחשב את נקודת הירקון מנתוני אמת שנשמרו מראש ומשווה לתוצאות שחושבו בנפרד. הבדיקה רצה גם אוטומטית בכל טעינת דף; אם נכשלה — הבקשה אינה מסומנת כמוכנה לשליחה."
   };
   // הסבר ״שלח״ לחשבון ארגוני (מוחלף ב-data-help אחרי ההתחברות, ב-applyRole): שליחה בשם הארגון, עותק ותשובות אל הארגון
@@ -199,7 +200,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const HELP_NAME = {
     qBtn: "חיפוש מקום", baseSat: "רקע צילום אוויר", baseOsm: "רקע מפת רחובות", runBtn: "הרצת הבדיקות", mPick: "בחירת מיקום מהמפה", mAdd: "הוספה לבקשה", btnZip: "שמירת כל הקבצים במחשב", btnPrint: "הדפסה או PDF", btnDocx: "הורדת Word",
     incChecks: "כולל דף בדיקות", btnKml: "הורדת KML", btnAerial: "הורדת תצ״א תקריב", btnStreet: "הורדת מפת רחובות תקריב", btnOverview: "הורדת הדמיה במבט כללי", btnRegion: "הורדת מפת אזור", btnDraft: "הכנת טיוטת מייל", btnCopy: "העתקת טקסט מייל",
-    btnMore: "אפשרויות נוספות", akTitle: "סוג אזור הפעילות", rtUndo: "מחיקת נקודה אחרונה בנתיב", rtClear: "ניקוי הנתיב", rtApply: "טעינת נקודות נתיב מטקסט", btnDrive: "שמירה בדרייב", btnSend: "שליחה למשרד נוטאם", btnMail: "פתיחת מייל", acAdd: "הוספת כלי טיס", puAdd: "הוספת מהות פעילות", addContact: "הוספת איש קשר", addPart: "הוספת משתתף", wipePerson: "מחיקת פרטים מהמכשיר", stRun: "בדיקה עצמית",
+    btnMore: "אפשרויות נוספות", akTitle: "סוג אזור הפעילות", rtUndo: "מחיקת נקודה אחרונה בנתיב", rtClear: "ניקוי הנתיב", rtApply: "טעינת נקודות נתיב מטקסט", rtFileBtn: "טעינת מסלול מקובץ KML או GPX", btnDrive: "שמירה בדרייב", btnSend: "שליחה למשרד נוטאם", btnMail: "פתיחת מייל", acAdd: "הוספת כלי טיס", puAdd: "הוספת מהות פעילות", addContact: "הוספת איש קשר", addPart: "הוספת משתתף", wipePerson: "מחיקת פרטים מהמכשיר", stRun: "בדיקה עצמית",
     knownObs: "מכשולים שידועים למבקש", visitNotes: "הערות המבקש"
   };
   const HELP_FIELD = {
@@ -774,7 +775,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (pts.length > 1) t += " · אורך " + (C.routeInfo(pts).lengthM / 1000).toFixed(2) + " ק״מ";
     if (isFinite(W)) t += " · רוחב כולל " + C.fmtInt(2 * W) + " מ׳ (" + C.fmtInt(W) + " מ׳ מכל צד)";
     const a = readArea(), errs = pts.length > 1 ? locateRouteErrs(C.validateRoute({ area: a }, S.cfg), a) : [], cut = orangeCut(pts, W);
-    e.textContent = t + (errs.length ? " — " + errs[0].msg : "") + (cut ? " · הפס הכתום (עד פי 2) אינו מצויר בצורת נתיב זו — המרחקים והרשימות אינם מושפעים" : ""); e.classList.toggle("warnTxt", errs.length > 0 || cut);
+    const thin = routeDev != null && isFinite(W) && routeDev > RF_FRAC() * W;   // הרוחב הוקטן אחרי טעינת קובץ: המסלול שבקובץ עלול לחרוג מהאזור
+    e.textContent = t + (errs.length ? " — " + errs[0].msg : "") + (thin ? " · הסטייה מהקו שבקובץ (עד " + Math.max(1, Math.round(routeDev)) + " מ׳) גדולה מחמישית מהרוחב — הגדילו את הרוחב או טענו את הקובץ מחדש" : "") + (cut ? " · הפס הכתום (עד פי 2) אינו מצויר בצורת נתיב זו — המרחקים והרשימות אינם מושפעים" : ""); e.classList.toggle("warnTxt", errs.length > 0 || cut || thin);
   }
   // הפס הכתום (טבעת הרוחב הכפול) מושמט מהמפה כשהיא אינה פשוטה / אינה מכילה את הקפסולה (C.corridorRing(...).simple === false): פינות פנימיות חולפות על פני קטעים קצרים ביחס לפי 2 מהרוחב
   const orangeCut = (pts, W) => { try { return pts.length > 1 && isFinite(W) && W > 0 && !C.corridorRing({ kind: "route", pts, halfWidth: Math.min(W, routeLim().maxW) }, 2).simple; } catch (e) { return false; } };
@@ -807,7 +809,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     return errs;
   }
   // בזמן הרצה (S.running) סוג האזור ועריכת הנתיב נעולים: מעבר סוג או שינוי נקודות באמצע הרצה היו מזרימים אזור אחר לניתוח (ראו run)
-  const RUN_LOCK = ["akCircle", "akRoute", "halfWidth", "rtUndo", "rtClear", "rtApply", "rtText"];
+  const RUN_LOCK = ["akCircle", "akRoute", "halfWidth", "rtUndo", "rtClear", "rtApply", "rtText", "rtFileBtn"];
   function syncRunLock() {
     const on = !!S.running;
     RUN_LOCK.forEach(id => { const e = $(id); if (e) e.disabled = on; });
@@ -817,6 +819,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const routeBusy = () => { if (!S.running) return false; routeMsg("הבדיקות רצות — אפשר לערוך את הנתיב בסיומן."); return true; };
   function fitRoute() { const m = S.lf.m; if (m && S.route.pts.length && typeof L !== "undefined") { try { m.fitBounds(L.latLngBounds(S.route.pts), { padding: [30, 30], maxZoom: 17 }); } catch (e) { /* תצוגה בלבד */ } } }
   function routeChanged(fit) {
+    routeDev = loadingFile ? pendingDev : null;   // הסטייה מקובץ נשמרת רק לטעינה עצמה; כל עריכה אחרת של הנקודות מבטלת אותה
     closeCard();
     drawRoute(); renderRouteList(); routeInfoLine();
     if (fit) fitRoute();
@@ -854,7 +857,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     routeMsg(""); routeChanged(!!fit);
   }
   // מוחק את נקודות הנתיב בלי לשנות את הסוג ובלי לסמן ״ישן״ (טעינת בסיס של מעגל; איפוס)
-  function dropRoute() { S.route.pts = []; if ($("rtText")) $("rtText").value = ""; routeMsg(""); drawRoute(); renderRouteList(); routeInfoLine(); }
+  function dropRoute() { S.route.pts = []; routeDev = null; if ($("rtText")) $("rtText").value = ""; routeMsg(""); drawRoute(); renderRouteList(); routeInfoLine(); }
   function editRoutePoint(i, el) {
     if (routeBusy()) return;
     const c = C.parseCoordInput(el.value);
@@ -872,6 +875,25 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (r.pts.length > lim.maxPts) { routeLocal("הודבקו " + r.pts.length + " נקודות — הנתיב מוגבל ל-" + lim.maxPts + ". לא נטען דבר."); return; }
     if (r.pts.length < 2) { routeLocal("יש להדביק לפחות שתי נקודות."); return; }
     setRoute(r.pts, null, true); $("rtText").value = ""; routeLocal("נטענו " + r.pts.length + " נקודות.");
+  }
+  // טעינת מסלול מקובץ KML / GPX (js/routefile.js — טהור): הכול או כלום; קו מפורט מפושט למספר הנקודות המותר והסטייה מהקו שבקובץ נמדדת (נדחה כשהיא מעל חמישית מהרוחב). הקובץ נקרא כטקסט בלבד. ההודעות ב-#rtLocal
+  let routeDev = null, pendingDev = null, loadingFile = false;   // routeDev: הסטייה (מ׳) של הנתיב הנוכחי מהקובץ שנטען (null = הנתיב נערך או הוקלד ידנית)
+  const RF_FRAC = () => (window.ReqRouteFile ? window.ReqRouteFile.DEV_FRACTION : 0.2);
+  const readFileText = f => (f.text ? f.text() : new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = () => rej(r.error); r.readAsText(f); }));
+  async function applyRouteFile(file) {
+    if (!file || routeBusy()) return;
+    const RF = window.ReqRouteFile, lim = routeLim();
+    if (!RF) { routeLocal("טעינת קובץ אינה זמינה כרגע — רעננו את הדף."); return; }
+    if (file.size > RF.MAX_BYTES) { routeLocal("לא נטען דבר: " + RF.STR.tooBig); return; }
+    let text; try { text = await readFileText(file); } catch (e) { routeLocal("לא נטען דבר: " + RF.STR.notText); return; }
+    if (S.running) { routeBusy(); return; }   // ההרצה התחילה בזמן הקריאה
+    const W = widthVal(), r = RF.load(text, { maxPts: lim.maxPts, maxLen: lim.maxLen, minW: lim.minW, maxW: lim.maxW, halfWidth: W });
+    if (!r.ok) { routeLocal("לא נטען דבר: " + r.error); return; }
+    pendingDev = r.devM; loadingFile = true;
+    try { setRoute(r.pts, null, true); } finally { loadingFile = false; pendingDev = null; }
+    const nm = String(file.name || "").replace(/[\x00-\x1f<>]/g, "").slice(0, 60);
+    routeLocal("נטען המסלול מהקובץ" + (nm ? " ״" + nm + "״" : "") + ": " + r.pts.length + " נקודות" + (r.original > r.pts.length ? " (מתוך " + C.fmtInt(r.original) + " בקובץ)" : "") + ", אורך " + (r.lengthM / 1000).toFixed(2) + " ק״מ" + (r.simplified ? ", סטייה מרבית מהקו שבקובץ " + Math.max(1, Math.round(r.devM)) + " מ׳" : "") + "." +
+      (r.lines > 1 ? " בקובץ היו " + r.lines + " קווים — נטען הארוך ביותר." : "") + " הרוחב: " + C.fmtInt(W) + " מ׳ מכל צד — בדקו שהוא מתאים.");
   }
   // בהרצה על נתיב: טקסט שהוקלד בשורת נקודה ואינו נ״צ חוקי (השורה נשארת עם הטקסט והנתיב נשאר עם הנקודה הקודמת), או נקודות שהודבקו ולא נטענו — חוסמים את ההרצה (כמו נ״צ לא חוקי במעגל), אחרת הבדיקות היו רצות על נתיב שונה ממה שמוצג
   function routePendingErr() {
@@ -902,7 +924,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (!quiet) { closeCard(); onScanInputChange(); scheduleLayerUpdate(); }
   }
   // החזרה למצב ההתחלתי (כניסת משתמש, איפוס): מעגל, בלי נקודות, בלי טקסט מודבק
-  function resetRoute() { S.route.pts = []; if ($("rtText")) $("rtText").value = ""; routeMsg(""); setAreaKind("circle", true); }
+  function resetRoute() { S.route.pts = []; routeDev = null; if ($("rtText")) $("rtText").value = ""; routeMsg(""); setAreaKind("circle", true); }
 
   /* ---------- שכבות איסורים (פמ״ת) ונוטמים על המפה + פס סיכום לנקודה (js/maplayers.js) ----------
      תצוגה מקדימה ומידעית בלבד: הקוד כאן אינו קורא ל-setStatus/refreshGate ואינו נוגע ב-S.res / S.statuses / S.stale / S.ready — שער "מוכן לשליחה" (C.gate) נקבע אך ורק בהרצת הבדיקות המלאות.
@@ -2426,6 +2448,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     ["akCircle", "akRoute"].forEach(id => $(id).addEventListener("change", () => { if ($(id).checked) setAreaKind(id === "akRoute" ? "route" : "circle"); }));
     $("halfWidth").addEventListener("input", () => { drawRoute(); routeInfoLine(); onScanInputChange(); });
     $("rtUndo").onclick = undoRoutePoint; $("rtClear").onclick = clearRoute; $("rtApply").onclick = applyRouteText;
+    $("rtFileBtn").onclick = () => { if (!routeBusy()) $("rtFile").click(); };
+    $("rtFile").onchange = () => { const f = $("rtFile").files && $("rtFile").files[0]; $("rtFile").value = ""; if (f) applyRouteFile(f); };
     $("routeList").addEventListener("change", ev => { const row = ev.target.closest && ev.target.closest("[data-rt]"); if (row) editRoutePoint(+row.dataset.rt, ev.target); });
     $("routeList").addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("[data-rtrm]"); if (b) removeRoutePoint(+b.dataset.rtrm); });
     $("coord").addEventListener("change", () => { const c = C.parseCoordInput($("coord").value); if (c) setCenter(c.lat, c.lon, true); else scheduleLayerUpdate(); });   // טקסט שאינו נ״צ: הפס מתעדכן להנחיה (layerPoint), ולא ממשיך להציג את הנקודה הקודמת

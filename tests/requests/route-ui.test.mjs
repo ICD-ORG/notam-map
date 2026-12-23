@@ -401,3 +401,26 @@ test("הדפסה [11]: שדה 8 של נתיב רשאי להישבר בין עמ�
   assert.ok(!/class=/.test(f({ rows: [{ n: 8, label: "ב", html: "y", cls: "x' onclick='evil" }] }, esc2).split("<td")[0]), "שם מחלקה לא בטוח נזרק");
   assert.ok(!/\\u[0-9a-fA-F]{4}/.test(ui + html), "בלי unicode-escape ב-ui.js וב-index.html");
 });
+
+/* ============ טעינת מסלול מקובץ KML / GPX (js/routefile.js + ui.js) ============ */
+test("index.html: כפתור וקלט קובץ (מוסתר, KML ו-GPX) בתוך #routeBox, אחרי כפתור ההדבקה ולפני #rtLocal; routefile.js נטען לפני ui.js עם ?v=", () => {
+  const iBox = html.indexOf('id="routeBox"'), iApply = html.indexOf('id="rtApply"'), iBtn = html.indexOf('id="rtFileBtn"'), iFile = html.indexOf('id="rtFile"'), iLocal = html.indexOf('id="rtLocal"');
+  assert.ok(iBox > 0 && iApply > iBox && iBtn > iApply && iFile > iBtn && iFile < iLocal, "הסדר: הדבקה ← כפתור קובץ ← שדה הקובץ ← הודעות");
+  assert.match(html, /<button type="button" id="rtFileBtn">טען מסלול מקובץ \(KML או GPX\)<\/button>/);
+  assert.match(html, /<input autocomplete="off" type="file" id="rtFile" accept="\.kml,\.gpx,[^"]*" hidden>/, "שדה הקובץ מוסתר, autocomplete=off, מקבל KML ו-GPX");
+  const iRf = html.indexOf('<script src="js/routefile.js?v='), iUi = html.indexOf('<script src="js/ui.js?v='); assert.ok(iRf > 0 && iRf < iUi, "routefile.js לפני ui.js");
+});
+test("ui.js: טעינת קובץ — הכול או כלום דרך ReqRouteFile.load עם מגבלות הנתיב והרוחב; נחסם בהרצה; הסטייה נשמרת רק לטעינה ומתאפסת בכל עריכה; כפתור נעול בהרצה; הסבר נגיש", () => {
+  const src = noComments(ui), f = fnSrc("applyRouteFile", ui);
+  assert.ok(/routeBusy\(\)/.test(f) && /if \(S\.running\) \{ routeBusy\(\); return; \}/.test(f), "חסום בהרצה — גם אחרי הקריאה האסינכרונית");
+  assert.ok(/RF\.load\(text, \{ maxPts: lim\.maxPts, maxLen: lim\.maxLen, minW: lim\.minW, maxW: lim\.maxW, halfWidth: W \}\)/.test(f), "המגבלות מ-config.json דרך routeLim");
+  assert.ok(/if \(!r\.ok\) \{ routeLocal\("לא נטען דבר: " \+ r\.error\); return; \}/.test(f) && /file\.size > RF\.MAX_BYTES/.test(f), "כשל סגור: הודעה ובלי שינוי בנתיב; גודל נבדק לפני הקריאה");
+  assert.ok(/pendingDev = r\.devM; loadingFile = true;\s*try \{ setRoute\(r\.pts, null, true\); \} finally \{ loadingFile = false; pendingDev = null; \}/.test(f), "setRoute (כמו הדבקה): מקרב את המפה, מסמן ישן; הדגל מתאפס גם בחריגה");
+  assert.ok(/routeDev = loadingFile \? pendingDev : null;/.test(fnSrc("routeChanged")), "כל שינוי נקודות שאינו טעינה מאפס את הסטייה");
+  assert.ok(/function dropRoute\(\) \{ S\.route\.pts = \[\]; routeDev = null;/.test(src) && /function resetRoute\(\) \{ S\.route\.pts = \[\]; routeDev = null;/.test(src));
+  assert.ok(/const thin = routeDev != null && isFinite\(W\) && routeDev > RF_FRAC\(\) \* W;/.test(fnSrc("routeInfoLine")) && /errs\.length > 0 \|\| cut \|\| thin/.test(fnSrc("routeInfoLine")), "אזהרה כשהרוחב הוקטן אחרי הטעינה");
+  const ini = fnSrc("init"); assert.ok(ini.includes('$("rtFileBtn").onclick = () => { if (!routeBusy()) $("rtFile").click(); };') && /\$\("rtFile"\)\.onchange = \(\) => \{ const f = \$\("rtFile"\)\.files && \$\("rtFile"\)\.files\[0\]; \$\("rtFile"\)\.value = ""; if \(f\) applyRouteFile\(f\); \};/.test(ini), "בחירת קובץ: השדה מתאפס (אותו קובץ אפשר לטעון שוב)");
+  assert.ok(/const RUN_LOCK = \[[^\]]*"rtFileBtn"/.test(ui));
+  assert.ok(/\n    rtFileBtn: "טוען מסלול מקובץ KML[^"]{60,}"/.test(ui) && /rtFileBtn: "טעינת מסלול מקובץ KML או GPX"/.test(ui), "הסבר ושם נגיש");
+  assert.ok(!/ReqRouteFile[^;]*innerHTML|innerHTML[^;]*(r\.error|file\.name)/.test(f), "שם הקובץ וההודעות נכנסים כטקסט בלבד");
+});
