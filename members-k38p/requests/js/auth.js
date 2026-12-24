@@ -246,7 +246,7 @@
   }
   // ״הבקשות שלי״ (js/myreq.js): לכל משתמש מחובר, רק כשהשרת מדווח myRequests והדגל features.myreq לא כבוי; שרת ישן — בלי כפתור (נכשל סגור)
   const myReqOn = () => !!(window.ReqMyReq && window.ReqMyReq.available && window.ReqMyReq.available(A.cfg, A.features));
-  const myReqBtn = () => myReqOn() ? withHelp('<button type="button" id="ubMyReq">הבקשות שלי</button>', HELP.myreq, "הבקשות שלי") + " " : "";
+  const myReqBtn = () => myReqOn() ? withHelp('<button type="button" id="ubMyReq" class="ubBig">📂 הבקשות שלי<span class="ubN" id="ubMyReqN" hidden></span></button>', HELP.myreq, "הבקשות שלי") + " " : "";
   function renderBar() {
     let bar = $("userBar");
     if (!bar) { bar = document.createElement("div"); bar.id = "userBar"; bar.className = "userBar"; const w = document.querySelector("header .wrap"); (w || document.body).appendChild(bar); }
@@ -256,7 +256,7 @@
       (A.until ? '<span id="ubSub">מנוי עד ' + esc(fmtD(A.until)) + (daysLeft <= 30 ? ' — <b>מסתיים בעוד ' + daysLeft + ' ימים</b>' + renewLink() : "") + '</span> ' : "") +
       myReqBtn() + withHelp('<button type="button" id="ubPass">החלפת סיסמה</button>', HELP.pass, "החלפת סיסמה") + (A.role === "admin" ? " " + withHelp('<button type="button" id="ubPrev"' + (preview ? ' class="primary"' : "") + '>' + (preview ? "חזרה לתצוגת מנהל" : "הצג כנרשם רגיל") + '</button>', HELP.prev, "הצג כנרשם רגיל") + " " + withHelp('<button type="button" id="ubAdmin">ניהול משתמשים</button>', HELP.admin, "ניהול משתמשים") : "") + " " + withHelp('<button type="button" id="ubOut">התנתק</button>', HELP.out, "התנתקות");
     $("ubPass").onclick = openPassword; $("ubOut").onclick = () => logout();
-    if ($("ubMyReq")) $("ubMyReq").onclick = () => { try { window.ReqMyReq.open(); } catch (e) { /* תוספת: כשל בה לא פוגע בשאר הדף */ } };
+    if ($("ubMyReq")) { $("ubMyReq").onclick = () => { try { window.ReqMyReq.open(); } catch (e) { /* תוספת: כשל בה לא פוגע בשאר הדף */ } }; try { window.ReqMyReq.paintBadge(); } catch (e) { /* מספר הבקשות: תוספת בלבד */ } }
     if (A.role === "admin") { $("ubAdmin").onclick = openAdmin; $("ubPrev").onclick = () => { togglePreview(); }; }
   }
   function modal(html, cls) {   // cls (אופציונלי): מחלקה נוספת על תיבת החלון כבר ביצירתה (ללא היסט פריסה/מעבר עיצוב אחרי ההוספה) — js/myreq.js

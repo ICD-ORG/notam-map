@@ -209,8 +209,13 @@ details{margin-top:8px}details summary{cursor:pointer;color:var(--amber);font-we
 #rtLocal{display:block}#rtLocal:empty{display:none}   /* הודעות ההדבקה ועריכת שורה: ממש מתחת לבקרים (לא במפה, רחוק מהם); id בלי e_ — showErrors אינה מוחקת אותן */
 .st-list{list-style:none;display:grid;gap:3px;margin-top:6px;font-size:13px}
 .st-list .ok{color:var(--green)}.st-list .no{color:var(--red)}
-#places{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-#places button{text-align:right;font-weight:500;font-size:13px;min-height:34px}
+.srch{margin:2px 0 12px}.srchLbl{display:block;font-weight:700;font-size:14px;margin-bottom:6px}
+.srchWrap{position:relative}.srchWrap .row input{flex:1 1 auto;min-width:0;min-height:46px;font-size:16px}.srchWrap .row button:not(.hbtn){min-height:46px;min-width:84px}
+#places{display:flex;flex-direction:column;position:absolute;right:0;left:0;top:100%;margin-top:4px;z-index:2000;background:#101a2c;border:1px solid var(--amber);border-radius:10px;overflow:hidden;box-shadow:0 8px 24px rgba(0,0,0,.55)}
+#places:empty{display:none}
+#places button{text-align:right;font-weight:500;font-size:14.5px;min-height:52px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:transparent;padding:8px 14px;display:flex;flex-direction:column;align-items:flex-start;gap:2px;width:100%}
+#places button:last-child{border-bottom:0}#places button:hover,#places button:focus{background:#1b2a46}
+#places .plS{color:var(--muted);font-size:12px;font-weight:400;overflow-wrap:anywhere;text-align:right}
 
 /* ===== הדוח (תצוגה על המסך + הדפסה) ===== */
 #report{margin-top:6px}
@@ -296,6 +301,9 @@ body.authLocked > header ~ main, body.authLocked main { filter: blur(6px); point
 .admTbl { width: 100%; border-collapse: collapse; font-size: 13px; } .admTbl th, .admTbl td { border: 1px solid var(--line); padding: 5px 7px; text-align: right; }
 .userBar { margin-top: 8px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
 .userBar button { min-height: 30px; padding: 3px 10px; font-size: 12px; }
+.userBar button.ubBig { min-height: 40px; padding: 6px 16px; font-size: 15px; font-weight: 700; background: #3a2a08; border: 2px solid var(--amber, #ffb84d); color: #ffe3a8; }
+.userBar .ubN { display: inline-block; margin-inline-start: 8px; min-width: 22px; padding: 0 7px; border-radius: 999px; background: var(--amber, #ffb84d); color: #1a1200; font-size: 12.5px; font-weight: 900; line-height: 1.6; text-align: center; }
+.userBar .ubN[hidden] { display: none; }
 .pwBox { display: flex; gap: 4px; align-items: stretch; }
 .pwBox input { flex: 1 1 auto; min-width: 0; }
 .pwBox .pwBtn { min-height: 0; padding: 3px 10px; font-size: 12px; flex: none; }
@@ -337,6 +345,15 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 
 <section class="card">
   <h2 id="mapTitle">1 · מפה — לחצו כדי לסמן את מרכז הסגירה</h2>
+  <div class="srch nonprint" id="srchBox">
+    <label for="q" class="srchLbl">🔍 חיפוש לפי שם או כתובת</label>
+    <div class="srchWrap">
+      <span class="row" style="flex-wrap:nowrap"><input type="text" id="q" placeholder="למשל: הרצל 12 תל אביב, או: גבעת המופעים" autocomplete="off" enterkeyhint="search" dir="auto" aria-describedby="qMsg" aria-controls="places" aria-expanded="false"><button type="button" id="qBtn" class="primary">חפש</button></span>
+      <div id="places" role="listbox" aria-label="תוצאות החיפוש"></div>
+    </div>
+    <div class="hint" id="qMsg" role="status" aria-live="polite"></div>
+    <div class="hint">אפשר גם להקליד קואורדינטות (או להדביק מ-Google Maps), או ללחוץ ישר על המפה.</div>
+  </div>
   <div class="lyrbar nonprint" id="layerBar">
     <span class="lyrit"><label class="lyrchk"><input autocomplete="off" type="checkbox" id="lyrZones" checked> איסורים (פמ״ת)</label><span class="lyrnote" id="lyrZonesNote"></span></span>
     <span class="lyrit"><label class="lyrchk"><input autocomplete="off" type="checkbox" id="lyrNotams" checked> נוטמים</label><span class="lyrnote" id="lyrNotamsNote"></span></span>
@@ -355,7 +372,6 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
   <div id="pointSummary" class="psum nonprint" role="status" aria-live="polite" aria-label="סיכום מקדים לנקודה שנבחרה"></div>
   <div class="legend"><span><i style="background:#22c55e"></i><span id="lgGreen">רדיוס הסגירה</span></span><span><i style="background:#ff9500"></i><span id="lgOrange">עד פי 2 מהרדיוס</span></span>
     <span class="row" style="gap:6px"><button type="button" id="baseSat" style="min-height:30px;padding:3px 10px;font-size:12px">צילום אוויר</button><button type="button" id="baseOsm" style="min-height:30px;padding:3px 10px;font-size:12px">מפת רחובות</button></span></div>
-  <div id="places"></div>
 </section>
 
 <section class="card" id="inputs">
@@ -373,9 +389,6 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
       <input type="text" id="coord" inputmode="decimal" placeholder="32.099128, 34.816617" autocomplete="off" dir="ltr">
       <span class="hint">אפשר להקליד, להדביק מ-Google Maps, או ללחוץ על המפה.</span>
       <span class="err" id="e_coord"></span></label>
-    <label class="f"><b>חיפוש מקום (אופציונלי)</b>
-      <span class="row" style="flex-wrap:nowrap"><input type="text" id="q" placeholder="למשל: גבעת המופעים" autocomplete="off"><button type="button" id="qBtn">חפש</button></span>
-      <span class="hint" id="qMsg"></span></label>
     <label class="f" id="radiusBox"><b>רדיוס (מטר)</b>
       <input autocomplete="off" type="number" id="radius" min="10" max="5000" step="10" value="100">
       <span class="hint">ירוק = הרדיוס · כתום = אותו מרחק שוב (עד פי 2) · אדום = אזורי איסור (א-17)</span>
@@ -539,7 +552,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="js/help.js?v=3"></script>
-<script src="js/auth.js?v=13"></script>
+<script src="js/auth.js?v=14"></script>
 <script src="js/sync.js?v=3"></script>
 <script src="js/core.js?v=12"></script>
 <script src="js/maplayers.js?v=4"></script>
@@ -550,14 +563,14 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="js/docx.js?v=11"></script>
 <script src="js/mapimg.js?v=9"></script>
 <script src="js/recheck.js?v=5"></script>
-<script src="js/myreq.js?v=3"></script>
+<script src="js/myreq.js?v=4"></script>
 <script src="js/recheckui.js?v=7"></script>
 <script src="js/parties.js?v=7"></script>
 <script src="js/partiesui.js?v=5"></script>
 <script src="js/sora.js?v=7"></script>
 <script src="js/soraui.js?v=7"></script>
 <script src="js/routefile.js?v=1"></script>
-<script src="js/ui.js?v=29"></script>
+<script src="js/ui.js?v=30"></script>
 <script id="staleGuardJs">
 /* שער "סקריפט ישן" (נכשל סגור). ה-service worker של האתר (sw.js; נוצר מ-port.py ואין לערוך אותו כאן) מגיש קובץ מהמטמון לפי הנתיב בלבד (ignoreSearch), כשהרשת איטית (4 שניות) או מחזירה שגיאת שרת — ולכן אחרי עדכון
    דף חדש יכול לרוץ עם ui.js / recheckui.js / backup.js ישנים, שאינם מגבים קבצים בדרייב ואינם נכשלים (הורדה "בשקט" בלי גיבוי). הסקריפט הזה הוא חלק מה-HTML עצמו, ולכן אינו יכול להיות ישן ביחס לסימונים שהוא מצפה להם:
