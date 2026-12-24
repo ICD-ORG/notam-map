@@ -229,7 +229,10 @@
       zones, zex, items, oth, capped
     };
     // נתיב: גרסה 2 עם scan {k, pts, hw, ft, wf, wt} (נקודות הקו ורוחב מכל צד) במקום נקודה ורדיוס; מעגל נשאר גרסה 1 כפי שהיה, בייט-בבייט. לקוח ישן רואה גרסה 2 כ״לא נתמכת״ ולא מנסה להשוות
-    if (route) { snap.v = VERSION_ROUTE; snap.scan = { k: "route", pts: res.inp.area.pts.map(q => [q[0], q[1]]), hw: R, ft: snap.scan.ft, wf: snap.scan.wf, wt: snap.scan.wt }; }
+    if (route) {   // נתיב (k:"route") או פוליגון (ak:"poly" + cuts: הקטעים שנמחקו בתוכו); נתיב עם מחיקות — st: אינדקסי הנקודות שפותחות מקטע
+      const ar = res.inp.area;
+      snap.v = VERSION_ROUTE; snap.scan = Object.assign({ k: "route", pts: ar.pts.map(q => [q[0], q[1]]), hw: R, ft: snap.scan.ft, wf: snap.scan.wf, wt: snap.scan.wt }, ar.kind === "poly" ? { ak: "poly", cuts: (ar.cuts || []).map(c => c.map(q => [q[0], q[1]])) } : Array.isArray(ar.starts) && ar.starts.length ? { st: ar.starts.slice() } : {});
+    }
     if (isFinite(nowMs)) snap.at = new Date(nowMs).toISOString();
     // תקרת גודל כוללת: קודם נחתכים פריטי OSM הרחוקים (הם מסומנים ב-capped וההשוואה שלהם חלקית), ואז רשימת המזהים המוכרים
     while (byteLen(JSON.stringify(snap)) > LIMITS.bytes && snap.items.length > 0) {
@@ -269,8 +272,10 @@
       if (g("at") !== undefined) { const t = Date.parse(strN(g("at"), 40, "at")); need(isFinite(t), "at"); out.at = new Date(t).toISOString(); }
       if (route) {
         oneN(own(sc, "k"), ["route"], "scan.k");
-        const pts = arrN(own(sc, "pts"), LIMITS.routePts, "scan.pts"); need(pts.length >= 2, "scan.pts");
+        const pts = arrN(own(sc, "pts"), LIMITS.routePts, "scan.pts"), ak = own(sc, "ak"); need(pts.length >= (ak === "poly" ? 3 : 2), "scan.pts");
         out.scan = { k: "route", pts: pts.map(q => { need(Array.isArray(q) && q.length === 2 && inBox(q[0], q[1]), "scan.pts"); return [q[0], q[1]]; }), hw: finN(own(sc, "hw"), "scan.hw", 0), ft: finN(own(sc, "ft"), "scan.ft"), wf: finN(own(sc, "wf"), "scan.wf"), wt: finN(own(sc, "wt"), "scan.wt") };
+        if (ak !== undefined) { oneN(ak, ["poly"], "scan.ak"); out.scan.ak = "poly"; out.scan.cuts = arrN(own(sc, "cuts"), 5, "scan.cuts").map(c => { const cc = arrN(c, 5, "scan.cuts"); need(cc.length >= 3, "scan.cuts"); return cc.map(q => { need(Array.isArray(q) && q.length === 2 && inBox(q[0], q[1]), "scan.cuts"); return [q[0], q[1]]; }); }); }
+        if (own(sc, "st") !== undefined) out.scan.st = arrN(own(sc, "st"), 10, "scan.st").map(j => { need(Number.isInteger(j) && j >= 2 && j < 50, "scan.st"); return j; });
       } else out.scan = { lat: finN(own(sc, "lat"), "scan.lat"), lon: finN(own(sc, "lon"), "scan.lon"), R: finN(own(sc, "R"), "scan.R", 0), ft: finN(own(sc, "ft"), "scan.ft"), wf: finN(own(sc, "wf"), "scan.wf"), wt: finN(own(sc, "wt"), "scan.wt") };
       out.src = {}; SRC_KEYS.forEach(k => { const v = own(sr, k); out.src[k] = v === undefined ? "" : strN(v, 200, "src." + k); });
       out.th = {}; Object.keys(th0).sort().forEach(k => { if (SCAN_TH.indexOf(k) >= 0 || TH_BD.test(k)) out.th[k] = finN(own(th0, k), "th." + k); });
@@ -316,7 +321,9 @@
   const routeScanFields = (p, c) => {
     if (p.k !== c.k) return ["area"];
     const f = [];
-    if (p.pts.length !== c.pts.length || p.pts.some((q, i) => Math.abs(q[0] - c.pts[i][0]) > 1e-6 || Math.abs(q[1] - c.pts[i][1]) > 1e-6)) f.push("route");
+    if ((p.ak || "") !== (c.ak || "")) return ["area"];
+    const sameLL = (x, y) => Math.abs(x[0] - y[0]) <= 1e-6 && Math.abs(x[1] - y[1]) <= 1e-6, pc = p.cuts || [], cc = c.cuts || [], ps = p.st || [], cs = c.st || [];
+    if (p.pts.length !== c.pts.length || p.pts.some((q, i) => !sameLL(q, c.pts[i])) || pc.length !== cc.length || pc.some((r, i) => r.length !== cc[i].length || r.some((q, j) => !sameLL(q, cc[i][j]))) || ps.length !== cs.length || ps.some((j, i) => j !== cs[i])) f.push("route");
     if (Math.abs(p.hw - c.hw) > 1e-6) f.push("width");
     if (Math.abs(p.ft - c.ft) > 0.01) f.push("height");
     if (p.wf !== c.wf || p.wt !== c.wt) f.push("window");
@@ -519,16 +526,26 @@
   // אזור נתיב ברשומה: {kind:"route", pts:[[lat,lon],...2..מקסימום], halfWidth}. כל חריגה (סוג, מספר נקודות, נקודה מחוץ לתחום או לא מספרית, רוחב) ← שגיאה "area" — בלי חיתוך שקט של הנקודות ובלי נפילה למעגל.
   // lenient (שחזור לטופס): רוחב מחוץ לטווח נחתך כמו רדיוס; אימות מלא (validateRecord, בדיקה חוזרת): אותו אימות כמו בהזנה (C.validateRoute — אורך, נקודות כפולות, טבעת פשוטה, רוחב בטווח). המפתחות של האובייקט הנקי קבועים (בלי מפתחות לא מוכרים)
   function cleanArea(a, lenient, lim, cfg) {
-    if (!isObj(a) || own(a, "kind") !== "route") return null;
-    const maxN = num(lim.route_max_points) && lim.route_max_points >= 2 ? Math.min(LIMITS.routePts, Math.floor(lim.route_max_points)) : 20, wmin = num(lim.route_min_half_width_m) ? lim.route_min_half_width_m : 10, wmax = num(lim.route_max_half_width_m) ? lim.route_max_half_width_m : 1000;
+    if (!isObj(a) || (own(a, "kind") !== "route" && own(a, "kind") !== "poly")) return null;
+    const poly = own(a, "kind") === "poly", pl = C.polyLim(cfg);
+    const maxN = poly ? pl.maxPts : num(lim.route_max_points) && lim.route_max_points >= 2 ? Math.min(LIMITS.routePts, Math.floor(lim.route_max_points)) : 20, wmin = num(lim.route_min_half_width_m) ? lim.route_min_half_width_m : 10, wmax = num(lim.route_max_half_width_m) ? lim.route_max_half_width_m : 1000;
     const pts = own(a, "pts"), w = own(a, "halfWidth");
-    if (!Array.isArray(pts) || pts.length < 2 || pts.length > maxN || !num(w)) return null;
+    if (!Array.isArray(pts) || pts.length < (poly ? 3 : 2) || pts.length > maxN || !num(w)) return null;
     const out = [];
     for (const q of pts) { if (!Array.isArray(q) || q.length !== 2 || !inBox(q[0], q[1])) return null; out.push([q[0], q[1]]); }
     let hw = w;
     if (!(w >= wmin && w <= wmax)) { if (!lenient) return null; hw = Math.min(wmax, Math.max(wmin, Math.round(w))); }
-    const area = { kind: "route", pts: out, halfWidth: hw };
-    if (!lenient && C.validateRoute({ area }, cfg).length) return null;
+    const area = { kind: poly ? "poly" : "route", pts: out, halfWidth: hw };
+    if (poly) {   // קטעים שנמחקו: עד pl.maxCuts, כל אחד 3..pl.maxCutPts פינות בתחום (האימות המלא — כולל "בתוך הפוליגון" וחפיפות — ב-C.validatePoly)
+      const cuts = own(a, "cuts") === undefined ? [] : own(a, "cuts");
+      if (!Array.isArray(cuts) || cuts.length > pl.maxCuts) return null;
+      area.cuts = [];
+      for (const c of cuts) { if (!Array.isArray(c) || c.length < 3 || c.length > pl.maxCutPts || !c.every(q => Array.isArray(q) && q.length === 2 && inBox(q[0], q[1]))) return null; area.cuts.push(c.map(q => [q[0], q[1]])); }
+    } else if (own(a, "starts") !== undefined) {   // מחיקות בכביש: אינדקסים שלמים עולים; האימות המלא ב-C.validateRoute
+      const st = own(a, "starts"); if (!Array.isArray(st) || st.length > 10 || !st.every(j => Number.isInteger(j) && j >= 1 && j < 50)) return null;
+      if (st.length) area.starts = st.slice();
+    }
+    if (!lenient && C.validateArea({ area }, cfg).length) return null;
     return area;
   }
   // lenient: ערכים מספריים מחוץ לטווח נחתכים (שחזור לטופס); אחרת הם שגיאה (אימות). needDates: תאריכים ושעות הכרחיים
@@ -776,9 +793,16 @@
     const a = ymd(i.dateFrom), b = ymd(i.dateTo);
     add("מועד", (a === b ? a : a + " עד " + b) + " · " + i.timeFrom + "–" + i.timeTo + " (שעון מקומי)");
     if (own(i, "area")) {   // נתיב: הנקודות לפי הסדר, אורך ורוחב מכל צד של הציר
-      add(STR.route, i.area.pts.map((q, k) => "P" + (k + 1) + ": " + q[0].toFixed(6) + ", " + q[1].toFixed(6)).join("\n"));
-      add(STR.routeLen, (C.routeInfo(i.area.pts).lengthM / 1000).toFixed(2) + " ק״מ");
+      if (i.area.kind === "poly") {
+        const pi = C.polyInfo(i.area.pts, i.area.cuts);
+        add("פוליגון", i.area.pts.map((q, k) => "P" + (k + 1) + ": " + q[0].toFixed(6) + ", " + q[1].toFixed(6)).join("\n"));
+        add("שטח", (pi.areaM2 / 1e6).toFixed(2) + " קמ״ר" + ((i.area.cuts || []).length ? " (נמחקו " + i.area.cuts.length + " קטעים)" : ""));
+        add("מרווח מסביב לפוליגון", C.fmtInt(Math.round(i.area.halfWidth)) + " מ׳");
+      } else {
+      add(STR.route, i.area.pts.map((q, k) => "P" + (k + 1) + ": " + q[0].toFixed(6) + ", " + q[1].toFixed(6)).join("\n") + (Array.isArray(i.area.starts) && i.area.starts.length ? "\nאין טיסה: " + i.area.starts.map(j => "בין P" + j + " ל-P" + (j + 1)).join(", ") : ""));
+      add(STR.routeLen, (C.routeInfo(i.area.pts, i.area.starts).lengthM / 1000).toFixed(2) + " ק״מ");
       add(STR.routeW, C.fmtInt(Math.round(i.area.halfWidth)) + " מ׳");
+      }
     } else {
     add("נקודת מרכז", i.lat.toFixed(6) + ", " + i.lon.toFixed(6));
     add("רדיוס", C.fmtInt(Math.round(i.radius)) + " מ׳");

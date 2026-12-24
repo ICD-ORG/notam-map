@@ -4958,6 +4958,40 @@ try {
     await page.fill("#rtText", Array.from({ length: 21 }, (_, i) => (32.0 + i * 0.001).toFixed(6) + ", 34.8100").join("\n"));
     await page.click("#rtApply");
     check("הדבקה של 21 נקודות: נדחתה (עדיין 3)", (await page.evaluate(() => window.__REQ.S.route.pts.length)) === 3 && /מוגבל ל-20/.test(await page.textContent("#rtLocal")), await page.textContent("#rtLocal"));
+    // טעינת מסלול מקובץ KML / GPX (js/routefile.js): נטען מפושט, נדחה בשקט-לא (הודעה) כשהסטייה גדולה מהרוחב, שטח / קובץ לא מוכר נדחים, ושדה הקובץ מתאפס
+    {
+      const mk = n => Array.from({ length: n }, (_, i) => { const t = i / (n - 1); return [32.09 + t * 0.06, 34.8 + 0.006 * Math.sin(t * 6)]; });
+      const kml = pts => '<?xml version="1.0"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><Placemark><name>כביש</name><LineString><coordinates>' + pts.map(p => p[1].toFixed(6) + "," + p[0].toFixed(6) + ",0").join(" ") + "</coordinates></LineString></Placemark></Document></kml>";
+      const gpx = pts => '<?xml version="1.0"?><gpx version="1.1"><trk><trkseg>' + pts.map(p => '<trkpt lat="' + p[0].toFixed(6) + '" lon="' + p[1].toFixed(6) + '"/>').join("") + "</trkseg></trk></gpx>";
+      const file = (name, text) => ({ name, mimeType: "application/octet-stream", buffer: Buffer.from(text, "utf8") });
+      const setW = async v => page.evaluate(w => { const e = document.getElementById("halfWidth"); e.value = w; e.dispatchEvent(new Event("input", { bubbles: true })); }, String(v));
+      const wait = async re => page.waitForFunction(r => new RegExp(r).test(document.getElementById("rtLocal").textContent), re, { timeout: 5000 });
+      const st = async () => page.evaluate(() => ({ n: window.__REQ.S.route.pts.length, msg: document.getElementById("rtLocal").textContent, info: document.getElementById("rtInfo").textContent, warn: document.getElementById("rtInfo").classList.contains("warnTxt"), fv: document.getElementById("rtFile").value }));
+      const w0 = await page.inputValue("#halfWidth");
+      check("טעינת קובץ: כפתור גלוי, שדה הקובץ מוסתר ומקבל KML ו-GPX", await page.evaluate(() => { const b = document.getElementById("rtFileBtn"), f = document.getElementById("rtFile"); return !!b && b.offsetParent !== null && f.hidden && /\.kml/.test(f.accept) && /\.gpx/.test(f.accept); }));
+      await setW(100);
+      await page.setInputFiles("#rtFile", file("road.kml", kml(mk(500)))); await wait("נטען המסלול");
+      let r = await st();
+      check("KML עם 500 נקודות: נטען ב-20 נקודות; ההודעה: שם הקובץ, מתוך 500, אורך וסטייה; שורת המידע בלי אזהרה; השדה התאפס", r.n === 20 && /road\.kml/.test(r.msg) && /מתוך 500 בקובץ/.test(r.msg) && /אורך \d+\.\d\d ק״מ/.test(r.msg) && /סטייה מרבית מהקו שבקובץ \d+ מ׳/.test(r.msg) && !r.warn && r.fv === "", JSON.stringify(r));
+      try { await page.evaluate(() => document.getElementById("routeBox").scrollIntoView({ block: "center" })); await page.locator("#inputs").screenshot({ path: path.join(OUT, "route-file-ui.png") }); await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "route-file-map.png") }); } catch (e) { /* תמונה להדמיה בלבד */ }
+      await page.fill("#rtText", ""); await page.click("#rtClear");
+      await page.setInputFiles("#rtFile", file("trk.gpx", gpx(mk(300)))); await wait("נטען המסלול");
+      r = await st(); check("GPX עם 300 נקודות: נטען ב-20 נקודות", r.n === 20 && /מתוך 300 בקובץ/.test(r.msg), JSON.stringify(r));
+      const before = await page.evaluate(() => JSON.stringify(window.__REQ.S.route.pts));
+      await setW(20); await page.setInputFiles("#rtFile", file("road2.kml", kml(mk(500)))); await wait("לא נטען דבר");
+      r = await st(); check("סטייה מעל חמישית מהרוחב: לא נטען דבר, ההודעה מציעה רוחב מינימלי, והנתיב הקודם נשאר", /לא נטען דבר/.test(r.msg) && /מ׳ לפחות/.test(r.msg) && (await page.evaluate(() => JSON.stringify(window.__REQ.S.route.pts))) === before, r.msg);
+      await page.evaluate(() => { document.getElementById("rtLocal").textContent = ""; });
+      await page.setInputFiles("#rtFile", file("area.kml", '<kml><Placemark><Polygon><outerBoundaryIs><LinearRing><coordinates>34.8,32.0 34.9,32.0 34.9,32.1 34.8,32.0</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></kml>')); await wait("לא נטען דבר");
+      r = await st(); check("קובץ עם שטח בלבד: נדחה (הודעה על שטחים)", /שטחים/.test(r.msg) && r.n === 20, r.msg);
+      await page.evaluate(() => { document.getElementById("rtLocal").textContent = ""; });
+      await page.setInputFiles("#rtFile", file("x.txt", "שלום עולם")); await wait("לא נטען דבר");
+      r = await st(); check("קובץ שאינו KML / GPX: נדחה", /אינו KML או GPX/.test(r.msg) && r.n === 20, r.msg);
+      await setW(100); await page.setInputFiles("#rtFile", file("road3.kml", kml(mk(500)))); await wait("נטען המסלול");
+      await setW(20); r = await st(); check("הקטנת הרוחב אחרי טעינה: אזהרה בשורת המידע (הסטייה מהקובץ גדולה מחמישית)", r.warn && /הסטייה מהקו שבקובץ/.test(r.info), r.info);
+      await page.click("#rtUndo"); r = await st(); check("עריכת נקודה אחרי טעינה מבטלת את אזהרת הסטייה", !/הסטייה מהקו שבקובץ/.test(r.info), r.info);
+      await page.evaluate(() => { document.getElementById("rtLocal").textContent = ""; });
+      await setW(w0); await page.click("#rtClear");
+    }
     // 20 נקודות ואז ה-21 בלחיצה
     await page.evaluate(() => { window.__REQ.setRoute(Array.from({ length: 20 }, (_, i) => [32.09 + i * 0.0005, 34.81 + i * 0.0006]), 30, true); });
     await page.waitForTimeout(1500);
@@ -4976,6 +5010,90 @@ try {
     await page.screenshot({ path: path.join(OUT, "route-1.png") });
     await ctx.close();
 
+  }
+  /* ===== ״✂ מחק קטע״: כביש עם שתי לחיצות (דילוג, ביטול, מחיקה שנייה) ופוליגון (עד 5 פינות, מחיקה פנימית וסיום), עד הטופס ===== */
+  {
+    const errs = [];
+    const { ctx, page } = await newPage(browser);
+    page.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
+    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+    await fillExample(page, {});
+    const clickAt = async (lat, lon) => {
+      await page.locator("#map").scrollIntoViewIfNeeded();
+      const pt = await page.evaluate(([la, lo]) => { const m = window.__REQ.S.lf.m, p = m.latLngToContainerPoint([la, lo]), r = m.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, [lat, lon]);
+      await page.mouse.click(pt.x, pt.y);
+    };
+    const R = () => page.evaluate(() => { const r = window.__REQ.S.route, g = id => document.getElementById(id); return { kind: window.__REQ.S.areaKind, n: r.pts.length, starts: r.starts.slice(), cuts: r.cuts.length, pend: r.pend.length, erase: r.erase, undo: r.undo.length, btn: g("erBtn").textContent, btnOn: g("erBtn").classList.contains("on"), undoOff: g("erUndo").disabled, msg: g("rtMsg").textContent, info: g("rtInfo").textContent, title: g("mapTitle").textContent }; });
+    check("בדף: ״מחק קטע״, ״בטל מחיקה אחרונה״ והרדיו ״פוליגון (שטח, עד 5 פינות)״", await page.evaluate(() => !!document.getElementById("erBtn") && !!document.getElementById("erUndo") && !!document.getElementById("akPoly") && /עד 5 פינות/.test(document.getElementById("akPoly").parentElement.textContent)));
+    // ---- כביש של 12 ק״מ: 7 נקודות, כל 2 ק״מ ----
+    await page.click("#akRoute");
+    const ROAD = Array.from({ length: 7 }, (_, i) => [32.1, +(34.80 + i * 0.0212).toFixed(6)]);
+    await page.evaluate(p => { window.__REQ.setRoute(p, 50, true); }, ROAD);
+    await page.waitForTimeout(800);
+    let r = await R();
+    check("כביש: ״מחק קטע״ זמין ו״בטל מחיקה״ כבוי עד המחיקה הראשונה", r.n === 7 && !r.erase && /מחק קטע/.test(r.btn) && r.undoOff, JSON.stringify(r));
+    await page.click("#erBtn"); r = await R();
+    check("לחיצה על ״מחק קטע״: מצב מחיקה פעיל (הכפתור מודגש ומציע ביטול)", r.erase && r.btnOn && /ביטול/.test(r.btn), JSON.stringify(r));
+    await clickAt(32.1, 34.8318); r = await R();   // ≈ 3 ק״מ מ-P1, בין P2 ל-P3
+    check("לחיצה ראשונה על הכביש: התחלת הקטע סומנה, ההודעה מבקשת את סופו, עדיין לא נמחק דבר", r.erase && r.pend === 1 && r.starts.length === 0 && /סוף הקטע/.test(r.msg), JSON.stringify(r));
+    await clickAt(32.1, 34.8954); r = await R();   // ≈ 9 ק״מ, בין P5 ל-P6
+    check("לחיצה שנייה: הקטע נמחק — דילוג אחד, 6 נקודות, מצב המחיקה כבה, ״בטל מחיקה״ פעיל", !r.erase && r.starts.length === 1 && r.starts[0] === 3 && r.n === 6 && !r.undoOff && /לא טסים בו/.test(r.msg), JSON.stringify(r));
+    check("שורת המידע: טסים 6 מתוך 12 ק״מ, נמחק קטע אחד", /טסים 6\.0\d מתוך 12\.0\d ק״מ/.test(r.info) && /נמחק קטע אחד\)/.test(r.info), r.info);
+    check("על המפה: קו מקווקו לדילוג ושני פוליגוני סגירה", await page.evaluate(() => { const L = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(L.gap) && L.gap.getLatLngs().length === 1 && Array.isArray(L.corr.getLatLngs()) && L.corr.getLatLngs().length === 2; }));
+    try { await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "erase-road.png") }); } catch (e) { /* צילום מסך אינו חובה */ }
+    await page.click("#erUndo"); r = await R();
+    check("״בטל מחיקה אחרונה״: חזרו 7 הנקודות בלי דילוג, והכפתור כבה", r.n === 7 && r.starts.length === 0 && r.undoOff, JSON.stringify(r));
+    await page.click("#erBtn"); await clickAt(32.1, 34.8318); await page.click("#erBtn"); r = await R();
+    check("ביטול באמצע: לחיצה נוספת על הכפתור מבטלת את הסימון בלי למחוק דבר", !r.erase && r.pend === 0 && r.n === 7 && r.starts.length === 0, JSON.stringify(r));
+    await page.waitForTimeout(500);   // שומר הלחיצה הכפולה (350 מ״ש ו-10 פיקסלים) — אחרת הלחיצה החוזרת באותו מקום נבלעת
+    await page.click("#erBtn"); await clickAt(32.1, 34.8318); await clickAt(32.1, 34.8954);
+    await page.waitForTimeout(500);
+    await page.click("#erBtn"); await clickAt(32.12, 34.82); await page.waitForTimeout(100); r = await R();
+    check("לחיצה ראשונה רחוקה מהכביש: נרשמת (ההתחלה)", r.erase && r.pend === 1 && r.n === 6, JSON.stringify(r));
+    await clickAt(32.12, 34.90); r = await R();
+    check("לחיצה שנייה רחוקה מהכביש: לא נמחק דבר, המצב כבה, ההודעה בעברית אומרת ללחוץ קרוב יותר לכביש", !r.erase && r.starts.length === 1 && r.n === 6 && /קרוב יותר לכביש/.test(r.msg), JSON.stringify(r));
+    // הרצה: הטופס
+    await page.click("#runBtn");
+    await page.waitForFunction(() => document.querySelector("#gate .banner"), null, { timeout: 150000 });
+    let f = await page.evaluate(() => { const S = window.__REQ.S, res = S.res; return res && res.area ? { kind: res.area.kind, starts: res.area.starts, len: res.area.lengthM, text: window.__REQ.O.buildForm(res, S.cfg)[7].text, body: document.body.innerText } : null; });
+    check("הרצת כביש עם מחיקה: res.area עם starts, ואורך שטסים בו ≈ 6 ק״מ", f && f.kind === "route" && JSON.stringify(f.starts) === "[3]" && Math.abs(f.len - 6000) < 60, JSON.stringify(f && { kind: f.kind, starts: f.starts, len: f.len }));
+    check("הטופס: ״אין טיסה ואין סגירה: בין P3 ל-P4״ ושני מקטעים", f && /אין טיסה ואין סגירה: בין P3 ל-P4 \(6\.00 ק״מ\)/.test(f.text) && /2 מקטעים/.test(f.text) && /מקטע 1 \(P1–P3\)/.test(f.text) && /מקטע 2 \(P4–P6\)/.test(f.text), f && f.text.slice(0, 500));
+    const mapsOf = async tag => {
+      const out = await page.evaluate(async () => { const res = window.__REQ.S.res, M = window.__REQ.M, o = {}; for (const v of ["overview", "detail", "region"]) { try { const x = await M.render(res, { provider: "esri", view: v, width: 1280, height: 960, tileTimeoutMs: 3000 }); o[v] = { ok: !!x.dataUrl && x.dataUrl.length > 5000, area: x.area, url: x.dataUrl }; } catch (e) { o[v] = { err: String(e && e.message || e) }; } } return o; });
+      for (const v of ["overview", "detail", "region"]) { check("תמונת מפה (" + tag + ", " + v + "): נוצרה בלי שגיאה", out[v] && out[v].ok && out[v].area === "route", out[v] && (out[v].err || out[v].area)); if (out[v] && out[v].url && v !== "detail") { try { fs.writeFileSync(path.join(OUT, "map-" + tag + "-" + v + ".png"), Buffer.from(out[v].url.split(",")[1], "base64")); } catch (e) { /* אופציונלי */ } } }
+    };
+    await mapsOf("road-gap");
+    // ---- פוליגון: 5 פינות, תקרה, מחיקה פנימית ----
+    await page.click("#akPoly"); r = await R();
+    check("מעבר לפוליגון: הנקודות של הכביש נמחקו, הכותרת מזכירה פינות (עד 5), ״מחק קטע״ עדיין לא פעיל", r.kind === "poly" && r.n === 0 && r.starts.length === 0 && /פינות הפוליגון/.test(r.title) && /5/.test(r.title), JSON.stringify(r));
+    await page.evaluate(() => { window.__REQ.S.lf.m.setView([32.1, 34.81], 14); });
+    await page.waitForTimeout(600);
+    const PG = [[32.095, 34.804], [32.095, 34.816], [32.102, 34.819], [32.106, 34.810], [32.102, 34.802]];
+    for (const q of PG) await clickAt(q[0], q[1]);
+    r = await R();
+    check("פוליגון: 5 פינות נקלטו; בשורת המידע שטח בקמ״ר ומרווח", r.n === 5 && /5 פינות מתוך 5/.test(r.info) && /שטח \d+\.\d\d קמ״ר/.test(r.info), r.info);
+    await clickAt(32.099, 34.809); r = await R();
+    check("פינה שישית: נדחתה עם הודעה גלויה (מוגבל ל-5 פינות) ונשארו 5", r.n === 5 && /מוגבל ל-5 פינות/.test(r.msg), JSON.stringify(r));
+    await page.click("#erBtn");
+    for (const q of [[32.0985, 34.808], [32.0985, 34.812], [32.1015, 34.812], [32.1015, 34.808]]) await clickAt(q[0], q[1]);
+    r = await R();
+    check("מחיקת קטע בפוליגון: 4 פינות סומנו, הכפתור מציע ״סיים מחיקת קטע״", r.erase && r.pend === 4 && /סיים מחיקת קטע \(4 פינות\)/.test(r.btn), JSON.stringify(r));
+    await page.click("#erBtn"); r = await R();
+    check("סיום: קטע אחד נמחק, מצב המחיקה כבה, שורת המידע מציינת נסגר/נמחק", !r.erase && r.cuts === 1 && !r.undoOff && /נמחק קטע אחד\)/.test(r.info) && /נסגר \d+\.\d\d קמ״ר/.test(r.info), r.info);
+    check("על המפה: הקטע שנמחק מצויר (אפור) והפוליגון בלי חור בטבעת", await page.evaluate(() => { const L = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(L.cuts) && m.hasLayer(L.corr) && !Array.isArray(L.corr.getLatLngs()[0][0]); }));
+    try { await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "erase-polygon.png") }); } catch (e) { /* צילום מסך אינו חובה */ }
+    await page.click("#runBtn");
+    await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res.area && window.__REQ.S.res.area.kind === "poly" && !window.__REQ.S.running, null, { timeout: 150000 }).catch(() => {});
+    console.log("poly run:", JSON.stringify(await page.evaluate(() => ({ err: document.getElementById("e_run").textContent, res: !!window.__REQ.S.res, area: window.__REQ.S.res && window.__REQ.S.res.area && window.__REQ.S.res.area.kind, banner: (document.querySelector("#gate .banner") || {}).textContent }))));
+    f = await page.evaluate(() => { const S = window.__REQ.S, res = S.res; return res && res.area ? { kind: res.area.kind, cuts: (res.area.cuts || []).length, flown: res.area.flownM2, total: res.area.areaM2, text: window.__REQ.O.buildForm(res, S.cfg)[7].text, kml: window.__REQ.O.kml(res, S.data, S.cfg) } : null; });
+    check("הרצת פוליגון עם מחיקה: res.area poly, שטח הטיסה קטן מהשטח הכולל", f && f.kind === "poly" && f.cuts === 1 && f.flown > 0 && f.flown < f.total, JSON.stringify(f && { kind: f.kind, cuts: f.cuts, flown: f.flown, total: f.total }));
+    check("הטופס: הפוליגון כפי שצויר ושורה אחת פשוטה על המחיקה", f && /^פוליגון — 5 פינות, לפי הסדר:/.test(f.text) && f.text.split("בתוך הפוליגון יש קטע שאין אנו טסים בו, כי אין בכך צורך").length === 2 && /P5\./.test(f.text) && !/P6\./.test(f.text), f && f.text.slice(0, 400));
+    await mapsOf("polygon-cut");
+    check("KML: מחיקה אפורה (סגנון cut) ופינות P1–P5", f && f.kml.includes('<Style id="cut">') && /P5/.test(f.kml) && f.kml.includes("#cut"));
+    check("מעבר חזרה לנתיב: הפינות נמחקו (שטח אינו קו) והמחיקות בוטלו", await (async () => { await page.click("#akRoute"); const x = await R(); return x.kind === "route" && x.n === 0 && x.cuts === 0; })());
+    console.log("console errors:", errs.length ? errs.join(" | ") : "none");
+    check("בלי שגיאות בקונסול במסלול מחיקת הקטעים", errs.length === 0, errs.join(" | ").slice(0, 300));
+    await ctx.close();
   }
   {
     const errs = [];
@@ -5237,13 +5355,13 @@ try {
     await page.route(/overpass/, async r => { await gate10; await r.fallback(); });
     await page.click("#runBtn");
     await page.waitForFunction(() => window.__REQ.S.running === true, null, { timeout: 10000 });
-    { const lk = await page.evaluate(() => { const g = id => document.getElementById(id).disabled; return { radios: g("akCircle") && g("akRoute"), hw: g("halfWidth"), btns: g("rtUndo") && g("rtClear") && g("rtApply") && g("rtText"), rows: [...document.querySelectorAll("#routeList input,#routeList button")].every(e => e.disabled), drag: window.__REQ.S.lf.route.marks.every(mk => !mk.dragging.enabled()) }; });
+    { const lk = await page.evaluate(() => { const g = id => document.getElementById(id).disabled; return { radios: g("akCircle") && g("akRoute"), hw: g("halfWidth"), btns: g("rtUndo") && g("rtClear") && g("rtApply") && g("rtText") && g("rtFileBtn"), rows: [...document.querySelectorAll("#routeList input,#routeList button")].every(e => e.disabled), drag: window.__REQ.S.lf.route.marks.every(mk => !mk.dragging.enabled()) }; });
       check("בזמן הרצה (נתיב): הרדיו, הרוחב, הכפתורים, שורות הרשימה וגרירת הסמנים נעולים", lk.radios && lk.hw && lk.btns && lk.rows && lk.drag, JSON.stringify(lk)); }
     { const c = await px(32.1010, 34.8200); await page.mouse.click(c.x, c.y); await page.waitForTimeout(200);
       check("בזמן הרצה: לחיצה על המפה אינה מוסיפה נקודה (הודעה בפס)", (await nPts()) === 3 && /רצות/.test(await txt("#rtMsg")), String(await nPts())); }
     release();
     await page.waitForFunction(() => window.__REQ.S.res && !window.__REQ.S.running && document.querySelector("#gate .banner"), null, { timeout: 150000 });
-    check("אחרי ההרצה: הכול משוחרר", await page.evaluate(() => ["akCircle", "akRoute", "halfWidth", "rtUndo", "rtClear", "rtApply", "rtText"].every(id => !document.getElementById(id).disabled) && [...document.querySelectorAll("#routeList input,#routeList button")].every(e => !e.disabled) && window.__REQ.S.lf.route.marks.every(mk => mk.dragging.enabled())));
+    check("אחרי ההרצה: הכול משוחרר", await page.evaluate(() => ["akCircle", "akRoute", "halfWidth", "rtUndo", "rtClear", "rtApply", "rtText", "rtFileBtn"].every(id => !document.getElementById(id).disabled) && [...document.querySelectorAll("#routeList input,#routeList button")].every(e => !e.disabled) && window.__REQ.S.lf.route.marks.every(mk => mk.dragging.enabled())));
     console.log("console errors:", errs.length ? errs.join(" | ") : "none");
     await ctx.close();
   }

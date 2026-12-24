@@ -550,9 +550,12 @@
     } catch (e) { return null; }
   }
   // שדות התעופה ל-ReqAirspace: רשימה תקינה בלבד; כשחסרה (שאילתת ה-far של OSM נכשלה / חלקית) — null, לעולם לא [] (אחרת "אין שדות" ← "לא מבוקר")
+  // פוליגון: קו מילוי (זיגזג כל 200 מ׳ על פני תיבת הפוליגון) — כך שבדיקות "מרחק מקו" מכסות גם את פנים השטח (כמו C.queryLine בליבה)
+  const polyHatch = a => { const la = a.pts.map(q => q[0]), lo = a.pts.map(q => q[1]), a0 = Math.min.apply(null, la), a1 = Math.max.apply(null, la), o0 = Math.min.apply(null, lo), o1 = Math.max.apply(null, lo), n = Math.max(1, Math.ceil(((a1 - a0) * 111000) / 200)), out = []; for (let k = 0; k <= n; k++) { const x = a0 + ((a1 - a0) * k) / n; if (k % 2) out.push([x, o1], [x, o0]); else out.push([x, o0], [x, o1]); } return out; };
   function airInput() {
-    const inp = res.inp, rt = res.area && res.area.kind === "route" ? res.area : inp.area && inp.area.kind === "route" ? inp.area : null;
-    const R = res.R > 0 ? res.R : rt ? rt.halfWidth : inp.radius;
+    const inp = res.inp, ar = res.area && res.area.pts ? res.area : inp.area && inp.area.pts ? inp.area : null, rt = ar && ar.kind === "route" ? ar : null, pg = ar && ar.kind === "poly" ? ar : null;
+    const R = res.R > 0 ? res.R : ar ? ar.halfWidth : inp.radius;
+    if (pg) return { area: { kind: "route", pts: polyHatch(pg), halfWidth: R + 100 }, heightM: inp.heightM, airfields: Array.isArray(res.airfields) ? res.airfields : null };
     return { area: rt ? { kind: "route", pts: rt.pts, halfWidth: R } : { kind: "circle", lat: inp.lat, lon: inp.lon, R }, heightM: inp.heightM, airfields: Array.isArray(res.airfields) ? res.airfields : null };
   }
   const uniq = a => a.filter((x, i) => a.indexOf(x) === i);

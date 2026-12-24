@@ -17,35 +17,62 @@
 
   /* ---------- נתיב (res.area.kind === "route") במקום מעגל ---------- */
   // נתיב: res.R = הרוחב מכל צד (W), המרחק d של כל פריט הוא מציר הנתיב, ו-res.inp.lat/lon הם רק נקודת עוגן לחישוב (לא "הנקודה"). מעגל: res.area חסר — כל הנוסחים כמו תמיד, בייט-בבייט (golden.test.mjs).
-  const isRoute = res => !!(res && res.area && res.area.kind === "route");
-  const FROM = res => (isRoute(res) ? "מהציר" : "מהנקודה");        // "במרחק D מהנקודה" -> "במרחק D מהציר"
-  const FROMTO = res => (isRoute(res) ? "מציר הנתיב" : "מהנקודה");  // "עד X מהנקודה" -> "עד X מציר הנתיב"
-  const RW = res => res.R + (isRoute(res) ? " מ׳ מכל צד של הציר" : " מ׳");        // "(R מ׳)" -> "(W מ׳ מכל צד של הציר)"
-  const RW2 = res => 2 * res.R + (isRoute(res) ? " מ׳ מציר הנתיב" : " מ׳");        // "עד 2R מ׳" -> "עד 2W מ׳ מציר הנתיב"
+  // isRoute = אזור שאינו מעגל (נתיב או פוליגון: res.area); isPoly = פוליגון (res.area.kind === "poly": pts = פינות, cuts = קטעים שנמחקו בתוכו, halfWidth = מרווח מסביבו)
+  const isRoute = res => !!(res && res.area);
+  const isPoly = res => !!(res && res.area && res.area.kind === "poly");
+  const FROM = res => (isPoly(res) ? "מהשטח" : isRoute(res) ? "מהציר" : "מהנקודה");        // "במרחק D מהנקודה" -> "במרחק D מהציר" / "מהשטח"
+  const FROMTO = res => (isPoly(res) ? "משטח הפוליגון" : isRoute(res) ? "מציר הנתיב" : "מהנקודה");  // "עד X מהנקודה" -> "עד X מציר הנתיב"
+  const RW = res => res.R + (isPoly(res) ? " מ׳ מסביב לפוליגון" : isRoute(res) ? " מ׳ מכל צד של הציר" : " מ׳");        // "(R מ׳)" -> "(W מ׳ מכל צד של הציר)"
+  const RW2 = res => 2 * res.R + (isPoly(res) ? " מ׳ משטח הפוליגון" : isRoute(res) ? " מ׳ מציר הנתיב" : " מ׳");        // "עד 2R מ׳" -> "עד 2W מ׳ מציר הנתיב"
   const dmsPair = q => "<span dir='ltr'>" + E(C.dmsLat(q[0])) + " &nbsp; " + E(C.dmsLon(q[1])) + "</span>";
   const ltrTok = t => "<span dir='ltr'>" + E(t) + "</span>";   // אסימון שמאל-לימין מפורש (קואורדינטה): במסך span עם dir (מבודד), ב-Word ריצה נפרדת עם כיוון מפורש (docx.js robustParas)
   const coordLine = (label, dms, dec) => "<br>" + label + ": " + ltrTok(dms) + " · עשרוני: " + ltrTok(String(dec));
   const lbl = t => "<bdi dir='ltr'>" + t + ".</bdi>";   // "P1." / "V1." כיחידה שמאל-לימין (במסך): הנקודה נשארת אחרי המספר ולא מתהפכת בפסקה מימין לשמאל; ב-Word התגית מדולגת (docx.js htmlRuns)
   const dmsText = q => C.dmsLat(q[0]) + " " + C.dmsLon(q[1]);
   // פינות פוליגון הסגירה של נתיב (C.corridorRing(area, 1) בלי הנקודה החוזרת בסגירה): [[lat,lon],...] לפי סדר ההקפה; נתיב מנוון (פחות משתי נקודות שונות) — []
-  const routeCorners = res => { const r = C.corridorRing(res.area, 1).ring; return r.length > 1 ? r.slice(0, -1) : []; };
+  const routeCorners = res => { let out = []; C.corridorRings(res.area, 1).forEach(x => { if (x.ring.length > 1) out = out.concat(x.ring.slice(0, -1)); }); return out; };   // כל פינות הסגירה (נתיב עם מחיקות: של כל המקטעים לפי הסדר)
   const CORNER_CAP = 60;   // תקרת שורות הפינות בשדה 8 (נתיב עד 20 נקודות נותן עד 58 פינות, ולכן התקרה אינה נחתכת בפועל); מעבר לה — הפניה ל-KML
   const routeKm = res => (res.area.lengthM / 1000).toFixed(2);
+  const km2 = m2 => (m2 / 1e6).toFixed(2);
+  const cutsLine = res => { const n = (res.area.cuts || []).length; return n ? "בתוך הפוליגון יש " + (n === 1 ? "קטע" : n + " קטעים") + " שאין אנו טסים בו" + (n === 1 ? "" : " בהם") + ", כי אין בכך צורך (מסומן בקובץ ה-KML)." : ""; };
   // הערה ב-KML כשאי אפשר לצייר את טבעת ה-2W (הכתומה) כפוליגון תקין לצורת הנתיב הזו
   const NOTE_NO_2W = "טבעת ה-2W (הכתומה) אינה מצוירת בקובץ זה: בצורת הנתיב הזו (פניות חדות או קטעים קצרים ביחס לרוחב) אי אפשר לבנות לה פוליגון תקין. הפריטים שברשימות נמדדים מהציר ולכן אינם מושפעים; הפוליגון הירוק (אזור הסגירה) מצויר במלואו.";
   // שדה 8 בנתיב: הנקודות לפי הסדר (P1..PN), האורך והרוחב, פינות הפוליגון המודפס (V1..VM; DMS בלבד) והסבר קצר איך הוא נבנה. הפוליגון מכיל את כל אזור הסגירה (כל נקודה במרחק עד W מהציר)
-  function routeF8Head(res) {
-    const a = res.area, W = res.R, cs = routeCorners(res);
-    let h = "<b>נתיב</b> — " + a.pts.length + " נקודות, לפי סדר הטיסה:";
+  function polyF8Head(res) {
+    const a = res.area, W = res.R, g = C.corridorRing(a, 1), cs = g.ring.length > 1 ? g.ring.slice(0, -1) : [];
+    let h = "<b>פוליגון</b> — " + a.pts.length + " פינות, לפי הסדר:";
     a.pts.forEach((q, i) => { h += "<br>" + lbl("P" + (i + 1)) + " " + dmsPair(q) + " <span class='muted'>(עשרוני: " + C.trimNum(q[0], 6) + ", " + C.trimNum(q[1], 6) + ")</span>"; });
-    h += "<br>אורך הנתיב: " + routeKm(res) + " ק״מ (" + C.fmtInt(Math.round(a.lengthM)) + " מ׳) · רוחב הסגירה מכל צד של הציר: " + W + " מ׳ (רוחב כולל " + 2 * W + " מ׳)";
+    h += "<br>שטח הפוליגון: " + km2(a.areaM2) + " קמ״ר (" + C.fmtInt(Math.round(a.areaM2)) + " מ״ר) · מרווח הסגירה מסביב לפוליגון: " + W + " מ׳";
     if (cs.length) {
-      h += "<br><b>פינות פוליגון הסגירה (" + cs.length + " פינות, לפי סדר ההקפה):</b>";
+      h += "<br><b>פינות פוליגון הסגירה (הפוליגון ועוד " + W + " מ׳ מסביבו; " + cs.length + " פינות, לפי סדר ההקפה):</b>";
       cs.slice(0, CORNER_CAP).forEach((q, i) => { h += "<br>" + lbl("V" + (i + 1)) + " " + dmsPair(q); });
       if (cs.length > CORNER_CAP) h += "<br>ועוד " + (cs.length - CORNER_CAP) + " פינות (הרשימה המלאה בקובץ ה-KML המצורף)";
-      // המשפט ״הפוליגון מכיל את כל אזור הסגירה״ נכון רק כשהטבעת תקינה (simple: פשוטה ומכילה את הקפסולה). validateRoute דוחה כל נתיב אחר כבר בקלט (ולכן ב-UI הוא לא מגיע לכאן); הגנה לעומק לנתיב שמגיע בלי אימות (בקשה שנשמרה בכללים ישנים, בדיקה חוזרת) — במקום הטענה, אזהרה
+      h += "<br><span class='muted'>הפוליגון נבנה במקביל לצלעות הפוליגון במרחק " + W + " מ׳ החוצה; בפינה חדה הפינה החיצונית נחתכת במרחק " + 2 * W + " מ׳ מהקודקוד. " +
+        (g.simple ? "הוא מכיל את כל אזור הסגירה (כל נקודה במרחק עד " + W + " מ׳ מהפוליגון)." : "לצורה זו (חדה או צפופה ביחס למרווח) הפוליגון אינו מכיל בהכרח את כל אזור הסגירה — יש להשתמש בפינות הפוליגון ובמרווח שצוינו.") + "</span>";
+    }
+    if (cutsLine(res)) h += "<br><b>" + cutsLine(res) + "</b>";
+    return h;
+  }
+  function routeF8Head(res) {
+    if (isPoly(res)) return polyF8Head(res);
+    const a = res.area, W = res.R, st = a.starts || [], gi = C.routeInfo(a.pts, st);
+    let h = "<b>נתיב</b> — " + a.pts.length + " נקודות, לפי סדר הטיסה" + (st.length ? " (" + (st.length + 1) + " מקטעים)" : "") + ":";
+    a.pts.forEach((q, i) => { h += "<br>" + lbl("P" + (i + 1)) + " " + dmsPair(q) + " <span class='muted'>(עשרוני: " + C.trimNum(q[0], 6) + ", " + C.trimNum(q[1], 6) + ")</span>"; });
+    h += "<br>אורך הנתיב: " + routeKm(res) + " ק״מ (" + C.fmtInt(Math.round(a.lengthM)) + " מ׳)" + (st.length ? " — רק הקטעים שטסים בהם" : "") + " · רוחב הסגירה מכל צד של הציר: " + W + " מ׳ (רוחב כולל " + 2 * W + " מ׳)";
+    if (st.length) h += "<br><b>אין טיסה ואין סגירה:</b> " + st.map(j => "בין P" + j + " ל-P" + (j + 1) + " (" + (gi.segs[j - 1] / 1000).toFixed(2) + " ק״מ)").join(" · ") + ", כי אין בכך צורך.";
+    const rings = C.corridorRings(a, 1), cs = routeCorners(res);
+    if (cs.length) {
+      h += "<br><b>פינות פוליגון הסגירה (" + cs.length + " פינות, לפי סדר ההקפה" + (rings.length > 1 ? ", " + rings.length + " פוליגונים נפרדים — אחד לכל מקטע" : "") + "):</b>";
+      let k = 0;
+      rings.forEach((r, pi) => {
+        const rc = r.ring.length > 1 ? r.ring.slice(0, -1) : [];
+        if (rings.length > 1 && rc.length) h += "<br><b>מקטע " + (pi + 1) + " (P" + (r.i0 + 1) + "–P" + (r.i1 + 1) + "):</b>";
+        rc.forEach(q => { if (k < CORNER_CAP) h += "<br>" + lbl("V" + (k + 1)) + " " + dmsPair(q); k++; });
+      });
+      if (cs.length > CORNER_CAP) h += "<br>ועוד " + (cs.length - CORNER_CAP) + " פינות (הרשימה המלאה בקובץ ה-KML המצורף)";
+      // המשפט ״הפוליגון מכיל את כל אזור הסגירה״ נכון רק כשכל הטבעות תקינות (simple: פשוטה ומכילה את הקפסולה). validateRoute דוחה כל נתיב אחר כבר בקלט; הגנה לעומק לנתיב שמגיע בלי אימות (בקשה שנשמרה בכללים ישנים, בדיקה חוזרת) — במקום הטענה, אזהרה
       h += "<br><span class='muted'>הפוליגון נבנה במקביל לציר הנתיב במרחק " + W + " מ׳ מכל צד; בפנייה חדה הפינה החיצונית נחתכת במרחק " + 2 * W + " מ׳ מהקודקוד, וקצות הנתיב מורחבים ב-" + W + " מ׳. " +
-        (C.corridorRing(a, 1).simple ? "הפוליגון מכיל את כל אזור הסגירה (כל נקודה במרחק עד " + W + " מ׳ מהציר)." : "לצורת נתיב זו (חדה או צפופה ביחס לרוחב) הפוליגון אינו מכיל בהכרח את כל אזור הסגירה — יש להשתמש בציר הנתיב וברוחב שצוינו.") + "</span>";
+        (rings.every(r => r.simple) ? "הפוליגון מכיל את כל אזור הסגירה (כל נקודה במרחק עד " + W + " מ׳ מהציר)." : "לצורת נתיב זו (חדה או צפופה ביחס לרוחב) הפוליגון אינו מכיל בהכרח את כל אזור הסגירה — יש להשתמש בציר הנתיב וברוחב שצוינו.") + "</span>";
     }
     return h;
   }
@@ -175,7 +202,7 @@
       ["מיקום קרקעי", "(שם ישוב או תשתית אווירית קרובה)", E(inp.siteName)],
       ["מועדי הפעילות", "(יום, תאריך, שעות בזמן מקומי)", datesText(res)],
       ["סגירה/הגבלה", "במקרה של פוליגון או מיקום נקודתי יש לציין תשתיות אוויריות מושפעות · נ״צ גאוגרפי דאטום WGS84 – מעלות/דקות/שניות (DMS)", f8],
-      ["רדיוס הסגירה (אם רלוונטי)", "רדיוס ביחידות מטר או ק״מ או מייל ימי (רדיוס בק״מ / 1.852 = רדיוס במייל)", isRoute(res) ? "לא רלוונטי — הסגירה היא פוליגון לאורך נתיב (פינותיו בשדה 8)<br>רוחב מכל צד של הציר: " + radHtml : radHtml],
+      ["רדיוס הסגירה (אם רלוונטי)", "רדיוס ביחידות מטר או ק״מ או מייל ימי (רדיוס בק״מ / 1.852 = רדיוס במייל)", isPoly(res) ? "לא רלוונטי — הסגירה היא פוליגון (פינותיו בשדה 8)<br>מרווח מסביב לפוליגון: " + radHtml : isRoute(res) ? "לא רלוונטי — הסגירה היא פוליגון לאורך נתיב (פינותיו בשדה 8)<br>רוחב מכל צד של הציר: " + radHtml : radHtml],
       ["גבהי הטיסה או גובה המכשול", "מטרים או רגל (m/feet) · מעפ״ש או מעפ״י (AGL/AMSL) · (גובה במטר × 3.28084 = גובה ברגל)", "מגובה: קרקע (0) &nbsp; עד גובה: <b>" + res.ft.toFixed(1) + " רגל</b> (" + C.trimNum(inp.heightM, 2) + " מ׳ × 3.28084)<br>בסיס: מעפ״ש (AGL)"],
       ["מבקש הבקשה + מס׳ טלפון", "", E(inp.requesterName) + ", <span dir='ltr' class='ph'>" + E(inp.requesterPhone) + "</span>" + participantsHtml],
       ["אנשי קשר בשטח בעת הפעלת הסגירה", "2 אנשי קשר + טלפונים", contactsHtml],
@@ -302,7 +329,7 @@
         km.length ? koLines.join("<br>") + "<br>" + muted("ההצלבה לפי מילים בלבד, בלי מיקום — אינה תחליף לסימון ידני.") : "המבקש לא הזין מכשולים נוספים.", km.some(k => !k.found.length && !k.census.length)]); }
     // שדות תעופה — כל שדה/מנחת בשורה
     const af = res.airfields.filter(a => a.type === "aerodrome").slice(0, 3), hp = res.airfields.filter(a => a.type !== "aerodrome").slice(0, 2);
-    rows.push(["שדות תעופה ומנחתים בסביבה (עד " + C.fmtDist(th.airfield_scan_m) + (isRoute(res) ? " מציר הנתיב" : "") + ")", "OpenStreetMap",
+    rows.push(["שדות תעופה ומנחתים בסביבה (עד " + C.fmtDist(th.airfield_scan_m) + (isRoute(res) ? " " + FROMTO(res) : "") + ")", "OpenStreetMap",
       numbered((af.length ? af.map(a => "<b>שדה תעופה:</b> " + E((a.name || "ללא שם") + (a.icao ? " (" + a.icao + ")" : "") + " — " + C.fmtDist(a.d))) : ["שדות תעופה: אין בטווח."])
         .concat(hp.map(a => "<b>מנחת מסוקים:</b> " + E((a.name || "ללא שם") + " — " + C.fmtDist(a.d))))), res.airfields.some(a => a.d <= R + (th.airfield_near_m || 1000))]);
     // גבולות
@@ -455,7 +482,7 @@
       streetTitle: "הדמיה מצורפת — מפת רחובות תקריב" + prov("street", "OpenStreetMap"),
       overviewTitle: "הדמיה מצורפת — הדמיה וסימונים (מבט כללי, כל מה שמופיע בשדה 8)" + prov("overview", o.providerName),
       regionTitle: "הדמיה מצורפת — מפת אזור (מרוחק)" + prov("region", o.providerName),
-      mapNote: (isRoute(res) ? "ירוק: אזור הסגירה (נתיב, " + RW(res) + ") · כתום: עד " + 2 * res.R + " מ׳ מהציר · לבן: ציר הנתיב ונקודותיו P1–P" + res.area.pts.length + " (לפי הסדר)" : "ירוק: אזור הסגירה (" + res.R + " מ׳) · כתום: עד " + 2 * res.R + " מ׳") + " · אדום: אזור אסור/מוגבל (פמ״ת א-17) · כחול: אזור טיסה לכטב״ם (פרק ב-09) · צהוב: מכשול · תכלת: אתר/תשתית קרקעית · סגול: תשתית/מכשול אווירי · ירוק בהיר: אתר המונים/תשתית נוספת. הסימונים מופיעים בכל ארבע התמונות. המספרים תואמים לרשימה בשדה 8; בתקריב מופיעים רק הפריטים שבתוך התצוגה, והשאר במבט הכללי; במפת האזור המרוחקת הפריטים מסומנים בלי מספרים.",
+      mapNote: (isPoly(res) ? "ירוק: אזור הסגירה (פוליגון + " + RW(res) + ") · כתום: עד " + 2 * res.R + " מ׳ משטח הפוליגון · לבן: מסגרת הפוליגון ופינותיו P1–P" + res.area.pts.length + (res.area.cuts && res.area.cuts.length ? " · אפור: קטע שאין בו טיסה" : "") : isRoute(res) ? "ירוק: אזור הסגירה (נתיב, " + RW(res) + ") · כתום: עד " + 2 * res.R + " מ׳ מהציר · לבן: ציר הנתיב ונקודותיו P1–P" + res.area.pts.length + " (לפי הסדר)" + (res.area.starts ? " · קו מקווקו: קטע שאין בו טיסה" : "") : "ירוק: אזור הסגירה (" + res.R + " מ׳) · כתום: עד " + 2 * res.R + " מ׳") + " · אדום: אזור אסור/מוגבל (פמ״ת א-17) · כחול: אזור טיסה לכטב״ם (פרק ב-09) · צהוב: מכשול · תכלת: אתר/תשתית קרקעית · סגול: תשתית/מכשול אווירי · ירוק בהיר: אתר המונים/תשתית נוספת. הסימונים מופיעים בכל ארבע התמונות. המספרים תואמים לרשימה בשדה 8; בתקריב מופיעים רק הפריטים שבתוך התצוגה, והשאר במבט הכללי; במפת האזור המרוחקת הפריטים מסומנים בלי מספרים.",
       items: res.nearScan.items.map(i => ({ n: i.n, title: i.title + (i.height ? " · גובה " + C.trimNum(i.height, 0) + " מ׳" : ""), dist: dLabel(i.d), where: whereOf(i) })),
       images: o.images || {},
       includeChecks: !!o.includeChecks,
@@ -470,7 +497,11 @@
       footer: "הופק " + now.toLocaleString("he-IL")
     };
     // נתיב: נקודת ההתחלה והסיום, האורך והרוחב במקום "נקודה + רדיוס" (דף הבדיקות), וכותרות שמחליפות את "הנקודה" / "מרחק מהנקודה" (docx.js: pointHeading, itemsDistHead). במעגל המפתחות האלה אינם במודל כלל
-    if (isRoute(res)) {
+    if (isPoly(res)) {
+      const a = res.area;
+      model.checkPoint = "פוליגון: " + a.pts.length + " פינות · שטח " + km2(a.areaM2) + " קמ״ר · ירוק: " + res.R + " מ׳ מסביב לפוליגון · כתום: עד " + 2 * res.R + " מ׳ משטח הפוליגון · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)\nפינה ראשונה: P1 " + dmsText(a.pts[0]) + (cutsLine(res) ? "\n" + cutsLine(res) : "");
+      model.pointHeading = "הפוליגון"; model.itemsDistHead = "מרחק מהשטח";
+    } else if (isRoute(res)) {
       const a = res.area, last = a.pts[a.pts.length - 1];
       // שלוש שורות (\n; docx.js מפצל לפסקאות): סיכום בעברית, ואז התחלה וסוף — כל אחת מסתיימת בגוש לטיני אחד (P1/P5 ונ.צ.) בלי סוגריים ובלי מפריד אחריו, כי ב-Word מפריד או סוגר שאחרי ריצה לטינית נכנס לתוכה והשורה מתהפכת
       model.checkPoint = "נתיב: " + a.pts.length + " נקודות · אורך " + routeKm(res) + " ק״מ · ירוק: " + res.R + " מ׳ מכל צד של הציר · כתום: עד " + 2 * res.R + " מ׳ מהציר · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)\nהתחלה: P1 " + dmsText(a.pts[0]) + "\nסוף: P" + a.pts.length + " " + dmsText(last);
@@ -605,7 +636,13 @@
     const out = { recheck: rc, docTitle: "בדיקה חוזרת — " + name, creator: base.creator, includeChecks: o.includeChecks !== false, checksTitle: "דף הבדיקות העדכני — נכון למועד הבדיקה החוזרת",
       checkPoint: base.checkPoint, visitNote: base.visitNote, checks: base.checks, coverage: base.coverage, dayNightHead: base.dayNightHead, dayNight: base.dayNight, footer: base.footer };
     // נתיב: שורות הזהות (נתיב; רוחב וגובה), כותרות ״הנתיב״ / ״מרחק מהציר״ בדף הבדיקות ובטבלאות השינויים. במעגל המודל כמות שהוא
-    if (isRoute(res)) {
+    if (isPoly(res)) {
+      const a = res.area;
+      rc.identity = [["הבקשה", name], ["פוליגון", a.pts.length + " פינות · שטח " + km2(a.areaM2) + " קמ״ר · P1 " + dmsText(a.pts[0]) + (cutsLine(res) ? " · " + cutsLine(res) : "")],
+        ["מרווח וגובה", res.R + " מ׳ מסביב לפוליגון · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)"]].concat((since.dates || []).map(d => [d.label, d.value]));
+      rc.sections.forEach(sc => { sc.head = sc.head.slice(0, 3).concat(["מרחק מהשטח"]); });
+      out.pointHeading = base.pointHeading; out.itemsDistHead = base.itemsDistHead;
+    } else if (isRoute(res)) {
       const a = res.area;
       rc.identity = [["הבקשה", name], ["נתיב", a.pts.length + " נקודות · אורך " + routeKm(res) + " ק״מ · P1 " + dmsText(a.pts[0]) + " · P" + a.pts.length + " " + dmsText(a.pts[a.pts.length - 1])],
         ["רוחב מכל צד וגובה", res.R + " מ׳ מכל צד של הציר · גובה " + C.trimNum(inp.heightM, 2) + " מ׳ (" + res.ft.toFixed(1) + " רגל)"]].concat((since.dates || []).map(d => [d.label, d.value]));
@@ -625,7 +662,7 @@
     const axisPt = ll => { const q = P.xy(ll[0], ll[1]), n = C.routeNearest(P.route, q[0], q[1]); return P.ll(n.x, n.y); };   // נתיב: הנקודה הקרובה על הציר
     const out = [];
     // נתיב: טבעת ה-2W (C.corridorRing(area, 2)) אינה תמיד תקינה גם כשטבעת ה-W תקינה (חיתוך עצמי / אינה מכילה את הקפסולה): אז פוליגון הכתום מושמט (גאומטריה לא תקינה ב-KML) ומצוינת הערה ב-Document וב-Placemark הירוק; רשימות הפריטים נמדדות מהציר ואינן מושפעות
-    const c2 = isRoute(res) ? C.corridorRing(res.area, 2) : null, ring2Ok = !!c2 && c2.ring.length > 0 && c2.simple, note2 = c2 && !ring2Ok && C.corridorRing(res.area, 1).ring.length ? X(NOTE_NO_2W) : "";
+    const c2s = isRoute(res) ? C.corridorRings(res.area, 2) : null, ring2Ok = !!c2s && c2s.every(r => r.ring.length > 0 && r.simple), note2 = c2s && !ring2Ok && C.corridorRings(res.area, 1).some(r => r.ring.length) ? X(NOTE_NO_2W) : "";
     out.push('<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2"><Document>');
     out.push("<name>" + X("בקשת סגירה אווירית — " + inp.siteName + " — " + C.ddmmyyyy(C.parseDate(inp.dateFrom)) + (inp.dateFrom !== inp.dateTo ? "–" + C.ddmmyyyy(C.parseDate(inp.dateTo)) : "")) + "</name>");
     if (note2) out.push("<description>" + note2 + "</description>");
@@ -633,6 +670,8 @@
     out.push('<Style id="orange"><LineStyle><color>ff007be0</color><width>3</width></LineStyle><PolyStyle><color>55007be0</color></PolyStyle></Style>');
     out.push('<Style id="red"><LineStyle><color>ff202dd9</color><width>3</width></LineStyle><PolyStyle><color>55202dd9</color></PolyStyle></Style>');
     out.push('<Style id="blue"><LineStyle><color>ffeb6325</color><width>3</width></LineStyle><PolyStyle><color>55eb6325</color></PolyStyle></Style>');   // אזורי טיסה לכטב"ם (ב-09)
+    if (res.area && res.area.kind === "poly") out.push('<Style id="cut"><LineStyle><color>ffaaaaaa</color><width>3</width></LineStyle><PolyStyle><color>99333333</color></PolyStyle></Style>');   // קטע שאין בו טיסה (פוליגון) — המעגל והנתיב הרגיל בלי שינוי בייט-בבייט
+    if (res.area && res.area.kind === "route" && Array.isArray(res.area.starts) && res.area.starts.length) out.push('<Style id="gap"><LineStyle><color>ffad958b</color><width>3</width></LineStyle></Style>');   // דילוג בנתיב: אין טיסה
     out.push('<Style id="dist"><LineStyle><color>ff202dd9</color><width>2</width></LineStyle></Style>');
     out.push('<Style id="powerline"><LineStyle><color>ff00d4ff</color><width>4</width></LineStyle></Style>');
     out.push('<Style id="ground"><IconStyle><color>ffeed322</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/placemark_square.png</href></Icon></IconStyle><LineStyle><color>ffeed322</color><width>3</width></LineStyle><PolyStyle><color>55eed322</color></PolyStyle></Style>');
@@ -640,12 +679,21 @@
     out.push('<Style id="obst"><IconStyle><color>ff00d4ff</color><scale>1.1</scale><Icon><href>http://maps.google.com/mapfiles/kml/shapes/caution.png</href></Icon></IconStyle><LineStyle><color>ff00d4ff</color><width>2</width></LineStyle><PolyStyle><color>5500d4ff</color></PolyStyle></Style>');
     const route = isRoute(res);
     if (route) out.push('<Style id="route"><LineStyle><color>ffffffff</color><width>4</width></LineStyle></Style>');   // ציר הנתיב: קו לבן (כמו במפה)
-    if (route) {
-      // נתיב: פוליגון הסגירה (C.corridorRing(area, 1): אותם קודקודים כמו ב-V1..VM בשדה 8) בירוק, טבעת ה-2W בכתום (חור = הפוליגון הירוק, בכיוון הפוך), ציר הנתיב ונקודותיו P1..PN
-      const a = res.area, n = a.pts.length, g1 = C.corridorRing(a, 1).ring, g2 = c2.ring;
-      if (g1.length) out.push("<Placemark><name>" + X("אזור ההטסה — נתיב, " + R + " מ׳ מכל צד של הציר (אורך " + routeKm(res) + " ק״מ)") + '</name>' + (note2 ? "<description>" + note2 + "</description>" : "") + '<styleUrl>#green</styleUrl>' + poly(g1) + "</Placemark>");
-      if (g1.length && ring2Ok) out.push("<Placemark><name>" + X(R + " מ׳ נוספים (עד " + 2 * R + " מ׳ מהציר)") + '</name><styleUrl>#orange</styleUrl>' + poly(g2, g1.slice().reverse()) + "</Placemark>");
-      out.push("<Placemark><name>" + X("ציר הנתיב — " + n + " נקודות · " + routeKm(res) + " ק״מ") + "</name><description>" + X("רוחב הסגירה " + R + " מ׳ מכל צד של הציר · גובה " + inp.heightM + " מ׳ (" + res.ft.toFixed(1) + " רגל)") + '</description><styleUrl>#route</styleUrl><LineString><tessellate>1</tessellate><coordinates>' + coords(a.pts) + "</coordinates></LineString></Placemark>");
+    if (route && isPoly(res)) {
+      // פוליגון: פוליגון הסגירה (C.corridorRing(area, 1): אותם קודקודים כמו ב-V1..VM בשדה 8) בירוק, טבעת ה-2W בכתום (חור = הפוליגון הירוק, בכיוון הפוך), מסגרת הפוליגון ופינותיו P1..PN, והקטעים שנמחקו באפור
+      const a = res.area, n = a.pts.length, g1 = C.corridorRing(a, 1).ring, g2 = c2s[0].ring;
+      if (g1.length) out.push("<Placemark><name>" + X("אזור ההטסה — פוליגון + " + R + " מ׳ מסביבו (שטח הפוליגון " + km2(a.areaM2) + " קמ״ר)") + '</name>' + (note2 ? "<description>" + note2 + "</description>" : "") + '<styleUrl>#green</styleUrl>' + poly(g1) + "</Placemark>");
+      if (g1.length && ring2Ok) out.push("<Placemark><name>" + X(R + " מ׳ נוספים (עד " + 2 * R + " מ׳ משטח הפוליגון)") + '</name><styleUrl>#orange</styleUrl>' + poly(g2, g1.slice().reverse()) + "</Placemark>");
+      out.push("<Placemark><name>" + X("מסגרת הפוליגון — " + n + " פינות") + "</name><description>" + X("מרווח הסגירה " + R + " מ׳ מסביב לפוליגון · גובה " + inp.heightM + " מ׳ (" + res.ft.toFixed(1) + " רגל)") + '</description><styleUrl>#route</styleUrl><LineString><tessellate>1</tessellate><coordinates>' + coords(a.pts.concat([a.pts[0]])) + "</coordinates></LineString></Placemark>");
+      (a.cuts || []).forEach((c, k) => out.push("<Placemark><name>" + X("קטע שאין בו טיסה" + (a.cuts.length > 1 ? " (" + (k + 1) + ")" : "") + " — לא נסגר ולא נבדק") + '</name><styleUrl>#cut</styleUrl>' + poly(c.concat([c[0]])) + "</Placemark>"));
+      a.pts.forEach((q, i) => out.push("<Placemark><name>P" + (i + 1) + "</name><description>" + X("פינה " + (i + 1) + " מתוך " + n + " · " + dmsText(q)) + "</description><Point><coordinates>" + q[1] + "," + q[0] + ",0</coordinates></Point></Placemark>"));
+    } else if (route) {
+      // נתיב: פוליגון הסגירה (C.corridorRings(area, 1): אותם קודקודים כמו ב-V1..VM בשדה 8; פוליגון לכל מקטע) בירוק, טבעת ה-2W בכתום (חור = הפוליגון הירוק, בכיוון הפוך), ציר הנתיב ונקודותיו P1..PN, והדילוגים (אין טיסה) בקו מקווקו
+      const a = res.area, n = a.pts.length, g1s = C.corridorRings(a, 1), st = a.starts || [], parts = C.routeParts(a.pts, st), gi = C.routeInfo(a.pts, st);
+      g1s.forEach((r, k) => { if (r.ring.length) out.push("<Placemark><name>" + X("אזור ההטסה — נתיב" + (g1s.length > 1 ? ", מקטע " + (k + 1) : "") + ", " + R + " מ׳ מכל צד של הציר (אורך " + (g1s.length > 1 ? (parts[k].pts.length > 1 ? (C.routeInfo(parts[k].pts).lengthM / 1000).toFixed(2) : "0") : routeKm(res)) + " ק״מ)") + '</name>' + (note2 ? "<description>" + note2 + "</description>" : "") + '<styleUrl>#green</styleUrl>' + poly(r.ring) + "</Placemark>"); });
+      if (ring2Ok) g1s.forEach((r, k) => { if (r.ring.length) out.push("<Placemark><name>" + X(R + " מ׳ נוספים (עד " + 2 * R + " מ׳ מהציר)" + (g1s.length > 1 ? " — מקטע " + (k + 1) : "")) + '</name><styleUrl>#orange</styleUrl>' + poly(c2s[k].ring, r.ring.slice().reverse()) + "</Placemark>"); });
+      parts.forEach((pt, k) => out.push("<Placemark><name>" + X("ציר הנתיב" + (parts.length > 1 ? " — מקטע " + (k + 1) : "") + " — " + pt.pts.length + " נקודות" + (parts.length === 1 ? " · " + routeKm(res) + " ק״מ" : "")) + "</name><description>" + X("רוחב הסגירה " + R + " מ׳ מכל צד של הציר · גובה " + inp.heightM + " מ׳ (" + res.ft.toFixed(1) + " רגל)") + '</description><styleUrl>#route</styleUrl><LineString><tessellate>1</tessellate><coordinates>' + coords(pt.pts) + "</coordinates></LineString></Placemark>"));
+      st.forEach(j => out.push("<Placemark><name>" + X("אין טיסה — בין P" + j + " ל-P" + (j + 1) + " (" + (gi.segs[j - 1] / 1000).toFixed(2) + " ק״מ)") + '</name><styleUrl>#gap</styleUrl><LineString><tessellate>1</tessellate><coordinates>' + coords([a.pts[j - 1], a.pts[j]]) + "</coordinates></LineString></Placemark>"));
       a.pts.forEach((q, i) => out.push("<Placemark><name>P" + (i + 1) + "</name><description>" + X("נקודה " + (i + 1) + " מתוך " + n + (i === 0 ? " (התחלה)" : i === n - 1 ? " (סיום)" : "") + " · " + dmsText(q)) + "</description><Point><coordinates>" + q[1] + "," + q[0] + ",0</coordinates></Point></Placemark>"));
     } else {
       out.push("<Placemark><name>נקודת ההטסה (מרכז)</name><description>" + X(C.dmsLat(inp.lat) + " " + C.dmsLon(inp.lon) + " · גובה " + inp.heightM + " מ׳ (" + res.ft.toFixed(1) + " רגל)") + "</description><Point><coordinates>" + inp.lon + "," + inp.lat + ",0</coordinates></Point></Placemark>");
@@ -693,7 +741,7 @@
       "• גורם מבקש: " + orgName(inp),
       "• מיקום: " + inp.siteName,
       "• מועד: " + dates + (inp.dateFrom === inp.dateTo ? "" : ", בכל יום") + " " + win + " (שעון מקומי)",
-      "• סגירה: " + (isRoute(res) ? "נתיב באורך " + C.fmtDist(res.area.lengthM) + " (" + res.area.pts.length + " נקודות), רוחב " + res.R + " מטר מכל צד של הציר" : "מעגל ברדיוס " + res.R + " מטר") + " · גובה " + res.ft.toFixed(1) + " רגל (" + C.trimNum(inp.heightM, 2) + " מטר) מעפ״ש (AGL)"].concat(partiesBullet ? ["• " + partiesBullet] : [], [""], [
+      "• סגירה: " + (isPoly(res) ? "פוליגון בשטח " + km2(res.area.areaM2) + " קמ״ר (" + res.area.pts.length + " פינות), מרווח " + res.R + " מטר מסביבו" + ((res.area.cuts || []).length ? (res.area.cuts.length === 1 ? ", ללא קטע אחד שאין בו טיסה" : ", ללא " + res.area.cuts.length + " קטעים שאין בהם טיסה") : "") : isRoute(res) ? "נתיב באורך " + C.fmtDist(res.area.lengthM) + (Array.isArray(res.area.starts) && res.area.starts.length ? " שטסים בו (מתוך " + C.fmtDist(res.area.spanM) + "; " + (res.area.starts.length + 1) + " מקטעים, בלי טיסה ובלי סגירה בין הנקודות " + res.area.starts.map(j => "P" + j + "–P" + (j + 1)).join(", ") + ")" : "") + " (" + res.area.pts.length + " נקודות), רוחב " + res.R + " מטר מכל צד של הציר" : "מעגל ברדיוס " + res.R + " מטר") + " · גובה " + res.ft.toFixed(1) + " רגל (" + C.trimNum(inp.heightM, 2) + " מטר) מעפ״ש (AGL)"].concat(partiesBullet ? ["• " + partiesBullet] : [], [""], [
       "קבצים מצורפים: טופס הבקשה (Word), קובץ KML וארבע תמונות מפה — תצ״א ומפת רחובות בתקריב, הדמיה וסימונים במבט כללי ומפת אזור מרוחקת" + (opts.sora ? ", וכן נוהל סיכונים (SORA 2.5)." : "."),
       "כל הפרטים — בטופס המצורף.", "",
       "בברכה,", inp.requesterName, orgName(inp)
@@ -755,6 +803,6 @@
     return u === m ? m : Object.assign({}, u, { subject: m.subject, subjectFull: u.subject });
   }
 
-  return { isRoute, routeCorners, routeF8Head, fileBase, baseParts, twinKey, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, eml, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
+  return { isRoute, isPoly, routeCorners, routeF8Head, fileBase, baseParts, twinKey, safeName, submissionHtml, submissionSection, summaryModel, whereOf, attachmentsLine, visitNoteHtml, docxModel, buildForm, buildChecks, buildCoverage, sourceNotes, kml, mail, eml, matchUnmapped, itemText, airInfraLines, toText, dLabel, DECLARATION, declarationRecord, reviewText,
     partiesPage, partiesHtml, partiesMailLine, advisoryRows, recheckDocxModel, mailUpdate };
 });

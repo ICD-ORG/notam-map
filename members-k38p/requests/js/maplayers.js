@@ -251,9 +251,9 @@
     const last = () => add("last", "", LAST_LINE, "last");
     const num = v => typeof v === "number" && isFinite(v);
     if (a.coordInvalid) { add("hint", "", "הנ״צ שהוקלד אינו חוקי — תקנו אותו או בחרו נקודה במפה", "warn"); last(); return { state: "bad-coord", lines }; }
-    const route = !!(a.area && a.area.kind === "route"), rpts = route && Array.isArray(a.area.pts) ? a.area.pts : [];
-    if (route) {   // נתיב: לפחות שתי נקודות תקינות בתחום; אחרת אין מה לחשב (הנקודה היחידה שנבחרה אינה אזור)
-      if (rpts.length < 2 || !rpts.every(q => Array.isArray(q) && num(q[0]) && num(q[1]))) { add("hint", "", "סמנו על המפה לפחות שתי נקודות לאורך הנתיב"); last(); return { state: "need-point", lines }; }
+    const route = !!(a.area && (a.area.kind === "route" || a.area.kind === "poly")), rpts = route && Array.isArray(a.area.pts) ? a.area.pts : [], isPg = route && a.area.kind === "poly";
+    if (route) {   // נתיב / פוליגון: לפחות שתי נקודות (פוליגון: שלוש) תקינות בתחום; אחרת אין מה לחשב (הנקודה היחידה שנבחרה אינה אזור)
+      if (rpts.length < (isPg ? 3 : 2) || !rpts.every(q => Array.isArray(q) && num(q[0]) && num(q[1]))) { add("hint", "", isPg ? "סמנו על המפה לפחות שלוש פינות של הפוליגון" : "סמנו על המפה לפחות שתי נקודות לאורך הנתיב"); last(); return { state: "need-point", lines }; }
       if (!rpts.every(q => q[0] >= 29 && q[0] <= 34 && q[1] >= 34 && q[1] <= 36.5)) { add("hint", "", "נקודה בנתיב מחוץ לתחום ישראל והסביבה — תקנו את הנתיב", "warn"); last(); return { state: "need-point", lines }; }
     } else {
     if (!num(a.lat) || !num(a.lon)) { add("hint", "", "בחרו נקודה במפה"); last(); return { state: "need-point", lines }; }
