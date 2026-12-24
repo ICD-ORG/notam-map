@@ -758,7 +758,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       put(R.cuts, poly && S.route.cuts.length > 0); if (poly && S.route.cuts.length) R.cuts.setLatLngs(S.route.cuts.length === 1 ? S.route.cuts[0] : S.route.cuts.map(c => [c]));
       const pend = S.route.erase ? S.route.pend : [];
       if (poly) { put(R.pend, pend.length > 1); if (pend.length > 1) R.pend.setLatLngs(pend); } else put(R.pend, false);
-      if (R.pendDots.length !== pend.length || !live) { R.pendDots.forEach(d => m.removeLayer(d)); R.pendDots = pend.map(q => L.circleMarker(q, { radius: 6, color: "#f87171", fillColor: "#f87171", fillOpacity: 1, weight: 2, interactive: false }).addTo(m)); }
+      if (R.pendDots.length !== pend.length || !live) { R.pendDots.forEach(d => m.removeLayer(d)); R.pendDots = pend.map((q, i) => L.circleMarker(q, { radius: i === 0 && poly && pend.length >= 3 ? 10 : 6, color: i === 0 && poly && pend.length >= 3 ? "#ffffff" : "#f87171", fillColor: "#f87171", fillOpacity: 1, weight: 2, interactive: false }).addTo(m)); }
       if (on && pts.length === 1 && w) { if (!R.dot) R.dot = L.circle(pts[0], { radius: w, color: "#22c55e", weight: 3, fillColor: "#22c55e", fillOpacity: 0.22, interactive: false }); else R.dot.setLatLng(pts[0]).setRadius(w); put(R.dot, true); } else if (R.dot) put(R.dot, false);
       if (live) return;
       const want = on ? pts : [];   // הסמנים: מספר שונה ← בונים מחדש את כולם (המספור משתנה); אחרת רק מיקום
@@ -971,11 +971,41 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
      ״בטל מחיקה אחרונה״ מחזיר את המצב שלפניה (S.route.undo — עותקים של הנקודות, המחיקות והקטעים). הכול בזיכרון. */
   const eraseSnap = () => ({ pts: S.route.pts.map(q => q.slice()), starts: S.route.starts.slice(), cuts: S.route.cuts.map(c => c.map(q => q.slice())) });
   function cancelErase() { S.route.erase = false; S.route.pend = []; S.route.eraseA = null; }
+  // לוח הוראות על המפה (בזמן מחיקה): מה לעשות עכשיו + ״סיום״ ו״ביטול״ — בעין, ליד מה שלוחצים עליו (הכפתור שמעל המפה יכול להיות מחוץ למסך)
+  function erasePanel() {
+    const m = S.lf.m; if (!m || typeof L === "undefined") return null;
+    if (S.lf.erCtl) return S.lf.erCtl;
+    const C0 = L.Control.extend({
+      options: { position: "topright" },
+      onAdd() {
+        const d = L.DomUtil.create("div", "erPanel nonprint"); d.dir = "rtl";
+        d.innerHTML = '<div class="erTitle">✂ מחיקת קטע — לא טסים בו</div><div class="erStep" id="erStep" role="status" aria-live="polite"></div><div class="erBtns"><button type="button" id="erDone">✔ סיום</button><button type="button" id="erCancel">ביטול</button></div>';
+        L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+        d.querySelector("#erDone").onclick = () => { if (!routeBusy()) finishCut(); };
+        d.querySelector("#erCancel").onclick = () => { if (routeBusy()) return; cancelErase(); routeMsg(""); drawRoute(); routeInfoLine(); syncEraseUi(); };
+        return d;
+      }
+    });
+    return (S.lf.erCtl = new C0());
+  }
+  function eraseStepText() {
+    const n = S.route.pend.length;
+    if (polyMode()) return n === 0 ? "לחצו על המפה, בתוך הפוליגון, בפינות של הקטע שלא טסים בו (3 עד " + polyLim().maxCutPts + " פינות)." : n < 3 ? "יש " + n + (n === 1 ? " פינה" : " פינות") + " — לחצו עוד " + (3 - n) + " לפחות." : "יש " + n + " פינות. אפשר ללחוץ עוד פינה, ואז ״סיום״ (או על הנקודה הראשונה, המסומנת בלבן).";
+    return S.route.eraseA ? "עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו." : "לחצו על הכביש בתחילת הקטע שלא טסים בו.";
+  }
   function syncEraseUi() {
     const b = $("erBtn"), u = $("erUndo"); if (!b || !u) return;
-    const poly = polyMode(), n = S.route.pend.length;
+    const poly = polyMode(), n = S.route.pend.length, on = !!S.route.erase && !S.running;
     b.textContent = !S.route.erase ? "✂ מחק קטע" : poly ? (n >= 3 ? "✔ סיים מחיקת קטע (" + n + " פינות)" : "ביטול מחיקה") : "ביטול מחיקה";
     b.classList.toggle("on", !!S.route.erase); u.disabled = !S.route.undo.length || !!S.running; if (S.running) b.disabled = true;
+    const hint = $("erHint"); if (hint) { const have = routeMode() && S.route.pts.length >= ptMin() && !S.route.erase; hint.hidden = !have; if (have) hint.textContent = poly ? "לא טסים בחלק מהשטח? לחצו ״✂ מחק קטע״ וסמנו אותו על המפה." : "לא טסים בחלק מהכביש? לחצו ״✂ מחק קטע״ ואז על הכביש — בתחילת הקטע ובסופו."; }
+    const ctl = erasePanel(), m = S.lf.m;
+    if (ctl && m) {
+      if (on && routeMode()) {
+        if (!ctl._map) ctl.addTo(m);
+        const st = ctl.getContainer().querySelector("#erStep"), dn = ctl.getContainer().querySelector("#erDone"); st.textContent = eraseStepText(); dn.hidden = !poly; dn.disabled = n < 3;
+      } else if (ctl._map) ctl.remove();
+    }
   }
   function toggleErase() {
     if (routeBusy() || !routeMode()) return;
@@ -984,23 +1014,31 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       if (S.route.pts.length < ptMin()) { routeMsg(poly ? "קודם סמנו את הפוליגון (3 פינות לפחות), ואז את הקטע שלא טסים בו." : "קודם סמנו את הכביש (2 נקודות לפחות), ואז את הקטע שלא טסים בו."); return; }
       S.route.erase = true; S.route.pend = []; S.route.eraseA = null;
       routeMsg(poly ? "מצב מחיקה: לחצו על המפה 3 עד " + polyLim().maxCutPts + " פינות של הקטע שבתוך הפוליגון, ואז ״סיים מחיקת קטע״." : "מצב מחיקה: לחצו על הכביש בתחילת הקטע שלא טסים בו, ואז בסופו.");
-    } else if (poly && S.route.pend.length >= 3) {
-      const cand = S.route.cuts.concat([S.route.pend.map(q => q.slice())]), a = Object.assign(readArea(), { cuts: cand }), errs = C.validatePoly({ area: a }, S.cfg).filter(e => e.field === "route");
-      if (errs.length) { cancelErase(); routeMsg("לא נמחק: " + errs[0].msg); }
-      else { S.route.undo.push(eraseSnap()); S.route.cuts = cand; cancelErase(); routeMsg("הקטע נמחק — לא נסגר ולא נבדק."); }
-    } else { cancelErase(); routeMsg(""); }
+    } else if (poly && S.route.pend.length >= 3) { finishCut(); return; }
+    else { cancelErase(); routeMsg(""); }
     drawRoute(); routeInfoLine(); syncEraseUi(); if (!S.route.erase) routeChanged();
+  }
+  // סיום מחיקת קטע בפוליגון: האימות המלא (בתוך הפוליגון, בלי חפיפה, בלי חיתוך עצמי) לפני שהקטע נרשם
+  function finishCut() {
+    if (!polyMode() || !S.route.erase || S.route.pend.length < 3) return;
+    const cand = S.route.cuts.concat([S.route.pend.map(q => q.slice())]), a = Object.assign(readArea(), { cuts: cand }), errs = C.validatePoly({ area: a }, S.cfg).filter(e => e.field === "route");
+    if (errs.length) { cancelErase(); routeMsg("לא נמחק: " + errs[0].msg); }
+    else { S.route.undo.push(eraseSnap()); S.route.cuts = cand; cancelErase(); routeMsg("הקטע נמחק — לא נסגר ולא נבדק."); }
+    drawRoute(); routeInfoLine(); syncEraseUi(); routeChanged();
   }
   function eraseClick(lat, lon, tap) {
     const q = [round6(lat), round6(lon)], tp = tap && tap.containerPoint ? { t: Date.now(), x: tap.containerPoint.x, y: tap.containerPoint.y } : null;
     if (tp && isDupTap(lastRouteAdd, tp.t, tp.x, tp.y)) return false;
     if (tp) lastRouteAdd = tp;
     if (polyMode()) {
+      if (S.route.pend.length >= 3 && S.lf.m) {   // לחיצה על הנקודה הראשונה (הלבנה) סוגרת את הקטע, כמו בכלי שרטוט
+        try { const a = S.lf.m.latLngToContainerPoint(S.route.pend[0]), b = S.lf.m.latLngToContainerPoint(q); if (Math.hypot(a.x - b.x, a.y - b.y) <= 16) { finishCut(); return true; } } catch (e) { /* ממשיכים כפינה רגילה */ }
+      }
       if (S.route.pend.length >= polyLim().maxCutPts) { routeMsg("קטע שנמחק מוגבל ל-" + polyLim().maxCutPts + " פינות — לחצו ״סיים מחיקת קטע״."); return false; }
       S.route.pend.push(q); routeMsg(S.route.pend.length < 3 ? "עוד " + (3 - S.route.pend.length) + " פינות לפחות, ואז ״סיים מחיקת קטע״." : "אפשר ללחוץ עוד פינה, או ״סיים מחיקת קטע״.");
       drawRoute(); syncEraseUi(); return true;
     }
-    if (!S.route.eraseA) { S.route.eraseA = q; S.route.pend = [q]; routeMsg("עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו."); drawRoute(); return true; }
+    if (!S.route.eraseA) { S.route.eraseA = q; S.route.pend = [q]; routeMsg("עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו."); drawRoute(); syncEraseUi(); return true; }
     const W = widthVal(), r = C.routeCut(S.route.pts, S.route.starts, S.route.eraseA, q, routeLim().maxPts, Math.max(150, isFinite(W) ? W : 0));
     cancelErase();
     if (r.error) { routeMsg("לא נמחק: " + r.error); drawRoute(); syncEraseUi(); return false; }

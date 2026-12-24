@@ -195,6 +195,14 @@ details{margin-top:8px}details summary{cursor:pointer;color:var(--amber);font-we
 #routeBar{margin-bottom:8px}
 #rtInfo{margin-top:6px}
 #erBtn.on{background:#5b2a2a;border-color:#f87171;color:#fff}
+#erBtn:not(.on):not(:disabled){border-color:#ffd27a;color:#ffe9b8}
+#erHint{color:#ffd27a;font-size:12.5px;line-height:1.6;margin-top:4px}
+.erPanel{background:#1b2236;border:2px solid #f87171;border-radius:10px;padding:8px 10px;max-width:min(300px,calc(100vw - 130px));color:#fff;box-shadow:0 2px 10px rgba(0,0,0,.55);font-size:13px;line-height:1.5}
+.erPanel .erTitle{font-weight:700;color:#fca5a5;margin-bottom:3px}
+.erPanel .erBtns{display:flex;gap:6px;margin-top:6px}
+.erPanel button{min-height:34px;padding:4px 12px;font-size:13px}
+.erPanel #erDone{background:#14532d;border-color:#22c55e;color:#fff}
+.erPanel #erDone:disabled{opacity:.45}
 .warnTxt{color:#ffd27a}
 #rtMsg{color:#ffd27a;font-size:12.5px;line-height:1.6;margin-top:2px}
 #rtMsg:empty{display:none}
@@ -340,6 +348,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
   <div id="routeBar" class="nonprint" hidden>
     <div class="row"><button type="button" id="rtUndo">מחק נקודה אחרונה</button><button type="button" id="rtClear">נקה הכול</button><button type="button" id="erBtn">✂ מחק קטע</button><button type="button" id="erUndo" disabled>בטל מחיקה אחרונה</button></div>
     <div class="hint" id="rtInfo" role="status" aria-live="polite"></div>
+    <div id="erHint" hidden></div>
     <div id="rtMsg" role="status"></div>
   </div>
   <div id="map"></div>
@@ -548,7 +557,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="js/sora.js?v=7"></script>
 <script src="js/soraui.js?v=7"></script>
 <script src="js/routefile.js?v=1"></script>
-<script src="js/ui.js?v=28"></script>
+<script src="js/ui.js?v=29"></script>
 <script id="staleGuardJs">
 /* שער "סקריפט ישן" (נכשל סגור). ה-service worker של האתר (sw.js; נוצר מ-port.py ואין לערוך אותו כאן) מגיש קובץ מהמטמון לפי הנתיב בלבד (ignoreSearch), כשהרשת איטית (4 שניות) או מחזירה שגיאת שרת — ולכן אחרי עדכון
    דף חדש יכול לרוץ עם ui.js / recheckui.js / backup.js ישנים, שאינם מגבים קבצים בדרייב ואינם נכשלים (הורדה "בשקט" בלי גיבוי). הסקריפט הזה הוא חלק מה-HTML עצמו, ולכן אינו יכול להיות ישן ביחס לסימונים שהוא מצפה להם:

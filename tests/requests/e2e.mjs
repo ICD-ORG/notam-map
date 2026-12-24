@@ -5032,12 +5032,19 @@ try {
     await page.waitForTimeout(800);
     let r = await R();
     check("כביש: ״מחק קטע״ זמין ו״בטל מחיקה״ כבוי עד המחיקה הראשונה", r.n === 7 && !r.erase && /מחק קטע/.test(r.btn) && r.undoOff, JSON.stringify(r));
+    check("רמז קבוע מתחת לכפתורים: ״לא טסים בחלק מהכביש? לחצו ✂ מחק קטע…״", await page.evaluate(() => { const h = document.getElementById("erHint"); return !h.hidden && h.offsetParent !== null && /לא טסים בחלק מהכביש/.test(h.textContent); }));
+    const panel = () => page.evaluate(() => { const p = document.querySelector(".erPanel"), d = document.getElementById("erDone"); if (!p || p.offsetParent === null) return { vis: false }; const b = p.getBoundingClientRect(), m = document.getElementById("map").getBoundingClientRect(); return { vis: true, inMap: b.left >= m.left - 1 && b.right <= m.right + 1 && b.top >= m.top - 1 && b.bottom <= m.bottom + 1, step: document.getElementById("erStep").textContent, doneVisible: d.offsetParent !== null, doneOff: d.disabled }; });
+    check("לפני מצב מחיקה: אין לוח הוראות על המפה", !(await panel()).vis);
     await page.click("#erBtn"); r = await R();
     check("לחיצה על ״מחק קטע״: מצב מחיקה פעיל (הכפתור מודגש ומציע ביטול)", r.erase && r.btnOn && /ביטול/.test(r.btn), JSON.stringify(r));
+    let pn = await panel();
+    check("על המפה מופיע לוח הוראות בתוך גבולות המפה: ״לחצו על הכביש בתחילת הקטע״, בלי כפתור סיום (בכביש שתי לחיצות)", pn.vis && pn.inMap && /בתחילת הקטע/.test(pn.step) && !pn.doneVisible, JSON.stringify(pn));
     await clickAt(32.1, 34.8318); r = await R();   // ≈ 3 ק״מ מ-P1, בין P2 ל-P3
     check("לחיצה ראשונה על הכביש: התחלת הקטע סומנה, ההודעה מבקשת את סופו, עדיין לא נמחק דבר", r.erase && r.pend === 1 && r.starts.length === 0 && /סוף הקטע/.test(r.msg), JSON.stringify(r));
+    pn = await panel(); check("לוח ההוראות עבר לשלב השני: ״בסוף הקטע״", pn.vis && /בסוף הקטע/.test(pn.step), JSON.stringify(pn));
     await clickAt(32.1, 34.8954); r = await R();   // ≈ 9 ק״מ, בין P5 ל-P6
     check("לחיצה שנייה: הקטע נמחק — דילוג אחד, 6 נקודות, מצב המחיקה כבה, ״בטל מחיקה״ פעיל", !r.erase && r.starts.length === 1 && r.starts[0] === 3 && r.n === 6 && !r.undoOff && /לא טסים בו/.test(r.msg), JSON.stringify(r));
+    check("אחרי המחיקה לוח ההוראות נעלם", !(await panel()).vis);
     check("שורת המידע: טסים 6 מתוך 12 ק״מ, נמחק קטע אחד", /טסים 6\.0\d מתוך 12\.0\d ק״מ/.test(r.info) && /נמחק קטע אחד\)/.test(r.info), r.info);
     check("על המפה: קו מקווקו לדילוג ושני פוליגוני סגירה", await page.evaluate(() => { const L = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(L.gap) && L.gap.getLatLngs().length === 1 && Array.isArray(L.corr.getLatLngs()) && L.corr.getLatLngs().length === 2; }));
     try { await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "erase-road.png") }); } catch (e) { /* צילום מסך אינו חובה */ }
@@ -5074,14 +5081,28 @@ try {
     check("פוליגון: 5 פינות נקלטו; בשורת המידע שטח בקמ״ר ומרווח", r.n === 5 && /5 פינות מתוך 5/.test(r.info) && /שטח \d+\.\d\d קמ״ר/.test(r.info), r.info);
     await clickAt(32.099, 34.809); r = await R();
     check("פינה שישית: נדחתה עם הודעה גלויה (מוגבל ל-5 פינות) ונשארו 5", r.n === 5 && /מוגבל ל-5 פינות/.test(r.msg), JSON.stringify(r));
+    check("רמז קבוע בפוליגון: ״לא טסים בחלק מהשטח? לחצו ✂ מחק קטע…״", await page.evaluate(() => { const h = document.getElementById("erHint"); return !h.hidden && /לא טסים בחלק מהשטח/.test(h.textContent); }));
+    await page.click("#erBtn"); pn = await panel();
+    check("פוליגון: לוח ההוראות על המפה עם כפתור ״סיום״ כבוי עד 3 פינות", pn.vis && pn.inMap && pn.doneVisible && pn.doneOff && /בפינות של הקטע/.test(pn.step), JSON.stringify(pn));
+    await clickAt(32.0985, 34.808); await clickAt(32.0985, 34.812); pn = await panel();
+    check("אחרי שתי פינות: ״סיום״ עדיין כבוי וההוראה מבקשת עוד פינה", pn.doneOff && /לחצו עוד 1/.test(pn.step), JSON.stringify(pn));
+    await clickAt(32.1015, 34.812); pn = await panel();
+    check("אחרי שלוש פינות: ״סיום״ פעיל וההוראה מזכירה את הנקודה הראשונה", !pn.doneOff && /הנקודה הראשונה/.test(pn.step), JSON.stringify(pn));
+    await page.waitForTimeout(450); await page.click("#erCancel"); r = await R();
+    check("״ביטול״ בלוח: המצב כבה, לא נמחק דבר, הלוח נעלם", !r.erase && r.cuts === 0 && r.pend === 0 && !(await panel()).vis, JSON.stringify(r));
     await page.click("#erBtn");
     for (const q of [[32.0985, 34.808], [32.0985, 34.812], [32.1015, 34.812], [32.1015, 34.808]]) await clickAt(q[0], q[1]);
     r = await R();
     check("מחיקת קטע בפוליגון: 4 פינות סומנו, הכפתור מציע ״סיים מחיקת קטע״", r.erase && r.pend === 4 && /סיים מחיקת קטע \(4 פינות\)/.test(r.btn), JSON.stringify(r));
-    await page.click("#erBtn"); r = await R();
-    check("סיום: קטע אחד נמחק, מצב המחיקה כבה, שורת המידע מציינת נסגר/נמחק", !r.erase && r.cuts === 1 && !r.undoOff && /נמחק קטע אחד\)/.test(r.info) && /נסגר \d+\.\d\d קמ״ר/.test(r.info), r.info);
+    await page.click("#erDone"); r = await R();
+    check("סיום (כפתור ״✔ סיום״ שעל המפה): קטע אחד נמחק, מצב המחיקה כבה, שורת המידע מציינת נסגר/נמחק", !r.erase && r.cuts === 1 && !r.undoOff && /נמחק קטע אחד\)/.test(r.info) && /נסגר \d+\.\d\d קמ״ר/.test(r.info), r.info);
     check("על המפה: הקטע שנמחק מצויר (אפור) והפוליגון בלי חור בטבעת", await page.evaluate(() => { const L = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(L.cuts) && m.hasLayer(L.corr) && !Array.isArray(L.corr.getLatLngs()[0][0]); }));
     try { await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "erase-polygon.png") }); } catch (e) { /* צילום מסך אינו חובה */ }
+    await page.waitForTimeout(450); await page.click("#erBtn");
+    for (const q of [[32.1015, 34.8135], [32.1015, 34.8155], [32.1035, 34.8155]]) await clickAt(q[0], q[1]);
+    await clickAt(32.1015, 34.8135); r = await R();
+    check("סגירה בלחיצה על הנקודה הראשונה: קטע שני נמחק (2 קטעים), המצב כבה", !r.erase && r.cuts === 2 && /נמחקו 2 קטעים/.test(r.info), JSON.stringify(r));
+    await page.click("#erUndo"); r = await R(); check("״בטל מחיקה אחרונה״ מחזיר רק את הקטע השני (נשאר אחד)", r.cuts === 1, JSON.stringify(r));
     await page.click("#runBtn");
     await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res.area && window.__REQ.S.res.area.kind === "poly" && !window.__REQ.S.running, null, { timeout: 150000 }).catch(() => {});
     console.log("poly run:", JSON.stringify(await page.evaluate(() => ({ err: document.getElementById("e_run").textContent, res: !!window.__REQ.S.res, area: window.__REQ.S.res && window.__REQ.S.res.area && window.__REQ.S.res.area.kind, banner: (document.querySelector("#gate .banner") || {}).textContent }))));
