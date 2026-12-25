@@ -230,40 +230,29 @@
   const adjRowAt = (densityRow, nearest, km) => nearest.reduce((r, x) => (x.dEdgeM !== null && x.dEdgeM <= km * 1000 ? Math.max(r, x.row) : r), densityRow);
   // טקסט כיסוי האזור הסמוך (אזהרה ושורה בסעיף 8): הרדיוס שהצפיפות האוטומטית הוערכה לו, מול הרדיוס שנסרק בפועל ומול הנדרש, ומה נעשה (הוחל חישוב מדויק לרדיוס הנדרש או הנחה שמרנית)
   const covText = c => {
-    const head = "כלי הטיס שנבחרו מחייבים רדיוס אזור סמוך של " + f1(c.requiredKm) + " ק״מ, אך הצפיפות האוטומטית באזור הסמוך הוערכה לרדיוס של " + f1(c.evaluatedKm) + " ק״מ בלבד (סריקת הישובים כיסתה " + f1(c.scannedKm) + " ק״מ).";
+    const head = "כלי הטיס שנבחרו מחייבים רדיוס אזור סמוך של " + f1(c.requiredKm) + " ק״מ, אך הצפיפות באזור הסמוך הוערכה לרדיוס של " + f1(c.evaluatedKm) + " ק״מ בלבד (סריקת הישובים כיסתה " + f1(c.scannedKm) + " ק״מ).";
     if (c.basis === "exact") {
       const lead = " לפי הישובים שנסרקו, ברדיוס הנדרש: ";
       return head + (c.raised ? lead + "הצפיפות באזור הסמוך הועלתה מ״" + popHe(c.pilotPop) + "״ ל״" + popHe(c.usedPop) + "״ (הישוב הצפוף ביותר ברדיוס " + f1(c.requiredKm) + " ק״מ)."
-        : c.pilotSet ? " הצפיפות באזור הסמוך נשארה כפי שהמטיס קבע (״" + popHe(c.pilotPop) + "״; שינוי של המטיס)." + (c.pilotBelow ? " לפי הישובים שנסרקו, ברדיוס הנדרש הערך הנגזר מהמערכת הוא ״" + popHe(c.requiredPop) + "״." : "")
+        : c.pilotSet ? " הצפיפות באזור הסמוך נשארה כפי שנקבעה על ידי המפעיל (״" + popHe(c.pilotPop) + "״)." + (c.pilotBelow ? " לפי הישובים שנסרקו, ברדיוס הנדרש הערך הנגזר מנתוני הסריקה הוא ״" + popHe(c.requiredPop) + "״." : "")
         : lead + "הצפיפות באזור הסמוך נשארת ״" + popHe(c.usedPop) + "״.");
     }
     return head + (c.raised ? " לא ניתן היה לחשב את הצפיפות ברדיוס הנדרש מנתוני הסריקה, ולכן הצפיפות באזור הסמוך הועלתה מ״" + popHe(c.pilotPop) + "״ ל״" + popHe(c.usedPop) + "״ (הנחה שמרנית: " + (c.usedPop === INF ? "אין נתוני סריקה לרדיוס הנדרש" : "הישוב הצפוף ביותר ברדיוס " + f1(c.scannedKm) + " ק״מ") + ")."
-      : c.pilotSet ? " הצפיפות באזור הסמוך נשארה כפי שהמטיס קבע (שינוי של המטיס), והיא אינה נשענת על סריקה של הרדיוס הנדרש."
+      : c.pilotSet ? " הצפיפות באזור הסמוך נשארה כפי שנקבעה על ידי המפעיל, והיא אינה נשענת על סריקה של הרדיוס הנדרש."
       : " הצפיפות באזור הסמוך כבר תואמת לחסם השמרני (״" + popHe(c.usedPop) + "״).");
   };
 
   // המחרוזות שהממשק והמסמך מציגים כמות שהן (מקור יחיד)
   const TEXT = {
     notDetermined: "לא נקבע", outOfSora: "מחוץ ל-SORA", auto: "נקבע אוטומטית", changedByPilot: "שונה על ידי המטיס",
-    noChanges: "לא בוצעו שינויים בנתוני המערכת",
-    systemSection: "ערכים שנקבעו על ידי המערכת", changesSection: "שינויים של המטיס — ערך מערכת ← ערך מטיס",
-    airAssumption: "גבולות CTR/TMA ו-Mode-S/TMZ אינם במאגרי המערכת — הוחלה הנחה שמרנית",
+    noChanges: "כל הערכים שבסעיף 2 הם הערכים שבהם נעשה החישוב",
+    systemSection: "ערכי ההערכה והבסיס שלהם", changesSection: "ערכים שנקבעו על ידי המפעיל",
+    airAssumption: "גבולות CTR/TMA ו-Mode-S/TMZ לא נבדקו — הוחלה הנחה שמרנית",
     scanCaveat: "הנתונים נקבעו אוטומטית מ-OpenStreetMap בלבד: כיסוי המבנים והישובים והעדכניות אינם מובטחים, והם אינם תחליף לנתוני אוכלוסין ומרחב אווירי רשמיים.",
-    adjLimit: "מגבלה: הצפיפות באזור הסמוך נקבעת לפי נקודת המרכז של כל ישוב ב-OpenStreetMap בלבד (place node), לא לפי שטחו הבנוי — ישוב גדול שמרכזו מחוץ לרדיוס אך שטחו הבנוי נכנס אליו אינו נספר.",
+    adjLimit: "שיטת הספירה: הצפיפות באזור הסמוך נקבעת לפי נקודת המרכז של כל ישוב ב-OpenStreetMap (place node), לא לפי שטחו הבנוי.",
     verify: VERIFY,
     // משפט עובדתי אחד שנכתב בקובץ (בלי הוראה למבקש): על מה הטבלאות והכללים מבוססים. הפירוט המלא על האימות (VERIFY) מוצג רק בכרטיס שעל המסך
-    docBasis: "הטבלאות והכללים במסמך לפי SORA 2.5 (JARUS JAR-doc-25), כפי שהוזנו במערכת. במקרה של הבדל — הנוסח הרשמי של JARUS / EASA גובר.",
-    // דברים שכדאי למבקש לבדוק לפני שהנוהל מצורף לבקשה. מוצגים רק בכרטיס שעל המסך (soraui.js) — לא נכתבים בקובץ ה-Word. מקור יחיד
-    pilotNotes: [
-      "ערכי ברירת המחדל של כלי הטיס והפרמטרים הטכניים (מימד, מהירות, מסה, שיטת סיום טיסה, זמן תגובה, רוח מרבית, שגיאת GNSS) הם הערכה ראשונית. כדאי לבדוק אותם מול נתוני היצרן והנהלים של המפעיל.",
-      "מפרט של כלי טיס שאינו ברשימת המערכת הוזן על ידכם ולא נבדק. כדאי לאמת אותו מול נתוני היצרן.",
-      "המרווחים בסעיף 4 הם הערכה מפושטת, לא החישוב המפורט של Annex A. אם יש חישוב לפי נתוני היצרן והנהלים — כדאי להשתמש בו.",
-      "תקרת ההפחתה המצטברת של M1 (3−) היא כלל ממקור משני. כדאי לבדוק אותה מול המסמך הרשמי.",
-      "בהפעלה ב-VLOS כדאי לתעד את שיטת ההימנעות מתנגשות (see-and-avoid) ולבדוק את דרישת ה-TMPR מול Step #6 במסמך הרשמי.",
-      "באזור הסמוך כדאי לוודא שאין התקהלויות, אזורי איסור או מרחב אווירי שמשנים את ההערכה. המערכת מסתמכת על נתוני OpenStreetMap בלבד.",
-      "בסעיף 9 העמודה ״אסמכתא של המפעיל״ נשארת ריקה בקובץ שמצורף לבקשה. אפשר להוריד את הקובץ ולהשלים אותה לעצמכם.",
-      "נהלי החירום בסעיף 10 הם נוסח בסיס. כדאי להתאים אותם לנהלי הארגון ולמדריך ההפעלה, ולצרף את הנהלים המאושרים כאסמכתא ל-OSO#08."
-    ]
+    docBasis: "הטבלאות והכללים במסמך לפי SORA 2.5 (JARUS JAR-doc-25)."
   };
 
   /* ---------- ישובים (OSM place=*): חיפוש בטוח בטבלאות ---------- */
@@ -605,11 +594,11 @@
       const bandRow = perKm2 < bands[0] ? 2 : perKm2 < bands[1] ? 3 : perKm2 < bands[2] ? 4 : 5;
       const inside = places.filter(p => p.dEdge === 0).sort(byDens), sRow = inside.length ? inside[0].row : 0, row = Math.max(bandRow, sRow, 2);
       const perN = Math.round(perKm2), dr = [(count === 1 ? "נספר מבנה אחד" : "נספרו " + count.toLocaleString("en-US") + " מבנים") + " ב-OpenStreetMap בשטח " + fmtArea(area.km2) + " קמ״ר — כ-" + perN.toLocaleString("en-US") + (perN === 1 ? " מבנה" : " מבנים") + " לקמ״ר.",
-        "לפי פסי הצפיפות של המערכת (" + bands.map(x => x.toLocaleString("en-US")).join(" / ") + " מבנים לקמ״ר): " + DENSITY_ROWS[bandRow].he + "."];
+        "לפי פסי צפיפות המבנים (" + bands.map(x => x.toLocaleString("en-US")).join(" / ") + " מבנים לקמ״ר): " + DENSITY_ROWS[bandRow].he + "."];
       if (sRow > bandRow) dr.push("בתוך האזור נמצא ישוב " + qn(inside[0]) + " (" + placeHe(inside[0].place) + (inside[0].pop != null ? ", אוכלוסייה " + inside[0].pop.toLocaleString("en-US") : "") + ") — לפי סוג הישוב לפחות: " + DENSITY_ROWS[sRow].he + ".");
       else if (inside.length) dr.push("בתוך האזור נמצא ישוב " + qn(inside[0]) + " (" + placeHe(inside[0].place) + ") — אינו מעלה את הדרגה.");
       else dr.push("לא נמצא ישוב (עיר, עיירה, פרבר, שכונה או כפר) בתוך האזור.");
-      dr.push("הדרגה המינימלית שנקבעת אוטומטית היא: " + DENSITY_ROWS[2].he + ". הספירה מתייחסת לאזור המבוקש בלבד (ללא מרווחי Contingency Volume ו-Ground Risk Buffer), וכיסוי המבנים ב-OpenStreetMap אינו מובטח.");
+      dr.push("הדרגה המינימלית היא: " + DENSITY_ROWS[2].he + ". הספירה מתייחסת לאזור המבוקש בלבד (ללא מרווחי Contingency Volume ו-Ground Risk Buffer).");
       density = { row, reasons: dr, buildings: count, areaKm2: area.km2, perKm2, bandRow, settlementRow: sRow };
 
       const sa = systemAdjKm(res, cfg), fs = sa.fs, adjKm = sa.km, inRange = places.filter(p => p.dEdge <= adjKm * 1000).sort(byDens), top = inRange[0];
@@ -619,7 +608,7 @@
       const aRow = adjRowAt(row, nearest, adjKm);
       // הגבול העליון השמרני לרדיוס 35 ק״מ (ישוב הכי צפוף שמרכזו עד 35 ק״מ מקצה האזור): משמש את buildModel רק כשהחישוב המדויק אינו אפשרי (מצב בנוי ידנית בלי nearest)
       const maxRow = adjRowAt(row, nearest, ADJ_MAX_KM);
-      const ar = ["רדיוס האזור הסמוך שנבדק: " + f1(adjKm) + " ק״מ מקצה האזור (3 דקות במהירות מרבית, לפחות " + ADJ_MIN_KM + " ולא יותר מ-" + ADJ_MAX_KM + " ק״מ)" + (fs == null ? " — לפחות כלי טיס אחד אינו ברשימת המערכת, ולכן נבדק הרדיוס המרבי." : ".")];
+      const ar = ["רדיוס האזור הסמוך שנבדק: " + f1(adjKm) + " ק״מ מקצה האזור (3 דקות במהירות מרבית, לפחות " + ADJ_MIN_KM + " ולא יותר מ-" + ADJ_MAX_KM + " ק״מ)" + (fs == null ? " — לפחות כלי טיס אחד ללא מפרט מוגדר, ולכן נבדק הרדיוס המרבי." : ".")];
       if (top) ar.push("הישוב הצפוף ביותר ברדיוס: " + qn(top) + " (" + placeHe(top.place) + (top.pop != null ? ", אוכלוסייה " + top.pop.toLocaleString("en-US") : "") + ") במרחק " + fmtKm(top.dEdge) + " ק״מ מקצה האזור — " + DENSITY_ROWS[top.row].he + "; " + (inRange.length === 1 ? "ישוב אחד ברדיוס" : inRange.length + " ישובים ברדיוס") + ".");
       else ar.push("לא נמצא ישוב (עיר, עיירה, פרבר, שכונה או כפר) ברדיוס זה ב-OpenStreetMap.");
       ar.push("צפיפות ממוצעת באזור הסמוך: " + popHe(rowToPop(aRow)) + " (החסם העליון של דרגת הצפיפות הגבוהה מבין האזור והישובים ברדיוס).");
@@ -651,21 +640,21 @@
       const conflict = ac.controlled === false && hits.length > 0;
       controlled = ac.controlled || conflict; checked.push("controlled");
       // "לא מבוקר" אינו אישור: הנתונים הרשמיים הדיגיטליים חלקיים (גבולות צבאיים אינם זמינים) וקרבת שדה נבדקת לפי OpenStreetMap — המשפט מנוסח כאינדיקציה בלבד
-      by["air.controlled"] = [controlled ? "נבדק מול " + src + ": האזור נמצא במרחב מבוקר" + hits.map(h => " — " + h[0] + ": " + h[1].join(", ")).join("") + (ac.lowerFtAgl != null ? "; הרצפה: " + Math.round(ac.lowerFtAgl).toLocaleString("en-US") + " רגל AGL" : "") + (conflict ? " (נתוני הבדיקה סותרים — הוחל הסיווג המחמיר)" : "") + "." : "לפי " + src + " ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי — אינדיקציה בלבד, לא אישור שהאזור אינו מבוקר."].concat(ac.reasons);
+      by["air.controlled"] = [controlled ? "נבדק מול " + src + ": האזור נמצא במרחב מבוקר" + hits.map(h => " — " + h[0] + ": " + h[1].join(", ")).join("") + (ac.lowerFtAgl != null ? "; הרצפה: " + Math.round(ac.lowerFtAgl).toLocaleString("en-US") + " רגל AGL" : "") + (conflict ? " (נתוני הבדיקה סותרים — הוחל הסיווג המחמיר)" : "") + "." : "לפי " + src + " ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי."].concat(ac.reasons);
     } else {
       controlled = assume; assumed.push("controlled");
       by["air.controlled"] = [useAc
-        ? "בדיקת המרחב האווירי שהתקבלה לא הכריעה אם האזור במרחב מבוקר (מחוץ לכיסוי הנתונים, או שנתוני המרחב או רשימת שדות התעופה אינם שמישים) — " + (assume ? "הוחלה הנחה שמרנית: מרחב מבוקר." : "הוחל מרחב לא מבוקר לפי הגדרות המערכת (assume_controlled=false); המרחב לא נבדק.")
-        : assume ? TEXT.airAssumption + ": מרחב מבוקר." : "הוחל מרחב לא מבוקר לפי הגדרות המערכת (assume_controlled=false); המרחב לא נבדק."].concat(useAc ? ac.reasons : []);
+        ? "בדיקת המרחב האווירי שהתקבלה לא הכריעה אם האזור במרחב מבוקר (מחוץ לכיסוי הנתונים, או שנתוני המרחב או רשימת שדות התעופה אינם שמישים) — " + (assume ? "הוחלה הנחה שמרנית: מרחב מבוקר." : "הוחל מרחב לא מבוקר; המרחב לא נבדק.")
+        : assume ? TEXT.airAssumption + ": מרחב מבוקר." : "הוחל מרחב לא מבוקר; המרחב לא נבדק."].concat(useAc ? ac.reasons : []);
     }
     if (useAc && ac.modeS !== null) {
       const conflict = ac.modeS === false && ac.tmz.length > 0;
       modeS = ac.modeS || conflict; checked.push("modeS");
       by["air.modeS"] = [modeS ? "נבדק מול " + src + ": האזור נמצא ב-Mode-S Veil או TMZ" + (ac.tmz.length ? " — TMZ: " + ac.tmz.join(", ") : "") + (conflict ? " (נתוני הבדיקה סותרים — הוחל הסיווג המחמיר)" : "") + "." : "נבדק מול " + src + ": האזור אינו ב-Mode-S Veil או TMZ."].concat(!modeS && ac.modeLine ? [ac.modeLine] : !modeS && ac.modeSRef ? ["מקור: " + ac.modeSRef + "."] : []);
-    } else { modeS = assume; assumed.push("modeS"); by["air.modeS"] = [assume ? TEXT.airAssumption + ": Mode-S Veil/TMZ." : "הוחל שאין Mode-S Veil/TMZ לפי הגדרות המערכת (assume_controlled=false); הנושא לא נבדק."].concat(useAc && ac.modeLine ? [ac.modeLine] : []); }
+    } else { modeS = assume; assumed.push("modeS"); by["air.modeS"] = [assume ? TEXT.airAssumption + ": Mode-S Veil/TMZ." : "הוחל שאין Mode-S Veil/TMZ; הנושא לא נבדק."].concat(useAc && ac.modeLine ? [ac.modeLine] : []); }
     const classBCD = airportEnv && controlled;
     if (!airportEnv || (useAc && ac.controlled !== null)) checked.push("classBCD"); else assumed.push("classBCD");
-    by["air.classBCD"] = [airportEnv ? (controlled ? "סביבת שדה תעופה ומרחב מבוקר — מרחב מסוג B/C/D (" + (useAc && ac.controlled !== null ? "לפי " + src : "הנחה שמרנית") + ")." : "סביבת שדה תעופה במרחב שלא זוהה כמבוקר (E/F/G) — אינדיקציה בלבד, לא אישור.") : "אין סביבת שדה תעופה — לא רלוונטי."];
+    by["air.classBCD"] = [airportEnv ? (controlled ? "סביבת שדה תעופה ומרחב מבוקר — מרחב מסוג B/C/D (" + (useAc && ac.controlled !== null ? "לפי " + src : "הנחה שמרנית") + ")." : "סביבת שדה תעופה במרחב שלא זוהה כמבוקר (E/F/G).") : "אין סביבת שדה תעופה — לא רלוונטי."];
     const urban = density.row != null ? density.row >= 4 : true;
     if (density.row != null) checked.push("urban"); else assumed.push("urban");
     by["air.urban"] = [density.row != null ? (urban ? "צפיפות האוכלוסין שנקבעה (" + DENSITY_ROWS[density.row].he + ") היא לפחות פרברית — אזור עירוני." : "צפיפות האוכלוסין שנקבעה (" + DENSITY_ROWS[density.row].he + ") נמוכה מפרברית — אזור לא עירוני.") : "הצפיפות לא נקבעה — הוחל אזור עירוני (שמרני)."];
@@ -673,9 +662,9 @@
     checked.push("above500ft");
     by.above500ft = [heightOk ? "גובה מרבי " + Math.round(heightM) + " מ׳ (" + f1(heightM * 3.28084) + " רגל) AGL — " + (above500ft ? "מעל" : "עד") + " 500 רגל AGL; הגובה נלקח מהבקשה." : "הגובה חסר — הוחל גובה מעל 500 רגל (שמרני)."];
     assumed.push("atypical");
-    by["air.atypical"] = ["מרחב אטיפי או מופרד אינו במאגרי המערכת — הונח שהפעילות אינה במרחב כזה."];
+    by["air.atypical"] = ["מרחב אטיפי או מופרד לא נבדק — הונח שהפעילות אינה במרחב כזה."];
     if (acNote) by["air.controlled"].push(acNote);
-    if (useAc && (ac.complete === false || ac.gaps.length)) by["air.controlled"].push("בדיקת המרחב האווירי שהתקבלה אינה שלמה" + (ac.gaps.length ? ": " + joinGaps(ac.gaps) : "") + " — אין לראות בה אישור סופי של המרחב האווירי.");
+    if (useAc && (ac.complete === false || ac.gaps.length)) by["air.controlled"].push("בדיקת המרחב האווירי שהתקבלה אינה שלמה" + (ac.gaps.length ? ": " + joinGaps(ac.gaps) : "") + ".");
     const order = ["air.airportEnv", "air.classBCD", "air.controlled", "air.modeS", "air.urban", "above500ft", "air.atypical"];
     const air = { airportEnv, classBCD, controlled, modeS, urban, above500ft, atypical: false, reasons: [].concat.apply([], order.map(k => by[k])), byKey: by, checked, assumed, source: useAc && (ac.controlled !== null || ac.modeS !== null) ? ac.source : null, airCheckUsed: useAc && (ac.controlled !== null || ac.modeS !== null), airCheckComplete: useAc ? ac.complete : null, gaps: useAc ? ac.gaps : [] };
 
@@ -846,7 +835,7 @@
     // מה שהמבקש צריך לבדוק (TEXT.pilotNotes, ו-VERIFY) מוצג בכרטיס שעל המסך (soraui.js) ולא בקובץ. מה שהוא תוכן של הערכת הסיכונים עצמה — הנחות, מגבלות השיטה ומה נבדק — נשאר בקובץ כמשפט עובדתי, במקום שבו הוא שייך
     const i = m.info || {}, sailTxt = m.sail ? "SAIL " + m.sail : TEXT.notDetermined, sy = m.systemSel, sv = k => fmtVal(k, selGet(sy, k));
     const bk = key => { const b = m.auto.basis.find(x => x.key === key); return b && b.reasons.length ? cutAt(b.reasons.join("\n"), TEXT_MAX) : "לא נמסר פירוט בסיס"; };
-    P("מסמך זה נערך בנוסף לבקשה לסגירה אווירית (נספח ג׳ לפמ״ת א-11) ומתייחס לאותו אזור. הוא הערכת סיכונים לפי מתודולוגיית " + m.version + ", המבוססת על נתוני הבקשה, על ערכים שנקבעו אוטומטית על ידי המערכת (סעיף 2) ועל שינויים של המטיס, אם היו (סעיף 3).", { size: 19 });
+    P("מסמך זה נערך בנוסף לבקשה לסגירה אווירית (נספח ג׳ לפמ״ת א-11) ומתייחס לאותו אזור. הוא הערכת סיכונים לפי מתודולוגיית " + m.version + ", המבוססת על נתוני הבקשה ועל נתוני הסביבה של אזור הפעילות (סעיפים 2–3).", { size: 19 });
     P(TEXT.docBasis, { size: 18, color: "444444" });
 
     H("1. תיאור הפעילות (ConOps) — Step #1");
@@ -863,43 +852,47 @@
     ]);
 
     H("2. " + TEXT.systemSection);
-    P("הערכים שלהלן נקבעו אוטומטית על ידי המערכת מנתוני הבקשה, מנתוני OpenStreetMap ומהגדרות המערכת, לפני כל התערבות של המטיס; ליד כל ערך מצוין הבסיס שלו." + (m.auto.osmBase ? " נתוני OpenStreetMap נכון ל-" + fmtAt(m.auto.osmBase) + " (שעון ישראל)." : "") + " " + TEXT.scanCaveat, { size: 18, color: "444444", keep: true });
-    const mitSys = Object.keys(MITIGATIONS).filter(k => sy[k] !== "none");
-    const acRows = sy.aircraft.map(a => {
-      const pa = m.pilotSel.aircraft.find(x => x.name === a.name) || a, spec = x => fmtVal("aircraft:x:dim", x.dim) + " / " + fmtVal("aircraft:x:speed", x.speed) + " / " + fmtVal("aircraft:x:mtom", x.mtom);
-      return a.listed ? ["כלי טיס — " + a.name + " (מימד / מהירות / מסה)", spec(a), "ערכי ברירת מחדל מהגדרות המערכת לפי שם כלי הטיס."] : ["כלי טיס — " + a.name + " (מימד / מהירות / מסה)", "אין ערך מערכת; הוזן על ידי המטיס: " + spec(pa), "כלי טיס שמפרטו אינו ברשימת המערכת — המספרים הוזנו על ידי המטיס, ואינם נחשבים שינוי."];
+    P("הערכים שלהלן הם הערכים שבהם נעשתה ההערכה, לפי נתוני הבקשה ונתוני OpenStreetMap; ליד כל ערך מצוין הבסיס שלו." + (m.auto.osmBase ? " נתוני OpenStreetMap נכון ל-" + fmtAt(m.auto.osmBase) + " (שעון ישראל)." : ""), { size: 18, color: "444444", keep: true });
+    // סעיף 2 מציג את הערכים שבהם נעשה החישוב בפועל (ערכי המפעיל). ערך שהמפעיל קבע בעצמו מסומן כך, והבסיס שלו הוא סעיף 3
+    const chg = new Set(m.changes.map(c => c.key)), pl = m.pilotSel, fv = k => fmtVal(k, selGet(pl, k)), SETBY = "נקבע על ידי המפעיל (סעיף 3).";
+    const bs = (key, txt) => (chg.has(key) ? SETBY : txt), derivedBCD = !!(sy.air.classBCD && !pl.air.classBCD && !pl.air.controlled);
+    const mitSel = Object.keys(MITIGATIONS).filter(k => pl[k] !== "none"), mitCh = Object.keys(MITIGATIONS).some(k => chg.has(k));
+    const acRows = pl.aircraft.map(a => {
+      const sa = sy.aircraft.find(x => x.name === a.name), spec = fmtVal("aircraft:x:dim", a.dim) + " / " + fmtVal("aircraft:x:speed", a.speed) + " / " + fmtVal("aircraft:x:mtom", a.mtom);
+      const edited = ["dim", "speed", "mtom"].some(f => chg.has("aircraft:" + a.name + ":" + f));
+      return ["כלי טיס — " + a.name + " (מימד / מהירות / מסה)", spec, edited ? SETBY : sa && sa.listed ? "לפי מפרט כלי הטיס." : "מפרט כלי הטיס כפי שנמסר על ידי המפעיל."];
     });
-    const DEF = "ערך ברירת מחדל מהגדרות המערכת.";
-    TB(["נושא", "הערך שהמערכת קבעה", "הבסיס"], [
-      ["צפיפות אוכלוסין באזור הפעילות", sv("density"), bk("density")],
-      ["צפיפות ממוצעת באזור הסמוך", sv("adjPop"), bk("adjPop")],
-      ["התקהלות חיצונית במרחק עד 1 ק״מ", sv("assembly"), bk("assembly")],
-      ["סביבת שדה תעופה / מנחת", sv("air.airportEnv"), bk("air.airportEnv")],
-      ["מרחב מבוקר B/C/D בסביבת השדה", sv("air.classBCD"), bk("air.classBCD")],
-      ["מרחב אווירי מבוקר (CTR/TMA)", sv("air.controlled"), bk("air.controlled")],
-      ["Mode-S Veil או TMZ", sv("air.modeS"), bk("air.modeS")],
-      ["פעילות מעל אזור עירוני", sv("air.urban"), bk("air.urban")],
+    const DEF = "הערך שבו נעשה החישוב.";
+    TB(["נושא", "ערך", "בסיס"], [
+      ["צפיפות אוכלוסין באזור הפעילות", fv("density"), bs("density", bk("density"))],
+      ["צפיפות ממוצעת באזור הסמוך", fv("adjPop"), bs("adjPop", bk("adjPop"))],
+      ["התקהלות חיצונית במרחק עד 1 ק״מ", fv("assembly"), bs("assembly", bk("assembly"))],
+      ["סביבת שדה תעופה / מנחת", fv("air.airportEnv"), bs("air.airportEnv", bk("air.airportEnv"))],
+      ["מרחב מבוקר B/C/D בסביבת השדה", fv("air.classBCD"), derivedBCD ? "אינו חל: נגזר מהערך שנקבע ל״מרחב אווירי מבוקר״ (סעיף 3)." : bs("air.classBCD", bk("air.classBCD"))],
+      ["מרחב אווירי מבוקר (CTR/TMA)", fv("air.controlled"), bs("air.controlled", bk("air.controlled"))],
+      ["Mode-S Veil או TMZ", fv("air.modeS"), bs("air.modeS", bk("air.modeS"))],
+      ["פעילות מעל אזור עירוני", fv("air.urban"), bs("air.urban", chg.has("density") ? "לפי נתוני OpenStreetMap." : bk("air.urban"))],
       ["גובה מעל 500 רגל AGL (נגזר מהבקשה)", yn(m.heightM > FT500_M), bk("above500ft")],
-      ["מרחב אטיפי או מופרד", sv("air.atypical"), bk("air.atypical")],
-      ["הפחתות סיכון קרקע (M1/M2)", mitSys.length ? mitSys.map(k => MITIGATIONS[k].he + ": " + sv(k)).join("\n") : "לא נטענו", "ברירת מחדל: המערכת אינה טוענת להפחתות; הפחתה היא טענה של המפעיל הדורשת אסמכתא."],
-      ["מיגון באזור הסמוך", sv("shelterAdj"), "ברירת מחדל."],
-      ["הגדלת ARC בידי הרשות", sv("authorityArc"), "ברירת מחדל: אין."],
-      ["שיטת סיום טיסה", sv("termination"), DEF], ["זמן תגובה", sv("reactionS"), DEF], ["רוח מרבית", sv("windMs"), DEF], ["שגיאת מיקום GNSS", sv("gpsM"), DEF]
+      ["מרחב אטיפי או מופרד", fv("air.atypical"), bs("air.atypical", bk("air.atypical"))],
+      ["הפחתות סיכון קרקע (M1/M2)", mitSel.length ? mitSel.map(k => MITIGATIONS[k].he + ": " + fv(k)).join("\n") : "לא נטענו", (mitCh ? SETBY + " " : "") + "הפחתה היא טענה של המפעיל הדורשת אסמכתא."],
+      ["מיגון באזור הסמוך", fv("shelterAdj"), bs("shelterAdj", pl.shelterAdj ? "—" : "לא נטען מיגון באזור הסמוך.")],
+      ["הגדלת ARC בידי הרשות", fv("authorityArc"), bs("authorityArc", pl.authorityArc ? "—" : "לא הוגדרה הגדלה בידי הרשות.")],
+      ["שיטת סיום טיסה", fv("termination"), bs("termination", DEF)], ["זמן תגובה", fv("reactionS"), bs("reactionS", DEF)], ["רוח מרבית", fv("windMs"), bs("windMs", DEF)], ["שגיאת מיקום GNSS", fv("gpsM"), bs("gpsM", DEF)]
     ].concat(acRows), [2500, 2600, 4200]);
 
     H("3. " + TEXT.changesSection);
-    if (!m.changes.length) P(TEXT.noChanges, { size: 20, bold: true });
+    if (!m.changes.length) P(TEXT.noChanges + ".", { size: 20 });
     else {
-      P((m.changes.length === 1 ? "המטיס שינה ערך אחד מהערכים" : "המטיס שינה " + m.changes.length + " מהערכים") + " שנקבעו על ידי המערכת. כל ערך ששונה הוא החלטה של המטיס בלבד; החישובים בסעיפים הבאים נעשו לפי ערכי המטיס.", { size: 19, keep: true });
-      TB(["נושא", "ערך המערכת", "ערך המטיס"], m.changes.map(c => [c.label, c.systemHe, c.pilotHe]), [3600, 2850, 2850]);
+      P((m.changes.length === 1 ? "המפעיל קבע ערך אחד בהערכה" : "המפעיל קבע " + m.changes.length + " ערכים בהערכה") + ". כל ערך שנקבע על ידי המפעיל הוא החלטה שלו בלבד; החישובים בסעיפים הבאים נעשו לפי ערכיו.", { size: 19, keep: true });
+      TB(["נושא", "הערך שנקבע"], m.changes.map(c => [c.label, c.pilotHe]), [5000, 4300]);
       // B/C/D נגזר מ-"מרחב מבוקר" (canonSel): כשהמטיס ביטל את "מרחב מבוקר" וערך המערכת של B/C/D היה "כן" — B/C/D אינו חל, וזה נאמר במפורש (בלי שורה נפרדת ברשימת השינויים)
-      if (m.systemSel.air.classBCD && !m.pilotSel.air.classBCD && !m.pilotSel.air.controlled) P("בעקבות השינוי ב״מרחב אווירי מבוקר״ גם ״מרחב מבוקר B/C/D בסביבת השדה״ אינו חל (מרחב B/C/D הוא מרחב מבוקר מעצם הגדרתו); הוא אינו נספר כשינוי נפרד.", { size: 18, color: "444444" });
-      P("הצהרת אחריות שאושרה על ידי המטיס", { bold: true, size: 20, keep: true });
+      if (m.systemSel.air.classBCD && !m.pilotSel.air.classBCD && !m.pilotSel.air.controlled) P("בעקבות הערך שנקבע ל״מרחב אווירי מבוקר״ גם ״מרחב מבוקר B/C/D בסביבת השדה״ אינו חל (מרחב B/C/D הוא מרחב מבוקר מעצם הגדרתו).", { size: 18, color: "444444" });
+      P("הצהרת אחריות שאושרה על ידי המפעיל", { bold: true, size: 20, keep: true });
       KV([["גרסת ההצהרה", String(m.declaration.v)], ["מועד האישור (שעון ישראל)", fmtAt(m.declaration.at)], ["נוסח ההצהרה", m.declaration.text]]);
     }
 
     H("4. נפח תפעולי — Flight Geography, Contingency Volume, Ground Risk Buffer");
-    P("הנפח התפעולי (Operational Volume) הוא ה-Flight Geography בתוספת Contingency Volume; סביבו, על הקרקע, נמצא אזור חיץ קרקעי (Ground Risk Buffer). הסיכון האווירי נבחן בנפח התפעולי, וצפיפות האוכלוסין — בשטח הקרקע שמתחת לנפח התפעולי ולאזור החיץ. המרווחים בטבלה הם הערכה מפושטת (נוסחאות משוערות, לא החישוב המפורט של Annex A). הערכת הצפיפות האוטומטית (סעיף 2) מתייחסת לשטח המבוקש בלבד, ולא למרווחים אלה.", { size: 19, keep: true });
+    P("הנפח התפעולי (Operational Volume) הוא ה-Flight Geography בתוספת Contingency Volume; סביבו, על הקרקע, נמצא אזור חיץ קרקעי (Ground Risk Buffer). הסיכון האווירי נבחן בנפח התפעולי, וצפיפות האוכלוסין — בשטח הקרקע שמתחת לנפח התפעולי ולאזור החיץ. המרווחים בטבלה מחושבים בנוסחאות מפושטות. הערכת הצפיפות (סעיף 2) מתייחסת לשטח המבוקש בלבד, ולא למרווחים אלה.", { size: 19, keep: true });
     TB(["רכיב", "מרווח (מ׳)", "בסיס החישוב"], [
       ["Flight Geography (FG) — שגיאת מיקום", String(m.vol.fg), "שגיאת מיקום GNSS משוערת: " + m.params.gpsM + " מ׳"],
       ["Contingency Volume (CV)", String(m.vol.cv), "(מהירות מרבית + רוח) × זמן תגובה: (" + f1(m.uas.reduce((x, u) => Math.max(x, u.speed || 0), 0)) + " + " + m.params.windMs + ") × " + m.params.reactionS + " שנ׳"],
@@ -909,7 +902,7 @@
 
     H("5. סיכון קרקע (Ground Risk) — Step #2 ו-Step #3");
     KV([["צפיפות אוכלוסין (הערך שבו נעשה החישוב)", m.density.he + "\n" + m.density.en]]);
-    P(m.density.changed ? "הצפיפות שונתה על ידי המטיס; ערך המערכת היה: " + DENSITY_ROWS[m.density.system].he + " (סעיף 3)." : "הצפיפות נקבעה אוטומטית על ידי המערכת מנתוני OpenStreetMap בלבד (סעיף 2).", { size: 18, color: "444444" });
+    P(m.density.changed ? "הצפיפות נקבעה על ידי המפעיל (סעיף 3)." : "הצפיפות נקבעה לפי נתוני OpenStreetMap (סעיף 2).", { size: 18, color: "444444" });
     TB(["כלי טיס", "מימד אופייני / מהירות / מסה", "עמודה בטבלה", "iGRC", "הפחתות שנטענו", "GRC סופי"], m.uas.map(u => [
       u.name,
       (u.dim != null ? f1(u.dim) + " מ׳" : "—") + " / " + (u.speed != null ? f1(u.speed) + " מ/ש׳" : "—") + " / " + (u.mtom != null ? f1(u.mtom) + " ק״ג" : "—"),
@@ -934,15 +927,15 @@
     KV([
       ["Airspace Encounter Category (AEC)", "AEC " + m.air.aec + " — " + m.air.aecHe],
       ["ARC התחלתי", ARC_HE[m.air.initial]],
-      ["הגדלה בידי הרשות (אם יש)", m.air.override ? "כן — ARC הועלה ל-" + m.air.effective.toUpperCase() : "אין"],
+      ["הגדלה בידי הרשות", m.air.override ? "כן — ARC הועלה ל-" + m.air.effective.toUpperCase() : "אין"],
       ["הפחתות אסטרטגיות (Step #5)", "לא נטענו (גם לא הפחתה בגין VLOS)"],
       ["ARC שיורי", ARC_HE[m.air.effective]],
       ["TMPR (Step #6)", m.air.tmprVlos ? "הפעלה ב-VLOS: הימנעות מתנגשות בעין הטייס (see-and-avoid)" : "BVLOS: TMPR " + m.air.tmpr[0] + ", חוסן " + m.air.tmpr[1]]
     ]);
     const AIR_LBL = { airportEnv: "סביבת שדה תעופה", classBCD: "מרחב B/C/D בסביבת השדה", controlled: "מרחב מבוקר (CTR/TMA)", modeS: "Mode-S Veil/TMZ", urban: "אזור עירוני", above500ft: "גובה מעל 500 רגל AGL", atypical: "מרחב אטיפי או מופרד" };
     const lbl = k => AIR_LBL[k] || k, pv = m.air.provenance, srcTxt = pv.source ? " מקור נתוני המרחב האווירי: " + pv.source + "." : "";
-    P("ערכי הקלט לקביעה (הערכים שבהם נעשה החישוב; ערכי המערכת בסעיף 2, שינויי המטיס בסעיף 3): סביבת שדה תעופה — " + yn(m.air.inputs.airportEnv) + (m.air.inputs.airportEnv ? " (מרחב מבוקר B/C/D: " + yn(m.air.inputs.classBCD) + ")" : "") + "; מרחב מבוקר — " + yn(m.air.inputs.controlled) + "; Mode-S Veil/TMZ — " + yn(m.air.inputs.modeS) + "; אזור עירוני — " + yn(m.air.inputs.urban) + "; גובה מעל 500 רגל AGL — " + yn(m.air.inputs.above500ft) + "; מרחב אטיפי — " + yn(m.air.inputs.atypical) + ".", { size: 18, color: "444444" });
-    P(cutAt("מה נבדק ומה הונח (בקביעת המערכת): נבדקו — " + (pv.checked.map(k => lbl(k) + (k === "airportEnv" ? " (OpenStreetMap)" : k === "above500ft" ? " (מהבקשה)" : k === "urban" ? " (נגזר מהצפיפות)" : k === "controlled" ? " (לפי נתוני AIP הדיגיטליים וקרבת שדות תעופה ב-OpenStreetMap — אינדיקציה, לא אישור)" : "")).join(", ") || "—") + ". לא נבדקו והונחו: " + (pv.assumed.map(lbl).join(", ") || "—") + "." + srcTxt + (pv.complete === false || pv.gaps.length ? " בדיקת המרחב האווירי שהתקבלה אינה שלמה" + (pv.gaps.length ? ": " + joinGaps(pv.gaps) : "") + "." : "") + (pv.assumed.some(k => k === "controlled" || k === "modeS") ? " " + TEXT.airAssumption + "." : ""), TEXT_MAX), { size: 18, color: "444444" });
+    P("ערכי הקלט לקביעה (הערכים שבהם נעשה החישוב; ראו סעיפים 2–3): סביבת שדה תעופה — " + yn(m.air.inputs.airportEnv) + (m.air.inputs.airportEnv ? " (מרחב מבוקר B/C/D: " + yn(m.air.inputs.classBCD) + ")" : "") + "; מרחב מבוקר — " + yn(m.air.inputs.controlled) + "; Mode-S Veil/TMZ — " + yn(m.air.inputs.modeS) + "; אזור עירוני — " + yn(m.air.inputs.urban) + "; גובה מעל 500 רגל AGL — " + yn(m.air.inputs.above500ft) + "; מרחב אטיפי — " + yn(m.air.inputs.atypical) + ".", { size: 18, color: "444444" });
+    P(cutAt("בסיס הקביעה: נבדקו — " + (pv.checked.map(k => lbl(k) + (k === "airportEnv" ? " (OpenStreetMap)" : k === "above500ft" ? " (מהבקשה)" : k === "urban" ? " (נגזר מהצפיפות)" : k === "controlled" ? " (לפי נתוני AIP הדיגיטליים וקרבת שדות תעופה ב-OpenStreetMap)" : "")).join(", ") || "—") + ". לא נבדקו והונחו: " + (pv.assumed.map(lbl).join(", ") || "—") + "." + srcTxt + (pv.complete === false || pv.gaps.length ? " בדיקת המרחב האווירי שהתקבלה אינה שלמה" + (pv.gaps.length ? ": " + joinGaps(pv.gaps) : "") + "." : "") + (pv.assumed.some(k => k === "controlled" || k === "modeS") ? " " + TEXT.airAssumption + "." : ""), TEXT_MAX), { size: 18, color: "444444" });
     if (m.airfields.length) P("שדות ומנחתים בקרבת האזור (OpenStreetMap; מרחק מקצה האזור): " + m.airfields.map(a => (a.name || "ללא שם") + " (" + a.d + " מ׳)").join("; ") + ".", { size: 18, color: "444444" });
 
     H("7. רמת האבטחה והשלמות (SAIL) — Step #7");
@@ -957,15 +950,15 @@
       ["Containment נדרש (המחמיר מבין כלי הטיס)", m.cont ? (m.cont.level === "X" ? "מחוץ לטבלה (X) — אי אפשר לעמוד בדרישות עם הערכים שנבחרו" : "חוסן " + ROBUST_HE[m.cont.level]) + "\n" + m.cont.table + (m.uas.length > 1 ? "\nכלי הטיס שקבע: " + m.cont.aircraft : "") : TEXT.notDetermined]
     ]));
     if (m.uas.length > 1 && m.cont) TB(["כלי טיס", "SAIL", "Containment"], m.uas.map(u => [u.name, u.sail || "—", u.cont ? (u.cont.level === "X" ? "X — מחוץ לתחום" : ROBUST_HE[u.cont.level]) : "—"]), [4600, 1500, 3200]);
-    P("הצפיפות באזור הסמוך וההתקהלויות נקבעו מנתוני OpenStreetMap (ערים, עיירות, פרברים וכפרים; אצטדיונים, מסלולי מרוצים, פארקי שעשועים ואולמות אירועים). המערכת אינה בודקת מרחב אווירי באזור הסמוך; זו הערכה ולא אישור. " + TEXT.adjLimit, { size: 18, color: "444444" });
+    P("הצפיפות באזור הסמוך וההתקהלויות נקבעו מנתוני OpenStreetMap (ערים, עיירות, פרברים וכפרים; אצטדיונים, מסלולי מרוצים, פארקי שעשועים ואולמות אירועים). מרחב אווירי באזור הסמוך לא נבדק. " + TEXT.adjLimit, { size: 18, color: "444444" });
 
     H("9. יעדי בטיחות תפעוליים (OSO) — Step #9");
     P(m.sail ? "הדרישות מתייחסות ל-" + sailTxt + "." : "לא ניתן להציג דרישות OSO — לא נקבע SAIL.", { size: 19 });
     if (m.oso.length) TB(["יעד", "תיאור", "חוסן נדרש", "אסמכתא של המפעיל"], m.oso.map(o => [o.code, o.he + "\n" + o.en + (o.note ? "\n" + o.note : ""), ROBUST_HE[o.level] + (o.alt ? "\nלפי EASA:\n" + ROBUST_HE[o.alt] : ""), (m.osoRefs && m.osoRefs[o.id]) || "____________"]), [1000, 3900, 2100, 2300]);
-    P("הערה: טבלת ה-OSO של SORA 2.5 כוללת 17 יעדים בלבד — OSO#01 עד OSO#09, OSO#13, OSO#16 עד OSO#20, OSO#23 ו-OSO#24. היעדים שמספרם 10–12, 14–15 ו-21–22, הידועים מ-SORA 2.0, אינם מופיעים בטבלה זו.", { size: 17, color: "444444" });
+    P("טבלת ה-OSO של SORA 2.5 כוללת 17 יעדים — OSO#01 עד OSO#09, OSO#13, OSO#16 עד OSO#20, OSO#23 ו-OSO#24. היעדים שמספרם 10–12, 14–15 ו-21–22, הידועים מ-SORA 2.0, אינם מופיעים בטבלה זו.", { size: 17, color: "444444" });
 
-    H("10. נהלי חירום בסיסיים — נוסח בסיס");
-    P("תשתית ל-Comprehensive Safety Portfolio (Step #10).", { size: 18, color: "444444", keep: true });
+    H("10. נהלי חירום");
+    P("נהלי החירום הם חלק מ-Comprehensive Safety Portfolio (Step #10).", { size: 18, color: "444444", keep: true });
     TB(["תרחיש", "פעולת הטייס / הצוות"], [
       ["אובדן קישור (C3)", "המתנה קצרה לחידוש הקישור, ואם לא חודש — חזרה אוטומטית לנקודת הבית (RTH) בגובה בטוח מעל המכשולים; הודעה לצוות ולאנשי הקשר."],
       ["תקלת ניווט / סטייה מהאזור", "מעבר לשליטה ידנית; אם הסטייה ממשיכה — נחיתה מיידית בנקודה פנויה בתוך הנפח התפעולי; קריאה לצוות לפינוי הסביבה."],
@@ -980,10 +973,9 @@
       "אזור הפעילות: " + m.area.text + "; גובה מרבי " + Math.round(m.heightM) + " מ׳ AGL; " + (m.bvlos ? "BVLOS" : "VLOS") + ".",
       "צפיפות אוכלוסין: " + m.density.he + ".",
       "GRC סופי (הגבוה מבין כלי הטיס): " + (m.finalMax != null ? m.finalMax : "—") + "; ARC שיורי: " + m.air.effective.toUpperCase() + "; " + sailTxt + ".",
-      "Containment נדרש (המחמיר): " + (m.cont ? (m.cont.level === "X" ? "מחוץ לתחום" : ROBUST_HE[m.cont.level]) : "—") + "; אזור סמוך: " + f1(m.adjKm) + " ק״מ.",
-      m.changes.length ? "שינויי מטיס בנתוני המערכת: " + m.changes.length + " (סעיף 3), בהצהרת אחריות מאושרת." : TEXT.noChanges + "."
-    ]);
-    P("המפעיל מצהיר כי הנתונים שבמסמך (כולל השינויים שביצע, אם היו) מאושרים על ידיו, וכי יפעל במסגרת הנפח התפעולי והמגבלות שפורטו, ובכפוף לאישורי הרשות.", { size: 19 });
+      "Containment נדרש (המחמיר): " + (m.cont ? (m.cont.level === "X" ? "מחוץ לתחום" : ROBUST_HE[m.cont.level]) : "—") + "; אזור סמוך: " + f1(m.adjKm) + " ק״מ."
+    ].concat(m.changes.length ? ["ערכים שנקבעו על ידי המפעיל: " + m.changes.length + " (סעיף 3), בהצהרת אחריות מאושרת."] : []));
+    P("המפעיל מצהיר כי הנתונים שבמסמך מאושרים על ידיו, וכי יפעל במסגרת הנפח התפעולי והמגבלות שפורטו, ובכפוף לאישורי הרשות.", { size: 19 });
     KV([["שם המפעיל / האחראי", ""], ["חתימה", ""], ["תאריך", ""]]);
     return { title: "נוהל סיכונים — הערכת סיכונים לפי SORA 2.5", subtitle: (i.site || "") + (i.when ? " · " + i.when : ""), blocks: B };
   }
