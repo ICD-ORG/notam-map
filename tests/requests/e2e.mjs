@@ -257,9 +257,19 @@ async function newPage(browser, opts) {
       if (opts.failExt && which === "ext") return r.fulfill({ status: 500, headers: CORS, body: "overloaded" });
       r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: fx(which) });
     });
-    await page.route(/nominatim\.openstreetmap\.org/, r => {
+    await page.route(/nominatim\.openstreetmap\.org/, async r => {
       calls.nominatim++;
-      if (r.request().url().includes("/search")) return r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify([{ display_name: "גבעת המופעים, תל אביב", lat: "32.099128", lon: "34.816617" }]) });
+      if (r.request().url().includes("/search")) {
+        // opts.search = (q, n) => מערך תוצאות | { status } | { delay, data } — בדיקות חיפוש לפי שם או כתובת; calls.searchQs = השאילתות שנשלחו (q) בסדר שליחתן
+        const qs = new URL(r.request().url()).searchParams.get("q"); (calls.searchQs = calls.searchQs || []).push(qs);
+        let o = opts.search ? opts.search(qs, calls.searchQs.length) : undefined;
+        if (o && o.delay) { await new Promise(res => setTimeout(res, o.delay)); o = o.data; }
+        try {
+          if (o && o.status) return await r.fulfill({ status: o.status, headers: CORS, body: "x" });
+          if (Array.isArray(o)) return await r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify(o) });
+          return await r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: JSON.stringify([{ display_name: "גבעת המופעים, תל אביב", lat: "32.099128", lon: "34.816617" }]) });
+        } catch (e) { return; }   // החיפוש בוטל בדפדפן (AbortController) לפני שהתשובה נשלחה
+      }
       r.fulfill({ status: 200, contentType: "application/json", headers: CORS, body: fx("reverse") });
     });
   }
@@ -713,7 +723,7 @@ try {
     for (const id of ["runBtn", "mPick", "mAdd", "btnZip", "btnPrint", "btnDocx", "incChecks", "btnKml", "btnAerial", "btnStreet", "btnOverview", "btnRegion", "btnDraft", "btnCopy", "btnDrive", "btnSend", "btnMore", "btnMail", "acAdd", "addContact", "addPart", "wipePerson", "qBtn", "baseSat", "baseOsm", "stRun"]) {
       if (!(await hb("#" + id).count())) check("יש לחצן ״!״ ליד #" + id, false, "");
     }
-    check("aria-label סטטי ומתאר: ״שלח למשרד נוטאם״ ו״צילום אוויר/מפת רחובות״ (רקעי מפת העבודה) מסבירים שהם משפיעים על התצוגה בלבד", (await hb("#btnSend").getAttribute("aria-label")) === "הסבר על: שליחה למשרד נוטאם" && (await hb("#qBtn").getAttribute("aria-label")) === "הסבר על: חיפוש מקום" && /לא על ארבע התמונות/.test(await hb("#baseSat").getAttribute("data-help")) && /לא על ארבע התמונות/.test(await hb("#baseOsm").getAttribute("data-help")) && /Nominatim/.test(await hb("#qBtn").getAttribute("data-help")) && /בדיקה העצמית/.test(await hb("#stRun").getAttribute("data-help")), "");
+    check("aria-label סטטי ומתאר: ״שלח למשרד נוטאם״ ו״צילום אוויר/מפת רחובות״ (רקעי מפת העבודה) מסבירים שהם משפיעים על התצוגה בלבד", (await hb("#btnSend").getAttribute("aria-label")) === "הסבר על: שליחה למשרד נוטאם" && (await hb("#qBtn").getAttribute("aria-label")) === "הסבר על: חיפוש לפי שם או כתובת" && /לא על ארבע התמונות/.test(await hb("#baseSat").getAttribute("data-help")) && /לא על ארבע התמונות/.test(await hb("#baseOsm").getAttribute("data-help")) && /Nominatim/.test(await hb("#qBtn").getAttribute("data-help")) && /בדיקה העצמית/.test(await hb("#stRun").getAttribute("data-help")), "");
     { const dh = await hb("#btnDrive").getAttribute("data-help"), sh = await hb("#btnSend").getAttribute("data-help");
       check("הסברים מדויקים (מנהל = חשבון ארגוני): ״שמור בדרייב״ — שמירה בלי שליחה, אוטומטית כשהכול סומן ואפשר גם ידנית, בארכיון המרכזי לפי סוג הבקשה, הקישור לתיקייה לבעל המערכת בלבד; ״שלח״ — שולח בשם הארגון עם הקבצים מצורפים אוטומטית (ושומר בארכיון הארגון אם טרם נשמר): למשרד (עותק לארגון, התשובות אל הארגון) או רק לעצמי, בבדיקה רק לכתובת המבקש", /בארכיון המרכזי של הארגון בדרייב \(בקשות הארגון בתיקיית ״הארגון״, בקשות מטיסים עצמאיים בתיקיית ״מטיסים״ תחת שם המשתמש\), בלי לשלוח/.test(dh) && /השמירה מתבצעת אוטומטית/.test(dh) && /הקישור אליה מוצג לבעל המערכת בלבד/.test(dh) && !/הכפתור מוצג למנהל/.test(dh) && /כל הקבצים מצורפים אוטומטית/.test(sh) && /בארכיון הארגון בדרייב \(תיקיית ״הארגון״/.test(sh) && /בשם הארגון \(שם השולח ״הארגון הישראלי לרב להב״\)/.test(sh) && /שלח למשרד נוטאם/.test(sh) && /שלח רק לעצמי/.test(sh) && /עותק נשלח לארגון/.test(sh) && /תשובות המשרד יחזרו אל הארגון/.test(sh) && /במצב בדיקה המייל נשלח רק לכתובת שנרשמה בחשבון/.test(sh) && !/owner@|בעל המערכת \(בדיקה\)/.test(sh), dh.slice(0, 80) + " | " + sh.slice(0, 80)); }
     await hb("#runBtn").click();
@@ -3813,6 +3823,7 @@ try {
       await openDlg(page);
       const a11y = await page.evaluate(() => { const m = document.getElementById("authModal"), box = m.firstElementChild, h = document.getElementById(m.getAttribute("aria-labelledby")); return { role: m.getAttribute("role"), modal: m.getAttribute("aria-modal"), title: h && h.textContent, focusIn: m.contains(document.activeElement), inertBg: document.querySelector("header").hasAttribute("inert") && document.querySelector("main").hasAttribute("inert"), status: document.getElementById("mrStatus").textContent, hbtns: [...m.querySelectorAll(".hbtn")].map(b => b.getAttribute("aria-label")) }; });
       check("הבקשות שלי: חלון נגיש — role=dialog, aria-modal, aria-labelledby לכותרת ״הבקשות שלי״, המיקוד בתוכו והרקע inert; בלי בקשות: ״עדיין אין בקשות שמורות״; ״!״ לכל כפתור פעולה (הצג / השתמש כבסיס) עם aria-label ייחודי", a11y.role === "dialog" && a11y.modal === "true" && a11y.title === "הבקשות שלי" && a11y.focusIn && a11y.inertBg && /עדיין אין בקשות שמורות/.test(a11y.status) && a11y.hbtns.join("|") === "הסבר על: הצגת בקשה שמורה|הסבר על: שימוש בבקשה כבסיס", JSON.stringify(a11y));
+      check("הבקשות שלי: רשימה ריקה — אין תיבת חיפוש (אין מה לחפש בה), ובכפתור בראש הדף אין מספר (במקום 0)", await page.evaluate(() => (document.getElementById("mrSearchBox").hidden || document.getElementById("mrSearchBox").offsetParent === null) && document.getElementById("ubMyReqN").hidden), "");
       // Tab בתוך החלון: לולאה (מהאחרון לראשון ובחזרה), Escape סוגר ומחזיר את המיקוד לכפתור שפתח
       { const f = await page.evaluate(() => { const m = document.getElementById("authModal"); return [...m.querySelectorAll("button:not([disabled])")].filter(e => e.getClientRects().length).map(e => e.id || e.className || e.dataset.act || e.textContent.slice(0, 8)); });
         await page.focus("#mdClose"); await page.keyboard.press("Tab"); const afterLast = await page.evaluate(() => document.activeElement.className + "|" + document.activeElement.id);
@@ -4128,6 +4139,57 @@ try {
         await ctx.close(); }
     }
 
+    /* ---- ג2. חיפוש בבקשות הקודמות (לפי שם או כתובת) והמספר על הכפתור הגדול ---- */
+    {
+      const ronNames = env.call({ action: "myRequests", token: tokOf("ron.pilot") }).requests.map(r => r.name);
+      const { ctx, page } = await openAs("ron.pilot");
+      await page.waitForFunction(() => { const e = document.getElementById("ubMyReqN"); return e && !e.hidden && /^\d+$/.test(e.textContent); }, null, { timeout: 15000 });
+      const bd = await page.evaluate(() => { const b = document.getElementById("ubMyReq"), n = document.getElementById("ubMyReqN"); return { cls: b.className, txt: b.textContent, n: n.textContent, aria: n.getAttribute("aria-label"), h: b.getBoundingClientRect().height }; });
+      check("הכפתור הגדול ״📂 הבקשות שלי״ מציג את מספר הבקשות בחשבון (כמו ברשימת השרת) — נטען אוטומטית אחרי הכניסה", /ubBig/.test(bd.cls) && /^📂 הבקשות שלי/.test(bd.txt) && +bd.n === ronNames.length && ronNames.length >= 5 && bd.h >= 38, JSON.stringify([bd, ronNames.length]));
+      check("הקריאה השקטה אחרי הכניסה: בדיוק קריאת myRequests אחת (בלי חלון ובלי הודעה)", page._calls.actions.filter(a => a === "myRequests").length === 1 && (await page.locator("#authModal").count()) === 0, JSON.stringify(page._calls.actions));
+      await openDlg(page);
+      const nth = n => n.filter(x => x.includes("חדרה")).length;
+      let sb = await page.evaluate(() => ({ vis: document.getElementById("mrSearchBox").offsetParent !== null, clr: document.getElementById("mrClear").hidden, lbl: document.querySelector('label[for="mrSearch"]').textContent, st: document.getElementById("mrStatus").textContent }));
+      check("חלון ״הבקשות שלי״: תיבת חיפוש ״חיפוש לפי שם או כתובת״ גלויה מעל הרשימה, כפתור ״נקה״ מוסתר, והסטטוס סופר את כל הבקשות", sb.vis && sb.clr && /חיפוש לפי שם או כתובת/.test(sb.lbl) && sb.st.startsWith(ronNames.length + " בקשות"), JSON.stringify(sb));
+      const nBefore = (await rowsOf(page)).length;
+      await page.fill("#mrSearch", "חדרה");
+      let rs = await rowsOf(page), mk = await page.evaluate(() => [...document.querySelectorAll("#mrBody .mrName mark")].map(m => m.textContent));
+      sb = await page.evaluate(() => ({ st: document.getElementById("mrStatus").textContent, clr: !document.getElementById("mrClear").hidden, focus: document.activeElement.id }));
+      check("הקלדת ״חדרה״: הרשימה מצטמצמת תוך כדי הקלדה לבקשות שבשמן ״חדרה״ בלבד, המילה מודגשת (mark), הסטטוס ״נמצאו N מתוך M״, ״נקה״ מופיע והמיקוד נשאר בתיבה", rs.length === nth(ronNames) && rs.length >= 1 && rs.every(r => r.name.includes("חדרה")) && mk.length === rs.length && mk.every(t => t === "חדרה") && sb.st === "נמצאו " + rs.length + " מתוך " + nBefore + (nBefore === 1 ? " בקשה." : " בקשות.") && sb.clr && sb.focus === "mrSearch", JSON.stringify([rs.length, mk, sb, nBefore]));
+      await page.fill("#mrSearch", "חַדֵרָה"); rs = await rowsOf(page);
+      check("חיפוש עם ניקוד (״חַדֵרָה״) מוצא כמו בלי ניקוד", rs.length === nth(ronNames), JSON.stringify(rs.length));
+      await page.fill("#mrSearch", "חדרה 02.11.2026"); rs = await rowsOf(page);
+      check("כמה מילים: כולן חייבות להופיע (״חדרה 02.11.2026״ ← בקשה אחת), בכל סדר", rs.length === 1 && /02\.11\.2026/.test(rs[0].name), JSON.stringify(rs.map(r => r.name)));
+      await page.fill("#mrSearch", "אילת");
+      rs = await rowsOf(page); sb = await page.evaluate(() => ({ st: document.getElementById("mrStatus").textContent, vis: document.getElementById("mrSearchBox").offsetParent !== null, focus: document.activeElement.id, rows: document.querySelectorAll("#mrBody .mrRow").length }));
+      check("חיפוש בלי תוצאות: אין שורות, הודעה ״לא נמצאו בקשות שמתאימות ל״אילת״…״, התיבה נשארת והמיקוד בה (אפשר להמשיך להקליד)", rs.length === 0 && /^לא נמצאו בקשות שמתאימות ל״אילת״/.test(sb.st) && sb.vis && sb.focus === "mrSearch", JSON.stringify(sb));
+      await page.fill("#mrSearch", "עוין"); rs = await rowsOf(page);
+      check("שמות עוינים בשורות (תגיות/סימנים): ההדגשה לא מוסיפה אלמנטים — רק mark, בלי img/script, ושום קוד לא רץ", rs.length >= 1 && (await page.evaluate(() => document.querySelectorAll("#mrBody img,#mrBody script,#mrBody svg").length)) === 0 && (await page.evaluate(() => !window.__pwn)), JSON.stringify(rs.map(r => r.name)));
+      await page.click("#mrClear");
+      rs = await rowsOf(page); sb = await page.evaluate(() => ({ v: document.getElementById("mrSearch").value, clr: document.getElementById("mrClear").hidden, focus: document.activeElement.id, marks: document.querySelectorAll("#mrBody mark").length }));
+      check("״נקה״: החיפוש מתרוקן, כל הבקשות חוזרות (בלי הדגשות), ״נקה״ נעלם והמיקוד חוזר לתיבה", rs.length === nBefore && sb.v === "" && sb.clr && sb.focus === "mrSearch" && sb.marks === 0, JSON.stringify(sb));
+      // הצג ← חזרה: התיבה מוסתרת בתצוגה, והחיפוש נשמר בחזרה לרשימה
+      await page.fill("#mrSearch", "חדרה"); await page.click('#mrBody .mrRow button[data-act="view"]'); await page.waitForSelector("#mrView", { timeout: 15000 });
+      const inView = await page.evaluate(() => ({ box: document.getElementById("mrSearchBox").offsetParent === null }));
+      await page.click('#mrBody button[data-act="back"]'); await page.waitForSelector("#mrBody .mrRow");
+      rs = await rowsOf(page); sb = await page.evaluate(() => ({ v: document.getElementById("mrSearch").value, vis: document.getElementById("mrSearchBox").offsetParent !== null }));
+      check("״הצג״: תיבת החיפוש מוסתרת בתצוגת הבקשה; ״חזרה לרשימה״ מחזירה אותה עם אותו חיפוש והרשימה המסוננת", inView.box && sb.vis && sb.v === "חדרה" && rs.length === nth(ronNames), JSON.stringify([inView, sb, rs.length]));
+      // Escape: הראשון מנקה את החיפוש, השני סוגר את החלון
+      await page.focus("#mrSearch"); await page.keyboard.press("Escape");
+      sb = await page.evaluate(() => ({ modal: !!document.getElementById("authModal"), v: document.getElementById("mrSearch").value, rows: document.querySelectorAll("#mrBody .mrRow").length }));
+      check("Escape בתוך תיבת החיפוש: הראשון מנקה את החיפוש (החלון נשאר, כל הבקשות חוזרות)", sb.modal && sb.v === "" && sb.rows === nBefore, JSON.stringify(sb));
+      await page.keyboard.press("Escape");
+      check("Escape שני סוגר את החלון והמיקוד חוזר לכפתור ״הבקשות שלי״", (await page.locator("#authModal").count()) === 0 && (await page.evaluate(() => document.activeElement && document.activeElement.id)) === "ubMyReq", "");
+      await page.click("#ubMyReq"); await page.waitForSelector("#mrBody .mrRow");
+      check("פתיחה מחדש: החיפוש מתחיל ריק וכל הבקשות מוצגות", (await page.inputValue("#mrSearch")) === "" && (await rowsOf(page)).length === nBefore, "");
+      await page.screenshot({ path: path.join(OUT, "myreq-search.png") });
+      await ctx.close();
+    }
+    { // שרת ישן (בלי myRequests): אין כפתור ואין קריאה שקטה
+      const { ctx, page } = await openAs("ron.pilot", { noMyReq: true });
+      check("שרת בלי myRequests: אין כפתור, אין מספר, ואין קריאת myRequests שקטה", (await page.locator("#ubMyReq").count()) === 0 && page._calls.actions.filter(a => a === "myRequests").length === 0, JSON.stringify(page._calls.actions));
+      await ctx.close();
+    }
     /* ---- ד. שלב א׳ זהה כשהדגלים כבויים: הקובץ השמור (שדות וסדר) ללא snapshot, בלי כפתור ובלי קריאות myRequests/getRequest ---- */
     {
       const { ctx, page } = await openAs("sam.pilot", { features: { myreq: false, recheck: false, parties: false } });
@@ -4242,7 +4304,7 @@ try {
         check("בדיקה חוזרת: כפתור ״🔁 בדיקה חוזרת״ מופיע לבקשה שנשלחה חי ולבקשה שנשלחה בבדיקה — ולא לטיוטה; ליד ״הצג״ ו״כבסיס״, עם שם נגיש שמתחיל ב״בדיקה חוזרת: <שם הבקשה>״", rows.length === 3 && byId[live].acts.join() === "view,base,recheck" && byId[tst].acts.join() === "view,base,recheck" && byId[draft].acts.join() === "view,base" && byId[live].re === "🔁 בדיקה חוזרת" && byId[live].label === "בדיקה חוזרת: אתר חי — 02.11.2026", JSON.stringify(rows));
         const lg = await legend(page), help = await page.locator("#authModal .mrLegend .hbtn").last().getAttribute("data-help");
         check("בדיקה חוזרת: בראש החלון נוסף ״!״ של הבדיקה החוזרת (שם נגיש ייחודי) שמסביר מה היא עושה — מודיעין טיס, לא צורף ולא נשלח, תצוגה מתקדמת — בלי כתובת מייל", lg.join("|") === "הסבר על: הצגת בקשה שמורה|הסבר על: שימוש בבקשה כבסיס|הסבר על: בדיקה חוזרת" && /מודיעין טיס/.test(help) && /לא מצורף ולא נשלח/.test(help) && /תצוגה מתקדמת/.test(help) && !/@/.test(help) && !/נוטאם/.test(help), lg.join("|") + " | " + help.slice(0, 80));
-        check("בדיקה חוזרת: פתיחת הרשימה לא קוראת ל-getRequest ולא פותחת חלון של הדפדפן", n(page, "getRequest") === 0 && n(page, "myRequests") === 1 && dialogs.length === 0, "");
+        check("בדיקה חוזרת: פתיחת הרשימה לא קוראת ל-getRequest ולא פותחת חלון של הדפדפן", n(page, "getRequest") === 0 && n(page, "myRequests") === 2 && dialogs.length === 0, "");   // 2 = הקריאה השקטה אחרי הכניסה (המספר על הכפתור) + פתיחת הרשימה
         await ctx.close();
       }
       { // מטיס עצמאי בלי תצוגה מתקדמת: אין כפתור ואין קריאה — גם לבקשה שנשלחה
@@ -5011,6 +5073,91 @@ try {
     await ctx.close();
 
   }
+  /* ===== חיפוש לפי שם או כתובת (תיבה אחת מעל המפה): תוצאות עם כותרת ושורת משנה, קפיצה למקום, קואורדינטות, ניסיון נוסף בלי מספר בית, שגיאות, תשובה ישנה נזרקת, מקלדת ===== */
+  {
+    const errs = [];
+    const RES3 = [{ display_name: "הרצל 12, תל אביב-יפו, מחוז תל אביב, ישראל", name: "", address: { road: "הרצל", house_number: "12", city: "תל אביב-יפו" }, lat: "32.0640", lon: "34.7700" },
+      { display_name: "גבעת המופעים, רמת גן, ישראל", name: "גבעת המופעים", address: { city: "רמת גן" }, lat: "32.0800", lon: "34.8100" },
+      { display_name: "הרצליה, מחוז תל אביב, ישראל", lat: "32.1660", lon: "34.8440" }];
+    const open = async (extra) => { const o = Object.assign({}, extra || {}), { ctx, page } = await newPage(browser, o); page.on("console", m => { if (m.type() === "error") errs.push(m.text()); }); await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page); return { ctx, page, o }; };
+    const qs = page => page._calls.searchQs || [];
+    const list = page => page.evaluate(() => { const p = document.getElementById("places"), r = p.getBoundingClientRect(), q = document.getElementById("q").getBoundingClientRect(); return { n: p.querySelectorAll("button").length, shown: p.offsetParent !== null && r.height > 0, below: r.top >= q.bottom - 1, titles: [...p.querySelectorAll(".plT")].map(e => e.textContent), subs: [...p.querySelectorAll(".plS")].map(e => e.textContent), msg: document.getElementById("qMsg").textContent }; });
+    {
+      const o = { search: () => RES3 }, { ctx, page } = await open(o);
+      const st = await page.evaluate(() => { const b = document.getElementById("srchBox"), m = document.getElementById("map"), lb = document.querySelector('label[for="q"]'); return { before: !!(b.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING), lbl: lb && lb.textContent, ph: document.getElementById("q").placeholder, inCard1: !!b.closest("section") && b.closest("section").querySelector("#mapTitle") !== null, help: !!document.querySelector('.hw:has(#qBtn) > .hbtn') && document.querySelector('.hw:has(#qBtn) > .hbtn').getAttribute("aria-label"), old: document.body.textContent.includes("חיפוש מקום (אופציונלי)"), shown: document.getElementById("places").offsetParent !== null };
+      });
+      check("חיפוש: תיבה אחת בראש כרטיס המפה (לפני המפה), עם תווית ״חיפוש לפי שם או כתובת״, דוגמה לכתובת, ״!״ לכפתור, בלי התווית הישנה, ורשימת התוצאות סגורה", st.before && st.inCard1 && /חיפוש לפי שם או כתובת/.test(st.lbl) && /הרצל 12/.test(st.ph) && st.help === "הסבר על: חיפוש לפי שם או כתובת" && !st.old && !st.shown, JSON.stringify(st));
+      await page.fill("#q", "הרצל 12 תל אביב"); await page.click("#qBtn"); await page.waitForSelector("#places button");
+      let L = await list(page);
+      check("חיפוש כתובת: שלוש תוצאות מעל המפה (מתחת לתיבה), כותרת ושורת משנה — ״הרצל 12, תל אביב-יפו״ (רחוב+מספר+עיר), ״גבעת המופעים, רמת גן״ (שם+עיר), ״הרצליה, מחוז תל אביב״ (display_name); ״ישראל״ בסוף לא מוצג", L.n === 3 && L.shown && L.below && L.titles[0] === "הרצל 12, תל אביב-יפו" && L.titles[1] === "גבעת המופעים, רמת גן" && /^הרצליה/.test(L.titles[2]) && L.subs.every(x => !/ישראל$/.test(x)) && /3 תוצאות/.test(L.msg), JSON.stringify(L));
+      check("הקלדת כתובת: שאילתה אחת בדיוק נשלחה, כמו שהוקלדה", JSON.stringify(qs(page)) === JSON.stringify(["הרצל 12 תל אביב"]), JSON.stringify(qs(page)));
+      // מקלדת
+      await page.focus("#q"); await page.keyboard.press("ArrowDown");
+      check("מקלדת: חץ למטה מהתיבה מעביר מיקוד לתוצאה הראשונה", await page.evaluate(() => document.activeElement.closest("#places") && document.activeElement.dataset.i === "0"), "");
+      await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowUp"); await page.keyboard.press("ArrowUp");
+      check("מקלדת: חצים נעים בין התוצאות; חץ למעלה מהראשונה חוזר לתיבה", await page.evaluate(() => document.activeElement.id === "q"), "");
+      await page.keyboard.press("ArrowDown"); await page.keyboard.press("Escape");
+      check("מקלדת: Escape סוגר את הרשימה ומחזיר את המיקוד לתיבה", (await list(page)).n === 0 && await page.evaluate(() => document.activeElement.id === "q"), "");
+      // לחיצה מחוץ לתיבה
+      await page.click("#qBtn"); await page.waitForSelector("#places button");
+      await page.mouse.click(5, 5); await page.waitForTimeout(150);
+      check("לחיצה מחוץ לתיבת החיפוש סוגרת את הרשימה", (await list(page)).n === 0, "");
+      // בחירה: מעגל ← מרכז הסגירה
+      await page.click("#qBtn"); await page.waitForSelector("#places button"); await page.click('#places button[data-i="1"]'); await page.waitForTimeout(500);
+      const sel = await page.evaluate(() => { const m = window.__REQ.S.lf.m, c = m.getCenter(); return { coord: document.getElementById("coord").value, lat: window.__REQ.S.center.lat, mapLat: c.lat, n: document.querySelectorAll("#places button").length, msg: document.getElementById("qMsg").textContent }; });
+      check("בחירת תוצאה (מעגל): מרכז הסגירה נקבע, ה-#coord מתעדכן, המפה זזה, הרשימה נסגרת, והודעה ״נקודת המרכז נקבעה: גבעת המופעים, רמת גן״", sel.coord === "32.080000, 34.810000" && Math.abs(sel.lat - 32.08) < 1e-6 && Math.abs(sel.mapLat - 32.08) < 0.01 && sel.n === 0 && /נקודת המרכז נקבעה: גבעת המופעים, רמת גן/.test(sel.msg), JSON.stringify(sel));
+      // קואורדינטות: בלי חיפוש ברשת
+      const n0 = qs(page).length;
+      await page.fill("#q", "32.1000, 34.8200"); await page.press("#q", "Enter"); await page.waitForTimeout(400);
+      let cc = await page.evaluate(() => ({ coord: document.getElementById("coord").value, msg: document.getElementById("qMsg").textContent, n: document.querySelectorAll("#places button").length }));
+      check("קואורדינטות בתיבת החיפוש (Enter): קפיצה ישר — בלי קריאה ל-Nominatim ובלי רשימה", qs(page).length === n0 && cc.coord === "32.100000, 34.820000" && cc.n === 0 && /32\.100000, 34\.820000/.test(cc.msg), JSON.stringify(cc));
+      await page.fill("#q", "https://www.google.com/maps/@32.0700,34.7800,17z"); await page.click("#qBtn"); await page.waitForTimeout(400);
+      check("קישור Google Maps (@lat,lon) בתיבה: קפיצה ישר", qs(page).length === n0 && (await page.inputValue("#coord")) === "32.070000, 34.780000", await page.inputValue("#coord"));
+      await page.fill("#q", "12 34"); await page.click("#qBtn"); await page.waitForSelector("#places button");
+      check("״12 34״ (מחוץ לארץ) אינן קואורדינטות — נשלח חיפוש רגיל", qs(page).length === n0 + 1 && qs(page)[n0] === "12 34", JSON.stringify(qs(page)));
+      // ריק
+      const n1 = qs(page).length; await page.fill("#q", "   "); await page.click("#qBtn"); await page.waitForTimeout(200);
+      check("חיפוש ריק: הודעה ״הקלידו שם או כתובת…״, בלי קריאה לרשת", qs(page).length === n1 && /הקלידו שם או כתובת/.test(await page.textContent("#qMsg")) && (await list(page)).n === 0, await page.textContent("#qMsg"));
+      await ctx.close();
+    }
+    { // כתובת שחסר בה מספר הבית במפה: ניסיון שני בלי המספר
+      const o = { search: q => (/\d/.test(q) ? [] : RES3.slice(0, 1)) }, { ctx, page } = await open(o);
+      await page.fill("#q", "דרך השלום 99 תל אביב"); await page.click("#qBtn"); await page.waitForSelector("#places button");
+      const L = await list(page);
+      check("כתובת בלי מספר בית במפה: שני חיפושים (המלא, ואז בלי המספר), והודעה ״מספר הבית לא נמצא — מוצגים הרחוב והאזור״", JSON.stringify(qs(page)) === JSON.stringify(["דרך השלום 99 תל אביב", "דרך השלום תל אביב"]) && L.n === 1 && /מספר הבית לא נמצא/.test(L.msg), JSON.stringify([qs(page), L]));
+      await ctx.close();
+    }
+    { // אין תוצאות / שגיאות
+      const o = { search: () => [] }, { ctx, page } = await open(o);
+      await page.fill("#q", "מקום שלא קיים"); await page.click("#qBtn"); await page.waitForFunction(() => /לא נמצאו/.test(document.getElementById("qMsg").textContent));
+      check("אין תוצאות (בלי מספר בית): חיפוש אחד, הודעה ״לא נמצאו תוצאות…״ עם הצעה, בלי רשימה", qs(page).length === 1 && (await list(page)).n === 0 && /בלי מספר בית, או להקליד קואורדינטות/.test(await page.textContent("#qMsg")), await page.textContent("#qMsg"));
+      await ctx.close();
+    }
+    for (const [status, re, label] of [[500, /החיפוש לא הצליח/, "500"], [429, /עמוס כרגע/, "429"]]) {
+      const o = { search: () => ({ status }) }, { ctx, page } = await open(o);
+      await page.fill("#q", "הרצל"); await page.click("#qBtn"); await page.waitForFunction(() => !/מחפש/.test(document.getElementById("qMsg").textContent));
+      check("שירות החיפוש מחזיר " + label + ": הודעה בעברית עם הצעה להקליד קואורדינטות, בלי רשימה, והדף ממשיך לעבוד", re.test(await page.textContent("#qMsg")) && (await list(page)).n === 0 && /קואורדינטות/.test(await page.textContent("#qMsg")), await page.textContent("#qMsg"));
+      await ctx.close();
+    }
+    { // תשובה של חיפוש ישן (איטי) לא דורסת חיפוש חדש
+      const o = { search: q => (q === "ישן" ? { delay: 1800, data: RES3.slice(0, 1) } : RES3.slice(1, 2)) }, { ctx, page } = await open(o);
+      await page.fill("#q", "ישן"); await page.click("#qBtn"); await page.waitForTimeout(200);
+      await page.fill("#q", "חדש"); await page.click("#qBtn"); await page.waitForSelector("#places button"); await page.waitForTimeout(2200);
+      const L = await list(page);
+      check("חיפוש חדש לפני שהישן חזר: מוצגת רק התוצאה של החדש (גבעת המופעים), גם אחרי שהישן הסתיים", L.n === 1 && L.titles[0] === "גבעת המופעים, רמת גן" && /1 תוצאה/.test(L.msg), JSON.stringify(L));
+      await ctx.close();
+    }
+    { // נתיב: בחירת תוצאה רק מזיזה את המפה (כבר נבדק בנתיב) — כאן גם הודעה מתאימה; פוליגון זהה
+      const { ctx, page } = await open({ search: () => RES3 });
+      await page.click("#akPoly"); await page.fill("#q", "הרצל"); await page.click("#qBtn"); await page.waitForSelector("#places button"); await page.click('#places button[data-i="0"]'); await page.waitForTimeout(500);
+      const r = await page.evaluate(() => ({ pts: window.__REQ.S.route.pts.length, msg: document.getElementById("qMsg").textContent, lat: window.__REQ.S.lf.m.getCenter().lat, coord: document.getElementById("coord").value }));
+      check("פוליגון: בחירת תוצאה מזיזה את המפה בלבד (אין פינות), ההודעה מפנה לסימון על המפה", r.pts === 0 && Math.abs(r.lat - 32.064) < 0.01 && /המפה הועברה אל: הרצל 12, תל אביב-יפו/.test(r.msg) && /סמנו על המפה/.test(r.msg), JSON.stringify(r));
+      await ctx.close();
+    }
+    const realErrs = errs.filter(e => !/status of (500|429)\b/.test(e));   // 500/429 מדומים בכוונה (שירות החיפוש נכשל) — הדפדפן רושם אותם בקונסול
+    console.log("search console errors:", realErrs.length ? realErrs.join(" | ") : "none");
+    check("חיפוש לפי שם או כתובת: אין שגיאות בקונסול (פרט ל-500/429 המדומים)", realErrs.length === 0, realErrs.join(" | "));
+  }
   /* ===== ״✂ מחק קטע״: כביש עם שתי לחיצות (דילוג, ביטול, מחיקה שנייה) ופוליגון (עד 5 פינות, מחיקה פנימית וסיום), עד הטופס ===== */
   {
     const errs = [];
@@ -5032,12 +5179,19 @@ try {
     await page.waitForTimeout(800);
     let r = await R();
     check("כביש: ״מחק קטע״ זמין ו״בטל מחיקה״ כבוי עד המחיקה הראשונה", r.n === 7 && !r.erase && /מחק קטע/.test(r.btn) && r.undoOff, JSON.stringify(r));
+    check("רמז קבוע מתחת לכפתורים: ״לא טסים בחלק מהכביש? לחצו ✂ מחק קטע…״", await page.evaluate(() => { const h = document.getElementById("erHint"); return !h.hidden && h.offsetParent !== null && /לא טסים בחלק מהכביש/.test(h.textContent); }));
+    const panel = () => page.evaluate(() => { const p = document.querySelector(".erPanel"), d = document.getElementById("erDone"); if (!p || p.offsetParent === null) return { vis: false }; const b = p.getBoundingClientRect(), m = document.getElementById("map").getBoundingClientRect(); return { vis: true, inMap: b.left >= m.left - 1 && b.right <= m.right + 1 && b.top >= m.top - 1 && b.bottom <= m.bottom + 1, step: document.getElementById("erStep").textContent, doneVisible: d.offsetParent !== null, doneOff: d.disabled }; });
+    check("לפני מצב מחיקה: אין לוח הוראות על המפה", !(await panel()).vis);
     await page.click("#erBtn"); r = await R();
     check("לחיצה על ״מחק קטע״: מצב מחיקה פעיל (הכפתור מודגש ומציע ביטול)", r.erase && r.btnOn && /ביטול/.test(r.btn), JSON.stringify(r));
+    let pn = await panel();
+    check("על המפה מופיע לוח הוראות בתוך גבולות המפה: ״לחצו על הכביש בתחילת הקטע״, בלי כפתור סיום (בכביש שתי לחיצות)", pn.vis && pn.inMap && /בתחילת הקטע/.test(pn.step) && !pn.doneVisible, JSON.stringify(pn));
     await clickAt(32.1, 34.8318); r = await R();   // ≈ 3 ק״מ מ-P1, בין P2 ל-P3
     check("לחיצה ראשונה על הכביש: התחלת הקטע סומנה, ההודעה מבקשת את סופו, עדיין לא נמחק דבר", r.erase && r.pend === 1 && r.starts.length === 0 && /סוף הקטע/.test(r.msg), JSON.stringify(r));
+    pn = await panel(); check("לוח ההוראות עבר לשלב השני: ״בסוף הקטע״", pn.vis && /בסוף הקטע/.test(pn.step), JSON.stringify(pn));
     await clickAt(32.1, 34.8954); r = await R();   // ≈ 9 ק״מ, בין P5 ל-P6
     check("לחיצה שנייה: הקטע נמחק — דילוג אחד, 6 נקודות, מצב המחיקה כבה, ״בטל מחיקה״ פעיל", !r.erase && r.starts.length === 1 && r.starts[0] === 3 && r.n === 6 && !r.undoOff && /לא טסים בו/.test(r.msg), JSON.stringify(r));
+    check("אחרי המחיקה לוח ההוראות נעלם", !(await panel()).vis);
     check("שורת המידע: טסים 6 מתוך 12 ק״מ, נמחק קטע אחד", /טסים 6\.0\d מתוך 12\.0\d ק״מ/.test(r.info) && /נמחק קטע אחד\)/.test(r.info), r.info);
     check("על המפה: קו מקווקו לדילוג ושני פוליגוני סגירה", await page.evaluate(() => { const L = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(L.gap) && L.gap.getLatLngs().length === 1 && Array.isArray(L.corr.getLatLngs()) && L.corr.getLatLngs().length === 2; }));
     try { await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "erase-road.png") }); } catch (e) { /* צילום מסך אינו חובה */ }
@@ -5074,14 +5228,28 @@ try {
     check("פוליגון: 5 פינות נקלטו; בשורת המידע שטח בקמ״ר ומרווח", r.n === 5 && /5 פינות מתוך 5/.test(r.info) && /שטח \d+\.\d\d קמ״ר/.test(r.info), r.info);
     await clickAt(32.099, 34.809); r = await R();
     check("פינה שישית: נדחתה עם הודעה גלויה (מוגבל ל-5 פינות) ונשארו 5", r.n === 5 && /מוגבל ל-5 פינות/.test(r.msg), JSON.stringify(r));
+    check("רמז קבוע בפוליגון: ״לא טסים בחלק מהשטח? לחצו ✂ מחק קטע…״", await page.evaluate(() => { const h = document.getElementById("erHint"); return !h.hidden && /לא טסים בחלק מהשטח/.test(h.textContent); }));
+    await page.click("#erBtn"); pn = await panel();
+    check("פוליגון: לוח ההוראות על המפה עם כפתור ״סיום״ כבוי עד 3 פינות", pn.vis && pn.inMap && pn.doneVisible && pn.doneOff && /בפינות של הקטע/.test(pn.step), JSON.stringify(pn));
+    await clickAt(32.0985, 34.808); await clickAt(32.0985, 34.812); pn = await panel();
+    check("אחרי שתי פינות: ״סיום״ עדיין כבוי וההוראה מבקשת עוד פינה", pn.doneOff && /לחצו עוד 1/.test(pn.step), JSON.stringify(pn));
+    await clickAt(32.1015, 34.812); pn = await panel();
+    check("אחרי שלוש פינות: ״סיום״ פעיל וההוראה מזכירה את הנקודה הראשונה", !pn.doneOff && /הנקודה הראשונה/.test(pn.step), JSON.stringify(pn));
+    await page.waitForTimeout(450); await page.click("#erCancel"); r = await R();
+    check("״ביטול״ בלוח: המצב כבה, לא נמחק דבר, הלוח נעלם", !r.erase && r.cuts === 0 && r.pend === 0 && !(await panel()).vis, JSON.stringify(r));
     await page.click("#erBtn");
     for (const q of [[32.0985, 34.808], [32.0985, 34.812], [32.1015, 34.812], [32.1015, 34.808]]) await clickAt(q[0], q[1]);
     r = await R();
     check("מחיקת קטע בפוליגון: 4 פינות סומנו, הכפתור מציע ״סיים מחיקת קטע״", r.erase && r.pend === 4 && /סיים מחיקת קטע \(4 פינות\)/.test(r.btn), JSON.stringify(r));
-    await page.click("#erBtn"); r = await R();
-    check("סיום: קטע אחד נמחק, מצב המחיקה כבה, שורת המידע מציינת נסגר/נמחק", !r.erase && r.cuts === 1 && !r.undoOff && /נמחק קטע אחד\)/.test(r.info) && /נסגר \d+\.\d\d קמ״ר/.test(r.info), r.info);
+    await page.click("#erDone"); r = await R();
+    check("סיום (כפתור ״✔ סיום״ שעל המפה): קטע אחד נמחק, מצב המחיקה כבה, שורת המידע מציינת נסגר/נמחק", !r.erase && r.cuts === 1 && !r.undoOff && /נמחק קטע אחד\)/.test(r.info) && /נסגר \d+\.\d\d קמ״ר/.test(r.info), r.info);
     check("על המפה: הקטע שנמחק מצויר (אפור) והפוליגון בלי חור בטבעת", await page.evaluate(() => { const L = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(L.cuts) && m.hasLayer(L.corr) && !Array.isArray(L.corr.getLatLngs()[0][0]); }));
     try { await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "erase-polygon.png") }); } catch (e) { /* צילום מסך אינו חובה */ }
+    await page.waitForTimeout(450); await page.click("#erBtn");
+    for (const q of [[32.1015, 34.8135], [32.1015, 34.8155], [32.1035, 34.8155]]) await clickAt(q[0], q[1]);
+    await clickAt(32.1015, 34.8135); r = await R();
+    check("סגירה בלחיצה על הנקודה הראשונה: קטע שני נמחק (2 קטעים), המצב כבה", !r.erase && r.cuts === 2 && /נמחקו 2 קטעים/.test(r.info), JSON.stringify(r));
+    await page.click("#erUndo"); r = await R(); check("״בטל מחיקה אחרונה״ מחזיר רק את הקטע השני (נשאר אחד)", r.cuts === 1, JSON.stringify(r));
     await page.click("#runBtn");
     await page.waitForFunction(() => window.__REQ.S.res && window.__REQ.S.res.area && window.__REQ.S.res.area.kind === "poly" && !window.__REQ.S.running, null, { timeout: 150000 }).catch(() => {});
     console.log("poly run:", JSON.stringify(await page.evaluate(() => ({ err: document.getElementById("e_run").textContent, res: !!window.__REQ.S.res, area: window.__REQ.S.res && window.__REQ.S.res.area && window.__REQ.S.res.area.kind, banner: (document.querySelector("#gate .banner") || {}).textContent }))));

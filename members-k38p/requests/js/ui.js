@@ -159,7 +159,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
 
   /* ---------- הסברים ללחצני "!" (js/help.js): כל טקסט מתאר את מה שהכפתור עושה בפועל בקוד ---------- */
   const HELP = {
-    qBtn: "מחפש את המקום שהקלדתם בשדה החיפוש באתר Nominatim של OpenStreetMap (ישראל והשטחים) ומציג עד 6 תוצאות לבחירה. בחירת תוצאה קובעת אותה כמרכז הסגירה ומזיזה אליה את המפה; ואם כבר הורצו בדיקות, יש להריץ אותן שוב. בנתיב, בחירת תוצאה רק מזיזה את המפה — בלי להוסיף נקודה לנתיב. החיפוש עצמו אינו מריץ בדיקות.",
+    qBtn: "מחפש את מה שהקלדתם בתיבת החיפוש (שם מקום או כתובת, למשל ״הרצל 12 תל אביב״) באתר Nominatim של OpenStreetMap (ישראל והשטחים) ומציג עד 6 תוצאות לבחירה. אם הקלדתם קואורדינטות, המפה קופצת אליהן ישר. בחירת תוצאה קובעת אותה כמרכז הסגירה ומזיזה אליה את המפה; ואם כבר הורצו בדיקות, יש להריץ אותן שוב. בנתיב ובפוליגון, בחירת תוצאה רק מזיזה את המפה — בלי להוסיף נקודה. החיפוש עצמו אינו מריץ בדיקות.",
     baseSat: "מחליף את רקע מפת העבודה שלמעלה לצילום אוויר (Esri). זה משפיע רק על התצוגה כאן — לא על ארבע התמונות שנוצרות לבקשה.",
     baseOsm: "מחליף את רקע מפת העבודה שלמעלה למפת רחובות (OpenStreetMap). זה משפיע רק על התצוגה כאן — לא על ארבע התמונות שנוצרות לבקשה.",
     runBtn: "מריץ את כל הבדיקות לנקודה ולרדיוס (או לנתיב ולרוחב מכל צד), לגובה ולמועדים שהוזנו: אזורי פמ״ת א-17 ופרק ב-09, שמורות וגנים, מנחתים חקלאיים, נוטמים, וסריקת מכשולים ותשתיות ב-OpenStreetMap. בסיום הוא מכין את הטופס ואת ארבע תמונות המפה. הבקשה תסומן ״מוכנה לשליחה״ רק אחרי שכל הבדיקות הצליחו ואישרתם את ההצהרה בסעיף 4.",
@@ -200,7 +200,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const HELP_MORE_ADMIN = " למנהל נוספים כאן גם העתקת נוסח המייל ופתיחת המייל בתוכנת המייל — שליחה כזו אינה מצרפת קבצים ואינה נרשמת ביומן השליחות.";
   // שם קצר וסטטי של מה שהלחצן מסביר — ל-aria-label של קורא מסך ("הסבר על: <שם>"). נקבע כאן ולא נקרא מתווית הכפתור, שעשויה להשתנות
   const HELP_NAME = {
-    qBtn: "חיפוש מקום", baseSat: "רקע צילום אוויר", baseOsm: "רקע מפת רחובות", runBtn: "הרצת הבדיקות", mPick: "בחירת מיקום מהמפה", mAdd: "הוספה לבקשה", btnZip: "שמירת כל הקבצים במחשב", btnPrint: "הדפסה או PDF", btnDocx: "הורדת Word",
+    qBtn: "חיפוש לפי שם או כתובת", baseSat: "רקע צילום אוויר", baseOsm: "רקע מפת רחובות", runBtn: "הרצת הבדיקות", mPick: "בחירת מיקום מהמפה", mAdd: "הוספה לבקשה", btnZip: "שמירת כל הקבצים במחשב", btnPrint: "הדפסה או PDF", btnDocx: "הורדת Word",
     incChecks: "כולל דף בדיקות", btnKml: "הורדת KML", btnAerial: "הורדת תצ״א תקריב", btnStreet: "הורדת מפת רחובות תקריב", btnOverview: "הורדת הדמיה במבט כללי", btnRegion: "הורדת מפת אזור", btnDraft: "הכנת טיוטת מייל", btnCopy: "העתקת טקסט מייל",
     btnMore: "אפשרויות נוספות", akTitle: "סוג אזור הפעילות", rtUndo: "מחיקת נקודה אחרונה בנתיב", rtClear: "ניקוי הכול", erBtn: "מחיקת קטע מהאזור", erUndo: "ביטול מחיקה אחרונה", rtApply: "טעינת נקודות נתיב מטקסט", rtFileBtn: "טעינת מסלול מקובץ KML או GPX", btnDrive: "שמירה בדרייב", btnSend: "שליחה למשרד נוטאם", btnMail: "פתיחת מייל", acAdd: "הוספת כלי טיס", puAdd: "הוספת מהות פעילות", addContact: "הוספת איש קשר", addPart: "הוספת משתתף", wipePerson: "מחיקת פרטים מהמכשיר", stRun: "בדיקה עצמית",
     knownObs: "מכשולים שידועים למבקש", visitNotes: "הערות המבקש"
@@ -758,7 +758,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       put(R.cuts, poly && S.route.cuts.length > 0); if (poly && S.route.cuts.length) R.cuts.setLatLngs(S.route.cuts.length === 1 ? S.route.cuts[0] : S.route.cuts.map(c => [c]));
       const pend = S.route.erase ? S.route.pend : [];
       if (poly) { put(R.pend, pend.length > 1); if (pend.length > 1) R.pend.setLatLngs(pend); } else put(R.pend, false);
-      if (R.pendDots.length !== pend.length || !live) { R.pendDots.forEach(d => m.removeLayer(d)); R.pendDots = pend.map(q => L.circleMarker(q, { radius: 6, color: "#f87171", fillColor: "#f87171", fillOpacity: 1, weight: 2, interactive: false }).addTo(m)); }
+      if (R.pendDots.length !== pend.length || !live) { R.pendDots.forEach(d => m.removeLayer(d)); R.pendDots = pend.map((q, i) => L.circleMarker(q, { radius: i === 0 && poly && pend.length >= 3 ? 10 : 6, color: i === 0 && poly && pend.length >= 3 ? "#ffffff" : "#f87171", fillColor: "#f87171", fillOpacity: 1, weight: 2, interactive: false }).addTo(m)); }
       if (on && pts.length === 1 && w) { if (!R.dot) R.dot = L.circle(pts[0], { radius: w, color: "#22c55e", weight: 3, fillColor: "#22c55e", fillOpacity: 0.22, interactive: false }); else R.dot.setLatLng(pts[0]).setRadius(w); put(R.dot, true); } else if (R.dot) put(R.dot, false);
       if (live) return;
       const want = on ? pts : [];   // הסמנים: מספר שונה ← בונים מחדש את כולם (המספור משתנה); אחרת רק מיקום
@@ -971,11 +971,41 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
      ״בטל מחיקה אחרונה״ מחזיר את המצב שלפניה (S.route.undo — עותקים של הנקודות, המחיקות והקטעים). הכול בזיכרון. */
   const eraseSnap = () => ({ pts: S.route.pts.map(q => q.slice()), starts: S.route.starts.slice(), cuts: S.route.cuts.map(c => c.map(q => q.slice())) });
   function cancelErase() { S.route.erase = false; S.route.pend = []; S.route.eraseA = null; }
+  // לוח הוראות על המפה (בזמן מחיקה): מה לעשות עכשיו + ״סיום״ ו״ביטול״ — בעין, ליד מה שלוחצים עליו (הכפתור שמעל המפה יכול להיות מחוץ למסך)
+  function erasePanel() {
+    const m = S.lf.m; if (!m || typeof L === "undefined") return null;
+    if (S.lf.erCtl) return S.lf.erCtl;
+    const C0 = L.Control.extend({
+      options: { position: "topright" },
+      onAdd() {
+        const d = L.DomUtil.create("div", "erPanel nonprint"); d.dir = "rtl";
+        d.innerHTML = '<div class="erTitle">✂ מחיקת קטע — לא טסים בו</div><div class="erStep" id="erStep" role="status" aria-live="polite"></div><div class="erBtns"><button type="button" id="erDone">✔ סיום</button><button type="button" id="erCancel">ביטול</button></div>';
+        L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+        d.querySelector("#erDone").onclick = () => { if (!routeBusy()) finishCut(); };
+        d.querySelector("#erCancel").onclick = () => { if (routeBusy()) return; cancelErase(); routeMsg(""); drawRoute(); routeInfoLine(); syncEraseUi(); };
+        return d;
+      }
+    });
+    return (S.lf.erCtl = new C0());
+  }
+  function eraseStepText() {
+    const n = S.route.pend.length;
+    if (polyMode()) return n === 0 ? "לחצו על המפה, בתוך הפוליגון, בפינות של הקטע שלא טסים בו (3 עד " + polyLim().maxCutPts + " פינות)." : n < 3 ? "יש " + n + (n === 1 ? " פינה" : " פינות") + " — לחצו עוד " + (3 - n) + " לפחות." : "יש " + n + " פינות. אפשר ללחוץ עוד פינה, ואז ״סיום״ (או על הנקודה הראשונה, המסומנת בלבן).";
+    return S.route.eraseA ? "עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו." : "לחצו על הכביש בתחילת הקטע שלא טסים בו.";
+  }
   function syncEraseUi() {
     const b = $("erBtn"), u = $("erUndo"); if (!b || !u) return;
-    const poly = polyMode(), n = S.route.pend.length;
+    const poly = polyMode(), n = S.route.pend.length, on = !!S.route.erase && !S.running;
     b.textContent = !S.route.erase ? "✂ מחק קטע" : poly ? (n >= 3 ? "✔ סיים מחיקת קטע (" + n + " פינות)" : "ביטול מחיקה") : "ביטול מחיקה";
     b.classList.toggle("on", !!S.route.erase); u.disabled = !S.route.undo.length || !!S.running; if (S.running) b.disabled = true;
+    const hint = $("erHint"); if (hint) { const have = routeMode() && S.route.pts.length >= ptMin() && !S.route.erase; hint.hidden = !have; if (have) hint.textContent = poly ? "לא טסים בחלק מהשטח? לחצו ״✂ מחק קטע״ וסמנו אותו על המפה." : "לא טסים בחלק מהכביש? לחצו ״✂ מחק קטע״ ואז על הכביש — בתחילת הקטע ובסופו."; }
+    const ctl = erasePanel(), m = S.lf.m;
+    if (ctl && m) {
+      if (on && routeMode()) {
+        if (!ctl._map) ctl.addTo(m);
+        const st = ctl.getContainer().querySelector("#erStep"), dn = ctl.getContainer().querySelector("#erDone"); st.textContent = eraseStepText(); dn.hidden = !poly; dn.disabled = n < 3;
+      } else if (ctl._map) ctl.remove();
+    }
   }
   function toggleErase() {
     if (routeBusy() || !routeMode()) return;
@@ -984,23 +1014,31 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       if (S.route.pts.length < ptMin()) { routeMsg(poly ? "קודם סמנו את הפוליגון (3 פינות לפחות), ואז את הקטע שלא טסים בו." : "קודם סמנו את הכביש (2 נקודות לפחות), ואז את הקטע שלא טסים בו."); return; }
       S.route.erase = true; S.route.pend = []; S.route.eraseA = null;
       routeMsg(poly ? "מצב מחיקה: לחצו על המפה 3 עד " + polyLim().maxCutPts + " פינות של הקטע שבתוך הפוליגון, ואז ״סיים מחיקת קטע״." : "מצב מחיקה: לחצו על הכביש בתחילת הקטע שלא טסים בו, ואז בסופו.");
-    } else if (poly && S.route.pend.length >= 3) {
-      const cand = S.route.cuts.concat([S.route.pend.map(q => q.slice())]), a = Object.assign(readArea(), { cuts: cand }), errs = C.validatePoly({ area: a }, S.cfg).filter(e => e.field === "route");
-      if (errs.length) { cancelErase(); routeMsg("לא נמחק: " + errs[0].msg); }
-      else { S.route.undo.push(eraseSnap()); S.route.cuts = cand; cancelErase(); routeMsg("הקטע נמחק — לא נסגר ולא נבדק."); }
-    } else { cancelErase(); routeMsg(""); }
+    } else if (poly && S.route.pend.length >= 3) { finishCut(); return; }
+    else { cancelErase(); routeMsg(""); }
     drawRoute(); routeInfoLine(); syncEraseUi(); if (!S.route.erase) routeChanged();
+  }
+  // סיום מחיקת קטע בפוליגון: האימות המלא (בתוך הפוליגון, בלי חפיפה, בלי חיתוך עצמי) לפני שהקטע נרשם
+  function finishCut() {
+    if (!polyMode() || !S.route.erase || S.route.pend.length < 3) return;
+    const cand = S.route.cuts.concat([S.route.pend.map(q => q.slice())]), a = Object.assign(readArea(), { cuts: cand }), errs = C.validatePoly({ area: a }, S.cfg).filter(e => e.field === "route");
+    if (errs.length) { cancelErase(); routeMsg("לא נמחק: " + errs[0].msg); }
+    else { S.route.undo.push(eraseSnap()); S.route.cuts = cand; cancelErase(); routeMsg("הקטע נמחק — לא נסגר ולא נבדק."); }
+    drawRoute(); routeInfoLine(); syncEraseUi(); routeChanged();
   }
   function eraseClick(lat, lon, tap) {
     const q = [round6(lat), round6(lon)], tp = tap && tap.containerPoint ? { t: Date.now(), x: tap.containerPoint.x, y: tap.containerPoint.y } : null;
     if (tp && isDupTap(lastRouteAdd, tp.t, tp.x, tp.y)) return false;
     if (tp) lastRouteAdd = tp;
     if (polyMode()) {
+      if (S.route.pend.length >= 3 && S.lf.m) {   // לחיצה על הנקודה הראשונה (הלבנה) סוגרת את הקטע, כמו בכלי שרטוט
+        try { const a = S.lf.m.latLngToContainerPoint(S.route.pend[0]), b = S.lf.m.latLngToContainerPoint(q); if (Math.hypot(a.x - b.x, a.y - b.y) <= 16) { finishCut(); return true; } } catch (e) { /* ממשיכים כפינה רגילה */ }
+      }
       if (S.route.pend.length >= polyLim().maxCutPts) { routeMsg("קטע שנמחק מוגבל ל-" + polyLim().maxCutPts + " פינות — לחצו ״סיים מחיקת קטע״."); return false; }
       S.route.pend.push(q); routeMsg(S.route.pend.length < 3 ? "עוד " + (3 - S.route.pend.length) + " פינות לפחות, ואז ״סיים מחיקת קטע״." : "אפשר ללחוץ עוד פינה, או ״סיים מחיקת קטע״.");
       drawRoute(); syncEraseUi(); return true;
     }
-    if (!S.route.eraseA) { S.route.eraseA = q; S.route.pend = [q]; routeMsg("עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו."); drawRoute(); return true; }
+    if (!S.route.eraseA) { S.route.eraseA = q; S.route.pend = [q]; routeMsg("עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו."); drawRoute(); syncEraseUi(); return true; }
     const W = widthVal(), r = C.routeCut(S.route.pts, S.route.starts, S.route.eraseA, q, routeLim().maxPts, Math.max(150, isFinite(W) ? W : 0));
     cancelErase();
     if (r.error) { routeMsg("לא נמחק: " + r.error); drawRoute(); syncEraseUi(); return false; }
@@ -1196,16 +1234,83 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     onLayerData();
   }
 
+  /* ---------- חיפוש לפי שם או כתובת (Nominatim של OpenStreetMap; ישראל והשטחים) ----------
+     תיבה אחת מעל המפה; חיפוש רק בלחיצה / Enter (מדיניות Nominatim: בלי חיפוש בכל הקלדה). קואורדינטות בתיבה ← קופצים ישר; "רחוב מספר עיר" שלא נמצא ← מנסים שוב בלי מספר הבית.
+     בחירת תוצאה: מעגל ← מרכז הסגירה; נתיב/פוליגון ← רק מזיזים את המפה (לא מוסיפים נקודה). תשובה מאוחרת של חיפוש ישן נזרקת (placeSeq). */
+  let placeSeq = 0, placeCtl = null;
+  const PLACE_MS = 12000;
+  // קואורדינטות בתיבת החיפוש: רק טקסט של מספרים/סימנים (או קישור Google Maps עם @lat,lon) ורק בטווח הארץ — "הרצל 12 14" או "12 34" אינם קואורדינטות
+  function placeCoords(q) {
+    const t = String(q || "").trim();
+    if (!t || /[א-ת]/.test(t)) return null;
+    if (!(/^[\d\s.,;:°'"′″NSEWnsew+-]+$/.test(t) || /@-?\d+\.\d+,-?\d+\.\d+/.test(t))) return null;
+    const c = C.parseCoordInput(t);
+    return c && c.lat >= 29 && c.lat <= 34 && c.lon >= 33 && c.lon <= 36.5 ? c : null;
+  }
+  // כותרת ושורת משנה לתוצאה: כתובת (רחוב + מספר, עיר) / שם מקום (+ עיר) / ברירת מחדל מ-display_name
+  function placeLabels(x) {
+    const a = x && typeof x.address === "object" && x.address ? x.address : {}, dn = String(x && x.display_name || "").trim();
+    const road = a.road || a.pedestrian || a.footway || a.path || "", num = a.house_number || "", nm = typeof x.name === "string" ? x.name.trim() : "";
+    const city = a.city || a.town || a.village || a.municipality || a.suburb || a.hamlet || "";
+    let title = "";
+    if (road && num) title = road + " " + num + (city ? ", " + city : "");
+    else if (nm) title = nm + (city && city !== nm ? ", " + city : "");
+    else title = dn.split(",").slice(0, 2).map(z => z.trim()).filter(Boolean).join(", ");
+    const sub = dn.replace(/,\s*[^,]*$/, m => (/ישראל|Israel/i.test(m) ? "" : m)).slice(0, 120);
+    title = title || dn || "מקום ללא שם";
+    return { title, sub: (sub.indexOf(title) === 0 ? sub.slice(title.length).replace(/^[,\s]+/, "") : sub) };   // שורת המשנה לא חוזרת על הכותרת
+  }
+  async function placeFetch(q, ctl) {
+    const r = await fetch("https://nominatim.openstreetmap.org/search?" + new URLSearchParams({ format: "jsonv2", q, "accept-language": "he", countrycodes: "il,ps", limit: 6, addressdetails: 1 }), ctl ? { signal: ctl.signal } : undefined);
+    if (!r.ok) { const e = new Error("HTTP " + r.status); e.status = r.status; throw e; }
+    const j = await r.json();
+    return (Array.isArray(j) ? j : []).filter(x => x && isFinite(+x.lat) && isFinite(+x.lon) && Math.abs(+x.lat) <= 90 && Math.abs(+x.lon) <= 180).slice(0, 6);
+  }
+  const hidePlaces = () => { const e = $("places"); if (e) e.innerHTML = ""; const q = $("q"); if (q) q.setAttribute("aria-expanded", "false"); };
+  // קפיצה למקום (מעגל: מרכז הסגירה; נתיב/פוליגון: הזזת המפה בלבד)
+  function gotoPlace(x, label) {
+    if (routeMode()) { if (S.lf.m) S.lf.m.setView([+x.lat, +x.lon], Math.max(S.lf.m.getZoom(), 16)); } else setCenter(+x.lat, +x.lon, false);
+    hidePlaces();
+    $("qMsg").textContent = (routeMode() ? "המפה הועברה אל: " : "נקודת המרכז נקבעה: ") + label + (routeMode() ? ". סמנו על המפה את הנתיב או הפינות." : ".");
+  }
   async function searchPlace() {
-    const q = $("q").value.trim(); if (!q) return;
-    $("qMsg").textContent = "מחפש…"; $("places").innerHTML = "";
+    const q = $("q").value.trim(), msg = $("qMsg");
+    const my = ++placeSeq; if (placeCtl) { try { placeCtl.abort(); } catch (e) { /* ignore */ } placeCtl = null; }
+    hidePlaces();
+    if (!q) { msg.textContent = "הקלידו שם או כתובת, למשל: הרצל 12 תל אביב."; return; }
+    const cc = placeCoords(q);
+    if (cc) { gotoPlace({ lat: cc.lat, lon: cc.lon }, cc.lat.toFixed(6) + ", " + cc.lon.toFixed(6)); return; }
+    msg.textContent = "מחפש…";
+    const ctl = typeof AbortController === "function" ? new AbortController() : null; placeCtl = ctl;
+    const tm = ctl ? setTimeout(() => { try { ctl.abort(); } catch (e) { /* ignore */ } }, PLACE_MS) : 0;
     try {
-      const r = await fetch("https://nominatim.openstreetmap.org/search?" + new URLSearchParams({ format: "jsonv2", q, "accept-language": "he", countrycodes: "il,ps", limit: 6 }));
-      const j = await r.json();
-      $("qMsg").textContent = j.length ? "בחרו תוצאה:" : "לא נמצאו תוצאות.";
-      $("places").innerHTML = j.map((x, i) => '<button type="button" data-i="' + i + '">' + esc(x.display_name) + "</button>").join("");
-      $("places").querySelectorAll("button").forEach(b => b.onclick = () => { const x = j[+b.dataset.i]; if (routeMode()) { if (S.lf.m) S.lf.m.setView([+x.lat, +x.lon], Math.max(S.lf.m.getZoom(), 16)); } else setCenter(+x.lat, +x.lon, false); $("places").innerHTML = ""; $("qMsg").textContent = ""; });
-    } catch (e) { $("qMsg").textContent = "החיפוש נכשל (" + e.message + "). אפשר להקליד קואורדינטות."; }
+      let j = await placeFetch(q, ctl), note = "";
+      if (!j.length) {   // כתובת שחסר בה מספר הבית במפה: מנסים רק את הרחוב והעיר
+        const tk = q.split(/\s+/).filter(Boolean), rest = tk.filter(w => !/^\d{1,4}[א-תA-Za-z]?$/.test(w));
+        if (rest.length && rest.length < tk.length) { j = await placeFetch(rest.join(" "), ctl); if (j.length) note = " (מספר הבית לא נמצא — מוצגים הרחוב והאזור)"; }
+      }
+      if (my !== placeSeq) return;
+      if (!j.length) { msg.textContent = "לא נמצאו תוצאות. אפשר לנסות שם הרחוב והעיר בלבד, בלי מספר בית, או להקליד קואורדינטות."; return; }
+      msg.textContent = j.length + (j.length === 1 ? " תוצאה" : " תוצאות") + note + " — בחרו אחת:";
+      $("places").innerHTML = j.map((x, i) => { const L = placeLabels(x); return '<button type="button" role="option" data-i="' + i + '"><span class="plT">' + esc(L.title) + "</span>" + (L.sub ? '<span class="plS">' + esc(L.sub) + "</span>" : "") + "</button>"; }).join("");
+      $("q").setAttribute("aria-expanded", "true");
+      $("places").querySelectorAll("button").forEach(b => b.onclick = () => { const x = j[+b.dataset.i]; gotoPlace(x, placeLabels(x).title); });
+    } catch (e) {
+      if (my !== placeSeq) return;
+      msg.textContent = e && e.status === 429 ? "החיפוש עמוס כרגע. נסו שוב בעוד רגע, או הקלידו קואורדינטות." : "החיפוש לא הצליח (אין חיבור, או שהשירות עמוס). אפשר לנסות שוב, או להקליד קואורדינטות.";
+    } finally { if (tm) clearTimeout(tm); if (my === placeSeq) placeCtl = null; }
+  }
+  // מקלדת: חץ למטה מהתיבה אל התוצאות, חצים בין התוצאות, Escape סוגר את הרשימה; לחיצה מחוץ לתיבה סוגרת אותה
+  function placeKeys() {
+    const q = $("q"), pl = $("places"); if (!q || !pl) return;
+    q.addEventListener("keydown", e => { if (e.key === "ArrowDown") { const b = pl.querySelector("button"); if (b) { e.preventDefault(); b.focus(); } } else if (e.key === "Escape" && pl.firstChild) { e.preventDefault(); hidePlaces(); } });
+    pl.addEventListener("keydown", e => {
+      const bs = [...pl.querySelectorAll("button")], i = bs.indexOf(document.activeElement);
+      if (e.key === "ArrowDown" && i >= 0) { e.preventDefault(); (bs[i + 1] || bs[0]).focus(); }
+      else if (e.key === "ArrowUp" && i >= 0) { e.preventDefault(); if (i === 0) q.focus(); else bs[i - 1].focus(); }
+      else if (e.key === "Escape") { e.preventDefault(); hidePlaces(); q.focus(); }
+    });
+    document.addEventListener("click", e => { const box = $("srchBox"); if (box && pl.firstChild && !box.contains(e.target)) hidePlaces(); });
   }
 
   /* ---------- שער "מוכן לשליחה" ---------- */
@@ -2554,7 +2659,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     $("puList").addEventListener("click", ev => { const b = ev.target.closest && ev.target.closest("[data-purm]"); if (b) removePurpose(+b.dataset.purm); });
     $("incChecks").addEventListener("change", () => { if (S.res) { clearOutcome(); renderReport(); scheduleAutoSave(); } });
     { const ab = $("advBox"); if (ab) ab.addEventListener("change", onAdvChange); }   // תיבות ״ראיתי / קיבלתי אישור״ של ההודעות (delegation; הפאנל נבנה מחדש בכל רינדור)
-    $("runBtn").onclick = run; $("qBtn").onclick = searchPlace; $("q").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); searchPlace(); } });
+    $("runBtn").onclick = run; $("qBtn").onclick = searchPlace; placeKeys(); $("q").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); searchPlace(); } });
     $("btnPrint").onclick = printReport;
     $("btnMail").addEventListener("click", ev => { if (!S.ready || !authed()) ev.preventDefault(); });   // Enter/הפעלה תוכנתית על הקישור כשהבקשה אינה מוכנה (השער S.ready) — לא פותח את תוכנת המייל, ולא משנה כיצד ה-href נקבע
     $("btnKml").onclick = downloadKml;

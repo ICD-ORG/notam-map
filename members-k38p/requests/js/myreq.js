@@ -39,7 +39,8 @@
     offline: "אין חיבור לשרת. נסו שוב.", badResp: "התשובה מהשרת אינה תקינה. נסו שוב.",
     busy: "הרצה, שמירה או שליחה בעיצומה. נסו שוב בעוד רגע.", notReady: "הדף עדיין נטען. נסו שוב בעוד רגע.", failed: "הטעינה נכשלה. רעננו את הדף ונסו שוב.",
     confirm: "בדף יש בקשה בעבודה. טעינת הבקשה השמורה תחליף אותה ותמחק את תוצאות הבדיקות שלה. להמשיך?", yes: "כן, החלף", no: "ביטול",
-    close: "סגור", tooBigSnap: "תמונת המצב גדולה מדי לקובץ"
+    close: "סגור", tooBigSnap: "תמונת המצב גדולה מדי לקובץ",
+    search: "חיפוש לפי שם או כתובת", searchPh: "למשל: הרצל, חיפה, גבעת המופעים", clearQ: "נקה", searchHint: "הרשימה מצטמצמת תוך כדי הקלדה. אפשר לכתוב חלק מהשם, בלי ניקוד ובלי מקפים."
   };
   // הסברי ה-״!״ שבחלון (מתארים מה הפעולה עושה בפועל בקוד: סיכום מ-ReqRecheck.requestModel, טעינה ב-ui.js myreqLoadBase)
   const HELP = {
@@ -53,6 +54,42 @@
   const clean = (v, max) => (R ? R.clean(v, max) : String(v == null ? "" : v).replace(/\s+/g, " ").trim().slice(0, max || undefined));   // בלי R (לא נטען) המודול ממילא לא זמין (available) — ברירת מחדל מינימלית בלבד
   const byteLen = s => new TextEncoder().encode(s).length;
   const enabled = cfg => !(cfg && cfg.features && cfg.features.myreq === false);
+
+  // ----- חיפוש ברשימה (לפי שם/כתובת): טהור, בלי DOM. נרמול: אותיות קטנות, בלי ניקוד וגרשיים, מקפים/פסיקים/נקודות כרווח; כל מילה בחיפוש חייבת להופיע בשם (בכל סדר) -----
+  const QUOTES = "\"'`״׳’‘”“";
+  const PUNCT = " \t\r\n-–—_.,;:()[]/\\|";
+  function normMap(src) {
+    const s = String(src == null ? "" : src), t = [], map = [];
+    for (let i = 0; i < s.length; i++) {
+      const ch = s.charAt(i), c = s.charCodeAt(i);
+      if (c >= 1425 && c <= 1479) continue;       // ניקוד וטעמי מקרא
+      if (QUOTES.indexOf(ch) >= 0) continue;       // ״ב״ש״ ← בש
+      t.push(PUNCT.indexOf(ch) >= 0 ? " " : ch.toLowerCase()); map.push(i);
+    }
+    return { t: t.join(""), map };
+  }
+  const QMAX = 80;
+  const tokensOf = q => normMap(String(q == null ? "" : q).slice(0, QMAX)).t.split(" ").filter(Boolean).slice(0, 8);
+  function matches(name, q) {
+    const tk = tokensOf(q); if (!tk.length) return true;
+    const t = normMap(name).t;
+    return tk.every(w => t.indexOf(w) >= 0);
+  }
+  const filterRows = (rows, q) => (Array.isArray(rows) ? rows : []).filter(r => r && matches(r.name, q));
+  // שם השורה כ-HTML מוגן, עם <mark> סביב מה שנמצא (בלי חיפוש ← E(name) בלבד)
+  function markHtml(name, q) {
+    const raw = String(name == null ? "" : name), tk = tokensOf(q);
+    if (!tk.length) return E(raw);
+    const { t, map } = normMap(raw), rg = [];
+    tk.forEach(w => { let i = t.indexOf(w); while (i >= 0) { rg.push([map[i], map[i + w.length - 1] + 1]); i = t.indexOf(w, i + w.length); } });
+    if (!rg.length) return E(raw);
+    rg.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const mg = [rg[0].slice()];
+    for (let k = 1; k < rg.length; k++) { const l = mg[mg.length - 1]; if (rg[k][0] <= l[1]) l[1] = Math.max(l[1], rg[k][1]); else mg.push(rg[k].slice()); }
+    let out = "", at = 0;
+    mg.forEach(([a, b]) => { out += E(raw.slice(at, a)) + "<mark>" + E(raw.slice(a, b)) + "</mark>"; at = b; });
+    return out + E(raw.slice(at));
+  }
   const available = (cfg, features) => !!R && enabled(cfg) && Array.isArray(features) && features.indexOf("myRequests") >= 0;
   const msOf = v => { const t = typeof v === "number" ? v : typeof v === "string" && v.trim() ? Date.parse(v) : NaN; return isFinite(t) && t > 0 && t < 8.64e15 ? t : 0; };
   const when = ms => (ms && R ? R.fmtDateTime(ms) : "");
@@ -74,6 +111,11 @@
   }
   const countText = n => (n === 1 ? "בקשה אחת" : n + " בקשות");
   function statusText(lm) {
+    if (lm && lm.query && tokensOf(lm.query).length) {
+      const all = typeof lm.all === "number" ? lm.all : lm.rows.length;
+      if (!lm.rows.length) return "לא נמצאו בקשות שמתאימות ל״" + clean(lm.query, 40) + "״. אפשר לנסות חלק מהשם, בלי מספר בית.";
+      return "נמצאו " + lm.rows.length + " מתוך " + all + (lm.total > all ? " הבקשות האחרונות (בחשבון יש " + lm.total + " בקשות; החיפוש בודק את האחרונות בלבד)." : (all === 1 ? " בקשה." : " בקשות."));
+    }
     if (!lm.rows.length) return STR.empty;
     return lm.total > lm.rows.length ? "מוצגות " + lm.rows.length + " הבקשות האחרונות מתוך " + lm.total + "." : countText(lm.rows.length) + ".";
   }
@@ -87,7 +129,7 @@
     const ex = extraActs(lm.extra);
     return '<ul class="mrList" aria-label="' + E(STR.title) + '">' + lm.rows.map(r => {
       const meta = [r.savedText ? STR.saved + ": " + r.savedText : "", r.sentText ? STR.sent + ": " + r.sentText : ""].filter(Boolean).join(" · ");
-      return '<li class="mrRow" data-id="' + E(r.id) + '"><div class="mrTop"><b class="mrName" dir="auto">' + E(r.name) + '</b><span class="mrChip" data-state="' + E(r.state || "unknown") + '">' + E(r.stateLabel) + "</span></div>" +
+      return '<li class="mrRow" data-id="' + E(r.id) + '"><div class="mrTop"><b class="mrName" dir="auto">' + markHtml(r.name, lm.query) + '</b><span class="mrChip" data-state="' + E(r.state || "unknown") + '">' + E(r.stateLabel) + "</span></div>" +
         (meta ? '<div class="mrMeta">' + E(meta) + "</div>" : "") +
         '<div class="mrAct"><button type="button" data-act="view" data-id="' + E(r.id) + '" aria-label="' + E(STR.view + ": " + r.name) + '">' + E(STR.view) + "</button>" +
         '<button type="button" data-act="base" data-id="' + E(r.id) + '" aria-label="' + E(STR.base + ": " + r.name) + '">' + E(STR.base) + "</button>" +
@@ -122,12 +164,12 @@
     } catch (e) { return rec; }
   }
 
-  const api = { LIMITS, STR, STATE_LABEL, HELP, enabled, available, rowModel, listModel, listHtml, extraActs, statusText, errText, noteText, libCfg, withSnapshot };
+  const api = { LIMITS, STR, STATE_LABEL, HELP, enabled, available, rowModel, listModel, listHtml, extraActs, statusText, errText, noteText, libCfg, withSnapshot, normMap, tokensOf, matches, filterRows, markHtml };
   if (typeof document === "undefined" || typeof window === "undefined") return api;
 
   /* ================= ממשק החלון (דפדפן) ·7adec9· ================= */
   const $ = id => document.getElementById(id);
-  const ST = { hooks: null, ext: null, seq: 0, who: "", modal: null, rows: [], total: 0, view: null, pending: null, busy: false };
+  const ST = { hooks: null, ext: null, seq: 0, who: "", modal: null, rows: [], total: 0, view: null, pending: null, busy: false, q: "", count: null, pf: 0 };
   // ההרחבה (recheckui.js): actions() ← פעולות נוספות לשורות, onAction(act, id, row) ← לחיצה עליהן. כשל בהרחבה לא פוגע ברשימה
   const extraNow = () => { try { return extraActs(ST.ext && typeof ST.ext.actions === "function" ? ST.ext.actions() : null); } catch (e) { return []; } };
   const hbtn = (t, name) => (window.ReqHelp ? window.ReqHelp.btn(t, name) : "");
@@ -144,6 +186,9 @@
     ".mr .mrView table{table-layout:fixed;width:100%}.mr .mrView td,.mr .mrView th,.mr .mrView li{overflow-wrap:anywhere}.mr .mrView h3{font-size:16px;margin:4px 0 6px}.mr .mrView th{background:rgba(255,255,255,.07)!important;color:var(--ink,#e9eff9)!important}.mr .mrView th,.mr .mrView td{border-color:var(--line,#22304a)!important}.mr .mrView:focus{outline:none}" +
     ".mr .mrConfirm{border:1px solid var(--amber,#ffb84d);border-radius:10px;padding:12px;background:rgba(255,184,77,.10);line-height:1.7}" +
     ".mr .mrEmpty{margin:8px 0}.mr h2{margin:0 0 4px}" +
+    ".mr .mrSearch{margin:8px 0 6px}.mr .mrSearch label{display:block;font-weight:700;margin-bottom:4px}.mr .mrSearchRow{display:flex;gap:8px;align-items:center}" +
+    ".mr .mrSearch input{flex:1 1 auto;min-width:0;min-height:44px;font-size:16px;background:#0b1424;color:var(--ink,#e9eff9);border:1px solid #2d4165;border-radius:10px;padding:8px 12px;font-family:inherit}" +
+    ".mr .mrSearch button{min-height:44px;flex:0 0 auto}.mr mark{background:#ffd27a;color:#1a1200;border-radius:3px;padding:0 2px}" +
     "#baseNote{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px 14px}#baseNote span{flex:1 1 220px;min-width:0;overflow-wrap:anywhere}#baseNote button{min-height:40px}";
   function ensureStyle() { if ($("myreqStyle")) return; const s = document.createElement("style"); s.id = "myreqStyle"; s.textContent = CSS; document.head.appendChild(s); }
 
@@ -168,19 +213,35 @@
     return '<h2 id="mrTitle">' + E(STR.title) + '</h2><p class="small">' + E(STR.intro) + "</p>" +
       '<p class="small mrLegend">' + E(STR.legend) + ' <span class="hw"><b>' + E(STR.view) + "</b>" + hbtn(HELP.view, STR.viewName) + '</span> <span class="hw"><b>' + E(STR.base) + "</b>" + hbtn(HELP.base, STR.baseName) + "</span>" +
       extraNow().filter(a => typeof a.help === "string" && a.help).map(a => ' <span class="hw"><b>' + E(a.text) + "</b>" + hbtn(a.help, a.helpName || a.label || a.text) + "</span>").join("") + "</p>" +
+      '<div id="mrSearchBox" class="mrSearch" hidden><label for="mrSearch">🔍 ' + E(STR.search) + '</label><div class="mrSearchRow"><input type="text" id="mrSearch" inputmode="search" enterkeyhint="search" autocomplete="off" dir="auto" maxlength="' + QMAX + '" placeholder="' + E(STR.searchPh) + '" aria-describedby="mrStatus"><button type="button" id="mrClear" hidden>' + E(STR.clearQ) + '</button></div><div class="small">' + E(STR.searchHint) + "</div></div>" +
       '<div id="mrStatus" class="small" role="status" aria-live="polite"></div><div id="mrMsg" class="err" role="alert"></div><div id="mrBody"></div>';
   }
 
+  // תיבת החיפוש גלויה רק ברשימה (יש בקשות); בטעינה, בתצוגת בקשה, באישור ובשגיאה — מוסתרת
+  function showSearch(on) {
+    const box = $("mrSearchBox"); if (!box) return;
+    box.hidden = !on;
+    const i = $("mrSearch"), c = $("mrClear");
+    if (i && on && i.value !== ST.q) i.value = ST.q;
+    if (c) c.hidden = !on || !ST.q;
+  }
+  function listNow() { const rows = ST.q ? filterRows(ST.rows, ST.q) : ST.rows; return { rows, all: ST.rows.length, total: ST.total || ST.rows.length, extra: extraNow(), query: ST.q }; }
+  // הקלדה בתיבת החיפוש: מרעננים רק את הסטטוס והרשימה (התיבה עצמה לא נוגעים בה — המיקוד והמחרוזת נשארים)
+  function renderFiltered() {
+    if (ST.view || ST.pending || !ST.modal) return;
+    const lm = listNow(); setMsg(""); setStatus(statusText(lm)); setBody(listHtml(lm));
+    const c = $("mrClear"); if (c) c.hidden = !ST.q;
+  }
   function showList(focusId) {
     ST.view = null; ST.pending = null;
     setMsg("");
-    const lm = { rows: ST.rows, total: ST.total || ST.rows.length, extra: extraNow() };
-    setStatus(statusText(lm)); setBody(listHtml(lm));
+    const lm = listNow();
+    setStatus(statusText(lm)); setBody(listHtml(lm)); showSearch(ST.rows.length > 0);
     if (focusId) { const b = ST.modal && [...ST.modal.querySelectorAll('button[data-act="view"]')].find(x => x.dataset.id === focusId); focusSoon(b); }
   }
   async function loadList(seq) {
     const A = A_();
-    setMsg(""); setStatus(STR.loading); setBody(""); setBusy(true);
+    setMsg(""); setStatus(STR.loading); setBody(""); showSearch(false); setBusy(true);
     let res;
     try { res = await A.call("myRequests"); } catch (e) { res = { ok: false, error: "network" }; }
     if (!alive(seq)) return;
@@ -192,7 +253,7 @@
       setBody('<div class="mrBtns"><button type="button" data-act="retry">' + E(STR.retry) + "</button></div>");
       return;
     }
-    ST.rows = lm.rows; ST.total = lm.total;
+    ST.rows = lm.rows; ST.total = lm.total; setCount(lm.total);
     showList();
   }
   async function fetchOne(id, seq) {
@@ -212,6 +273,7 @@
     try { html = R.requestHtml(R.requestModel(rec, { name: row.name, sentAt: row.sentAt || undefined, cfg: libCfg(A_().cfg) })); } catch (e) { html = ""; }
     if (!html) { setMsg(STR.badRecord); return; }
     ST.view = { id, rec, row };
+    showSearch(false);
     setStatus("");
     setBody('<div class="mrView" id="mrView" tabindex="-1">' + html + '</div><div class="mrBtns"><button type="button" data-act="base" data-id="' + E(id) + '">' + E(STR.base) + '</button><button type="button" data-act="back" data-id="' + E(id) + '">' + E(STR.back) + "</button></div>");
     const v = $("mrView"); if (v) { v.scrollIntoView && v.scrollIntoView({ block: "start" }); focusSoon(v); }
@@ -227,6 +289,7 @@
     if (typeof h.busy === "function" && h.busy()) { setMsg(STR.busy); return; }
     if (typeof h.inProgress === "function" && h.inProgress()) {   // בקשה בעבודה: אישור לפני ההחלפה (בתוך החלון — לא confirm של הדפדפן, שחלק מהדפדפנים המשובצים חוסמים)
       ST.pending = { id, inputs, row };
+      showSearch(false);
       setStatus(""); setMsg("");
       setBody('<div class="mrConfirm" role="group" aria-labelledby="mrConfirmT"><p id="mrConfirmT">' + E(STR.confirm) + '</p><div class="mrBtns"><button type="button" data-act="no" class="primary" aria-describedby="mrConfirmT">' + E(STR.no) + '</button><button type="button" data-act="yes">' + E(STR.yes) + "</button></div></div>");
       focusSoon(ST.modal.querySelector('[data-act="no"]'));
@@ -246,6 +309,8 @@
     const d = $("dateFrom"); if (d) { try { d.scrollIntoView({ block: "center", behavior: window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }); d.focus({ preventScroll: true }); } catch (e) { /* ignore */ } }
   }
   function onClick(ev) {
+    const clr = ev.target && ev.target.closest ? ev.target.closest("#mrClear") : null;
+    if (clr) { ST.q = ""; const i = $("mrSearch"); if (i) { i.value = ""; focusSoon(i); } renderFiltered(); return; }
     const b = ev.target && ev.target.closest ? ev.target.closest("button[data-act]") : null;
     if (!b || b.disabled || ST.busy || b.getAttribute("aria-disabled") === "true") return;
     const seq = ST.seq, id = b.dataset.id || "";
@@ -260,9 +325,18 @@
     }
   }
   // מאזין אחד על ה-document בשלב הלכידה (לפני help.js): עובד גם כשהמיקוד נפל ל-body, ורואה את בועת ה-״!״ עוד פתוחה
+  function onInput(ev) {
+    const t = ev.target;
+    if (!t || t.id !== "mrSearch" || !ST.modal || !ST.modal.contains(t)) return;
+    ST.q = String(t.value || "").slice(0, QMAX); renderFiltered();
+  }
   function onKey(ev) {
     const A = A_(), m = ST.modal;
     if (!A || !m || !m.isConnected || $("authModal") !== m) return;
+    if (ev.target && ev.target.id === "mrSearch") {
+      if (ev.key === "Enter") { ev.preventDefault(); try { ev.target.blur(); } catch (e) { /* ignore */ } return; }   // במובייל: סוגר את המקלדת; הרשימה כבר מסוננת
+      if (ev.key === "Escape" && ST.q) { ev.preventDefault(); ev.stopPropagation(); ST.q = ""; ev.target.value = ""; renderFiltered(); return; }   // Escape ראשון מנקה את החיפוש; השני סוגר את החלון
+    }
     if (ev.key === "Escape") {
       const hb = $("hbubble"); if (hb && !hb.hidden) return;   // בועת ״!״ פתוחה: Escape סוגר אותה (help.js) ולא את החלון
       ev.preventDefault(); A.closeModal(); return;
@@ -292,18 +366,36 @@
     ensureStyle();
     const m = A.modal(skeleton(), "mr");
     if (!m) return null;   // שמירה/שליחה בעיצומה: auth.js לא מחליף חלון
-    ST.seq++; ST.who = A.user_(); ST.modal = m; ST.rows = []; ST.total = 0; ST.view = null; ST.pending = null; ST.busy = false;
+    ST.seq++; ST.who = A.user_(); ST.modal = m; ST.rows = []; ST.total = 0; ST.view = null; ST.pending = null; ST.busy = false; ST.q = "";
     m.setAttribute("aria-labelledby", "mrTitle"); m.firstElementChild.classList.add("mr");
-    m.addEventListener("click", onClick);
+    m.addEventListener("click", onClick); m.addEventListener("input", onInput);
     loadList(ST.seq);
     return m;
   }
-  function reset() { ST.seq++; ST.who = ""; ST.modal = null; ST.rows = []; ST.total = 0; ST.view = null; ST.pending = null; ST.busy = false; removeNote(); }
+  function reset() { ST.seq++; ST.pf++; ST.who = ""; ST.modal = null; ST.rows = []; ST.total = 0; ST.view = null; ST.pending = null; ST.busy = false; ST.q = ""; ST.count = null; paintBadge(); removeNote(); }
+
+  /* ----- מספר הבקשות על הכפתור שבראש הדף ----- */
+  // ui של השורה (auth.js renderBar) יוצר <span id="ubMyReqN" hidden>; כאן רק ממלאים/מסתירים אותו — בלי לצייר מחדש את השורה (המיקוד על הכפתור נשמר)
+  function paintBadge() {
+    const e = $("ubMyReqN"); if (!e) return;
+    const n = ST.count;
+    if (typeof n === "number" && n > 0) { e.textContent = String(n); e.hidden = false; e.setAttribute("aria-label", countText(n)); }
+    else { e.textContent = ""; e.hidden = true; e.removeAttribute("aria-label"); }
+  }
+  function setCount(n) { ST.count = typeof n === "number" && isFinite(n) && n >= 0 ? Math.floor(n) : null; paintBadge(); }
+  // קריאה שקטה אחת אחרי כניסה (או שחזור כניסה): מביאה את מספר הבקשות לכפתור. כשל (רשת, מגבלת קצב, שרת ישן) ← בלי מספר ובלי הודעה; הכפתור עצמו ממשיך לעבוד
+  async function prefetch() {
+    const A = A_(); if (!A || !A.loggedIn() || !available(A.cfg, A.getFeatures())) return;
+    const mine = ++ST.pf, who = A.user_();
+    let res; try { res = await A.call("myRequests"); } catch (e) { return; }
+    if (mine !== ST.pf || !A.loggedIn() || A.user_() !== who) return;
+    const lm = listModel(res); if (lm) setCount(lm.total);
+  }
   function hook(h) { ST.hooks = isObj(h) ? h : null; }
   function extend(p) { ST.ext = isObj(p) ? p : null; }   // הרחבת פעולות לשורות (recheckui.js); null מנתק
   document.addEventListener("keydown", onKey, true);
   document.addEventListener("req-logout", reset);
-  document.addEventListener("req-auth", reset);
+  document.addEventListener("req-auth", () => { reset(); setTimeout(() => { prefetch().catch(() => {}); }, 0); });
 
-  return Object.assign(api, { open, reset, hook, extend, state: () => ({ seq: ST.seq, rows: ST.rows.length, view: !!ST.view, pending: !!ST.pending, who: ST.who }) });
+  return Object.assign(api, { open, reset, hook, paintBadge, count: () => ST.count, extend, state: () => ({ seq: ST.seq, rows: ST.rows.length, view: !!ST.view, pending: !!ST.pending, who: ST.who, q: ST.q, count: ST.count }) });
 });
