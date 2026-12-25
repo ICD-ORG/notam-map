@@ -276,8 +276,8 @@ test("בחירת שם וסיווג: rowToPop, popHe, fmtVal, fmtAt (שעון י�
   assert.equal(S.fmtVal("adjPop", Infinity), "ללא הגבלה"); assert.equal(S.fmtVal("adjPop", 123), "—"); assert.equal(S.fmtVal("assembly", "40k_400k"), "40,000 עד 400,000 איש"); assert.equal(S.fmtVal("assembly", "toString"), "—");
   assert.equal(S.fmtVal("gpsM", 3), "3 מ׳"); assert.equal(S.fmtVal("reactionS", 4.5), "4.5 שנ׳"); assert.equal(S.fmtVal("windMs", NaN), "—");
   assert.equal(S.fmtVal("aircraft:x:dim", 1.43), "1.43 מ׳"); assert.equal(S.fmtVal("aircraft:x:speed", 23), "23 מ/ש׳"); assert.equal(S.fmtVal("aircraft:x:mtom", 9.2), "9.2 ק״ג"); assert.equal(S.fmtVal("aircraft:x:mtom", null), "—");
-  assert.equal(S.TEXT.noChanges, "לא בוצעו שינויים בנתוני המערכת"); assert.equal(S.TEXT.systemSection, "ערכים שנקבעו על ידי המערכת"); assert.equal(S.TEXT.changesSection, "שינויים של המטיס — ערך מערכת ← ערך מטיס");
-  assert.equal(S.TEXT.airAssumption, "גבולות CTR/TMA ו-Mode-S/TMZ אינם במאגרי המערכת — הוחלה הנחה שמרנית"); assert.equal(S.TEXT.verify, S.VERIFY);
+  assert.equal(S.TEXT.noChanges, "כל הערכים שבסעיף 2 הם הערכים שבהם נעשה החישוב"); assert.equal(S.TEXT.systemSection, "ערכי ההערכה והבסיס שלהם"); assert.equal(S.TEXT.changesSection, "ערכים שנקבעו על ידי המפעיל");
+  assert.equal(S.TEXT.airAssumption, "גבולות CTR/TMA ו-Mode-S/TMZ לא נבדקו — הוחלה הנחה שמרנית"); assert.equal(S.TEXT.verify, S.VERIFY);
 });
 
 /* ---------- נתוני בדיקה משותפים ---------- */
@@ -524,7 +524,7 @@ test("autoDetect: אזור סמוך — הישוב הצפוף ביותר ברד�
   // כלי טיס שאינו ברשימה / אין כלי טיס / שם עוין ← הרדיוס המרבי 35 ק״מ
   ["כלי לא מוכר", "constructor", "__proto__", "toString"].forEach(n => {
     const ur = mkRes(NO_AIRPORT, { aircraft: [RTK.name, n] }), x = detect(ur, scanOf(0, [pnode("town", "ע", 34000)]));
-    assert.deepEqual([x.adjacent.adjKm, x.adjacent.row], [35, 4], n); assert.equal(detect(ur, scanOf(0, [pnode("town", "ע", 36000)])).adjacent.row, 2, n); assert.ok(x.adjacent.reasons[0].includes("אינו ברשימת המערכת"));
+    assert.deepEqual([x.adjacent.adjKm, x.adjacent.row], [35, 4], n); assert.equal(detect(ur, scanOf(0, [pnode("town", "ע", 36000)])).adjacent.row, 2, n); assert.ok(x.adjacent.reasons[0].includes("ללא מפרט מוגדר"));
   });
   assert.equal(detect(mkRes(NO_AIRPORT, { aircraft: [] }), scanOf(0)).adjacent.adjKm, 35);
   assert.equal(detect(mkRes(NO_AIRPORT, { aircraft: [" " + RTK.name + " ", RTK.name] }), scanOf(0)).adjacent.adjKm, 5, "רווחים וכפילות");
@@ -590,11 +590,11 @@ test("autoDetect: מרחב אווירי — הנחה שמרנית (assume_contro
   const res = mkRes(NO_AIRPORT), a = (ac, c, r) => detect(r || res, scanOf(5), c, ac).air;
   let x = a(undefined);
   assert.deepEqual([x.controlled, x.modeS, x.classBCD, x.airportEnv, x.urban, x.above500ft, x.atypical], [true, true, false, false, false, false, false]); assert.ok(x.assumed.includes("controlled") && x.assumed.includes("modeS") && x.checked.includes("classBCD"));
-  const off = cfgWith(c => { c.sora.assume_controlled = false; }); x = a(undefined, off); assert.deepEqual([x.controlled, x.modeS], [false, false]); assert.ok(x.assumed.includes("controlled") && x.assumed.includes("modeS"), "לא נבדק — גם כשההנחה כבויה"); assert.ok(x.byKey["air.controlled"][0].includes("assume_controlled=false"));
+  const off = cfgWith(c => { c.sora.assume_controlled = false; }); x = a(undefined, off); assert.deepEqual([x.controlled, x.modeS], [false, false]); assert.ok(x.assumed.includes("controlled") && x.assumed.includes("modeS"), "לא נבדק — גם כשההנחה כבויה"); assert.ok(x.byKey["air.controlled"][0].includes("המרחב לא נבדק"));
   // airCheck תקף: נבדק מול מקור, לא הנחה
   const ac = { controlled: false, modeS: false, ctr: [], tma: [], tmz: [], lowerFtAgl: null, source: "AIP ישראל, AIRAC 2/26" };
   x = a(ac); assert.deepEqual([x.controlled, x.modeS, x.airCheckUsed, x.source], [false, false, true, "AIP ישראל, AIRAC 2/26"]); assert.ok(x.checked.includes("controlled") && x.checked.includes("modeS") && !x.assumed.includes("controlled") && !x.assumed.includes("modeS"));
-  assert.equal(x.byKey["air.controlled"][0], "לפי AIP ישראל, AIRAC 2/26 ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי — אינדיקציה בלבד, לא אישור שהאזור אינו מבוקר.", "לא מבוקר = אינדיקציה, לא הבטחה");
+  assert.equal(x.byKey["air.controlled"][0], "לפי AIP ישראל, AIRAC 2/26 ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי.", "לא מבוקר — הניסוח העובדתי");
   assert.ok(!x.byKey["air.controlled"][0].includes("האזור אינו במרחב מבוקר.") && !x.reasons.some(r => r.includes(S.TEXT.airAssumption)), "אין הנחה כשיש בדיקה ואין ניסוח מוחלט");
   x = a({ controlled: true, modeS: false, ctr: ["Ben-Gurion CTR"], atz: [], tma: [{ name: "TMA דרום" }], lowerFtAgl: 1500, source: "AIP" }); assert.equal(x.controlled, true); assert.ok(x.byKey["air.controlled"][0].includes("CTR: Ben-Gurion CTR") && x.byKey["air.controlled"][0].includes("TMA: TMA דרום") && x.byKey["air.controlled"][0].includes("1,500 רגל AGL"), x.byKey["air.controlled"][0]);
   // סתירה ← הסיווג המחמיר: לא מבוקר אבל נמצאו CTR / ATZ / TMA / מרווח בטיחות / חלופת קרבה
@@ -619,7 +619,7 @@ test("autoDetect: מרחב אווירי — הנחה שמרנית (assume_contro
   // אזור עירוני: דרגת צפיפות ≥ 4; classBCD רק בסביבת שדה; מרחב אטיפי — לא נבדק (false)
   [[0, false], [5, false], [16, true], [126, true]].forEach(([n, u]) => assert.equal(detect(res, scanOf(n)).air.urban, u, n + " מבנים"));
   assert.equal(detect(res, scanOf(2)).air.urban, false); assert.ok(detect(res, scanOf(2)).air.checked.includes("urban"));
-  x = a(undefined); assert.equal(x.atypical, false); assert.ok(x.assumed.includes("atypical") && x.byKey["air.atypical"][0].includes("אינו במאגרי המערכת"));
+  x = a(undefined); assert.equal(x.atypical, false); assert.ok(x.assumed.includes("atypical") && x.byKey["air.atypical"][0].includes("לא נבדק"));
   assert.equal(a({ controlled: true, modeS: true, source: "AIP" }).classBCD, false, "מרחב מבוקר בלי סביבת שדה — לא B/C/D");
   assert.equal(a({ controlled: true, modeS: false, source: "AIP" }, undefined, mkRes()).classBCD, true); assert.equal(a({ controlled: false, modeS: false, source: "AIP" }, undefined, mkRes()).classBCD, false);
   assert.ok(a({ controlled: true, modeS: false, source: "AIP" }, undefined, mkRes()).byKey["air.classBCD"][0].includes("לפי AIP"));
@@ -927,7 +927,7 @@ const same = (over, res) => { const r = res || mkRes(NO_AIRPORT); return S.build
 test("docModel: 11 סעיפים ממוספרים, כותרות מדויקות, מבנה בלוקים תקין, בלי undefined/NaN/null", () => {
   [true, false].forEach(changed => {
     const { d } = docOf(changed), h = heads(d);
-    assert.deepEqual(h, ["1. תיאור הפעילות (ConOps) — Step #1", "2. ערכים שנקבעו על ידי המערכת", "3. שינויים של המטיס — ערך מערכת ← ערך מטיס", "4. נפח תפעולי — Flight Geography, Contingency Volume, Ground Risk Buffer", "5. סיכון קרקע (Ground Risk) — Step #2 ו-Step #3", "6. סיכון אווירי (Air Risk) — Steps #4 עד #6", "7. רמת האבטחה והשלמות (SAIL) — Step #7", "8. אזור סמוך ו-Containment — Step #8", "9. יעדי בטיחות תפעוליים (OSO) — Step #9", "10. נהלי חירום בסיסיים — נוסח בסיס", "11. סיכום והצהרה"]);
+    assert.deepEqual(h, ["1. תיאור הפעילות (ConOps) — Step #1", "2. ערכי ההערכה והבסיס שלהם", "3. ערכים שנקבעו על ידי המפעיל", "4. נפח תפעולי — Flight Geography, Contingency Volume, Ground Risk Buffer", "5. סיכון קרקע (Ground Risk) — Step #2 ו-Step #3", "6. סיכון אווירי (Air Risk) — Steps #4 עד #6", "7. רמת האבטחה והשלמות (SAIL) — Step #7", "8. אזור סמוך ו-Containment — Step #8", "9. יעדי בטיחות תפעוליים (OSO) — Step #9", "10. נהלי חירום", "11. סיכום והצהרה"]);
     assert.equal(d.title, "נוהל סיכונים — הערכת סיכונים לפי SORA 2.5"); assert.ok(d.subtitle.includes("אתר בדיקה") && d.subtitle.includes("05.01.2027"));
     // המסמך נקי לבקרת הטיס: אין תזכורת בראש, אין קטע "הערות המערכת" בסוף ואין אף בלוק note; משפט הבסיס מופיע פעם אחת
     assert.equal(d.blocks.filter(b => b.note).length, 0, "אין אף בלוק note"); assert.ok(d.blocks[0].t === "p" && d.blocks[0].text.startsWith("מסמך זה נערך בנוסף לבקשה"), d.blocks[0].text);
@@ -944,33 +944,33 @@ test("docModel: 11 סעיפים ממוספרים, כותרות מדויקות, �
 
 test("docModel: סעיף 2 — ערכי המערכת עם הבסיס; סעיף 3 — שינויי המטיס (מערכת ← מטיס) וההצהרה המאושרת", () => {
   const { f, m, d } = docOf(true);
-  const t2 = sec(d, 2).find(b => b.t === "table"); assert.deepEqual(t2.head, ["נושא", "הערך שהמערכת קבעה", "הבסיס"]);
+  const t2 = sec(d, 2).find(b => b.t === "table"); assert.deepEqual(t2.head, ["נושא", "ערך", "בסיס"]);
   const row = name => t2.rows.find(r => r[0] === name); const dens = row("צפיפות אוכלוסין באזור הפעילות");
-  assert.equal(dens[1], S.DENSITY_ROWS[f.sys.density].he, "בסעיף 2 ערך המערכת, לא ערך המטיס (4)"); assert.ok(dens[2].includes("נספרו 340 מבנים ב-OpenStreetMap"), dens[2]);
-  assert.equal(row("שיטת סיום טיסה")[1], "נפילה בליסטית (ללא מצנח)"); assert.equal(row("רוח מרבית")[1], "8 מ/ש׳", "ערך המערכת ולא ערך המטיס (10)"); assert.equal(row("הפחתות סיכון קרקע (M1/M2)")[1], "לא נטענו");
+  assert.equal(dens[1], S.DENSITY_ROWS[4].he, "בסעיף 2 הערך הסופי (ערך המפעיל)"); assert.equal(dens[2], "נקבע על ידי המפעיל (סעיף 3).");
+  assert.equal(row("שיטת סיום טיסה")[1], "נפילה בליסטית (ללא מצנח)"); assert.equal(row("רוח מרבית")[1], "10 מ/ש׳", "ערך המפעיל"); assert.equal(row("רוח מרבית")[2], "נקבע על ידי המפעיל (סעיף 3)."); assert.equal(row("הפחתות סיכון קרקע (M1/M2)")[1], S.MITIGATIONS.m1a.he + ": Medium");
   assert.equal(row("התקהלות חיצונית במרחק עד 1 ק״מ")[1], "40,000 עד 400,000 איש"); assert.ok(row("התקהלות חיצונית במרחק עד 1 ק״מ")[2].includes("הקיבולת אינה ידועה"));
   assert.ok(row("סביבת שדה תעופה / מנחת")[2].includes("הרצליה")); assert.ok(row("מרחב אווירי מבוקר (CTR/TMA)")[2].includes(S.TEXT.airAssumption)); assert.equal(row("מרחב אטיפי או מופרד")[1], "לא");
   assert.equal(row("גובה מעל 500 רגל AGL (נגזר מהבקשה)")[1], "לא"); assert.ok(row("כלי טיס — " + RTK.name + " (מימד / מהירות / מסה)")[1].includes("1.43 מ׳ / 23 מ/ש׳ / 9.2 ק״ג"));
   assert.equal(t2.rows.length, 17 + 1);
   assert.ok(sec(d, 2)[0].text.includes("נתוני OpenStreetMap נכון ל-01.01.2027 12:00"), sec(d, 2)[0].text);   // 10:00Z = 12:00 שעון ישראל
   // סעיף 3: טבלת שינויים + הצהרה
-  const s3 = sec(d, 3), t3 = s3.find(b => b.t === "table"); assert.deepEqual(t3.head, ["נושא", "ערך המערכת", "ערך המטיס"]);
-  assert.deepEqual(t3.rows, m.changes.map(c => [c.label, c.systemHe, c.pilotHe])); assert.deepEqual(m.changes.map(c => c.key), ["density", "m1a", "windMs"]);
-  assert.deepEqual(t3.rows[0], ["צפיפות אוכלוסין באזור הפעילות", S.DENSITY_ROWS[5].he, S.DENSITY_ROWS[4].he]); assert.deepEqual(t3.rows[1], [S.MITIGATIONS.m1a.he, "לא נטענה הפחתה", "Medium"]); assert.deepEqual(t3.rows[2], ["רוח מרבית", "8 מ/ש׳", "10 מ/ש׳"]);
-  assert.ok(s3[0].text.includes("המטיס שינה 3 מהערכים") && s3[0].text.includes("החלטה של המטיס בלבד"));
+  const s3 = sec(d, 3), t3 = s3.find(b => b.t === "table"); assert.deepEqual(t3.head, ["נושא", "הערך שנקבע"]);
+  assert.deepEqual(t3.rows, m.changes.map(c => [c.label, c.pilotHe])); assert.deepEqual(m.changes.map(c => c.key), ["density", "m1a", "windMs"]);
+  assert.deepEqual(t3.rows[0], ["צפיפות אוכלוסין באזור הפעילות", S.DENSITY_ROWS[4].he]); assert.deepEqual(t3.rows[1], [S.MITIGATIONS.m1a.he, "Medium"]); assert.deepEqual(t3.rows[2], ["רוח מרבית", "10 מ/ש׳"]);
+  assert.ok(s3[0].text.includes("המפעיל קבע 3 ערכים בהערכה") && s3[0].text.includes("החלטה שלו בלבד"));
   const kv = s3.find(b => b.t === "kv"); assert.deepEqual(kv.rows, [["גרסת ההצהרה", "1"], ["מועד האישור (שעון ישראל)", "05.01.2027 10:30"], ["נוסח ההצהרה", cfg.sora.override_declaration.text]]);
-  assert.ok(s3.some(b => b.t === "p" && b.text === "הצהרת אחריות שאושרה על ידי המטיס")); assert.ok(!s3.some(b => b.text === S.TEXT.noChanges));
+  assert.ok(s3.some(b => b.t === "p" && b.text === "הצהרת אחריות שאושרה על ידי המפעיל")); assert.ok(!s3.some(b => b.text === S.TEXT.noChanges));
   // החישוב לפי ערכי המטיס; הסעיפים לפי הסדר
-  assert.equal(m.density.row, 4); assert.ok(allText(sec(d, 5)).includes("הצפיפות שונתה על ידי המטיס; ערך המערכת היה: " + S.DENSITY_ROWS[5].he));
+  assert.equal(m.density.row, 4); assert.ok(allText(sec(d, 5)).includes("הצפיפות נקבעה על ידי המפעיל (סעיף 3)."));
   const pos = n => d.blocks.findIndex(b => b.t === "h" && b.text.startsWith(n + ". ")); assert.ok(pos(2) < pos(3) && pos(3) < pos(5));
-  assert.ok(allText(sec(d, 11)).includes("שינויי מטיס בנתוני המערכת: 3 (סעיף 3), בהצהרת אחריות מאושרת"));
+  assert.ok(allText(sec(d, 11)).includes("ערכים שנקבעו על ידי המפעיל: 3 (סעיף 3), בהצהרת אחריות מאושרת"));
 });
 
 test("docModel: ללא שינויים — שורה אחת \"לא בוצעו שינויים בנתוני המערכת\", בלי טבלת שינויים ובלי הצהרה", () => {
   const { m, d } = docOf(false), s3 = sec(d, 3);
-  assert.equal(m.changes.length, 0); assert.deepEqual(s3.map(b => [b.t, b.text]), [["p", "לא בוצעו שינויים בנתוני המערכת"]]);
+  assert.equal(m.changes.length, 0); assert.deepEqual(s3.map(b => [b.t, b.text]), [["p", "כל הערכים שבסעיף 2 הם הערכים שבהם נעשה החישוב."]]);
   const all = allText(d); assert.ok(!all.includes(cfg.sora.override_declaration.text) && !all.includes("הצהרת אחריות שאושרה") && !all.includes("גרסת ההצהרה"));
-  assert.ok(allText(sec(d, 11)).includes("לא בוצעו שינויים בנתוני המערכת.")); assert.ok(allText(sec(d, 5)).includes("הצפיפות נקבעה אוטומטית על ידי המערכת"));
+  assert.ok(!/ערכים שנקבעו על ידי המפעיל: /.test(allText(sec(d, 11)))); assert.ok(allText(sec(d, 5)).includes("הצפיפות נקבעה לפי נתוני OpenStreetMap"));
   // הצהרה תקפה שנשלחה בלי שינויים — אינה מודפסת
   const f = fullState(false), m2 = S.buildModel(f.res, Object.assign({}, f.state, { declaration: DECL() }), cfg, INFO); assert.ok(!allText(S.docModel(m2)).includes(cfg.sora.override_declaration.text));
   // נוסח הצהרה בהגדרות מותאמות מופיע כמו שהוא (לא נוסח מקודד)
@@ -981,7 +981,7 @@ test("docModel: ללא שינויים — שורה אחת \"לא בוצעו שי
 test("docModel: ניסוחי אי-הטענה-יתר — נוסח האימות בראש ובסוף, בלי טענות אימות, בלי הוראות ממשק, בלי ניסוחים ישנים", () => {
   const { d } = docOf(true), all = allText(d), ps = d.blocks.filter(b => b.t === "p");
   // בקובץ משפט בסיס ניטרלי אחד; נוסח האימות המלא (VERIFY, הוראות בדיקה למבקש) אינו בקובץ אלא בכרטיס שעל המסך
-  assert.ok(all.includes(S.TEXT.docBasis) && S.TEXT.docBasis.includes("הנוסח הרשמי של JARUS / EASA גובר"), "משפט הבסיס בקובץ");
+  assert.ok(all.includes(S.TEXT.docBasis) && S.TEXT.docBasis.includes("SORA 2.5 (JARUS JAR-doc-25)"), "משפט הבסיס בקובץ");
   assert.ok(!all.includes(S.VERIFY) && !all.includes("לא מול המסמך הרשמי") && !all.includes("יש לאמת אותם מול המסמך הרשמי"), "נוסח האימות (הוראות למבקש) אינו בקובץ");
   assert.ok(!/יש לאמת|יש לבדוק|כדאי לבדוק|כדאי לוודא|יש להסיר/.test(all), "אין בקובץ הוראות בדיקה למבקש");
   assert.ok(S.VERIFY.includes("ולא יושמה הפחתת ARC (בגין VLOS)") && S.VERIFY.includes("תקרת ההפחתה המצטברת של M1 (3−) היא כלל ממקור משני") && S.VERIFY.includes("ביעד OSO#04 יש הבדל בין JARUS ל-EASA"));
@@ -992,10 +992,10 @@ test("docModel: ניסוחי אי-הטענה-יתר — נוסח האימות ב
   // נפח תפעולי: הגדרה מתוקנת (OV = FG + CV; GRB נפרד, על הקרקע) והצהרה שהערכה פשוטה
   const s4 = allText(sec(d, 4)); assert.ok(s4.includes("הנפח התפעולי (Operational Volume) הוא ה-Flight Geography בתוספת Contingency Volume; סביבו, על הקרקע, נמצא אזור חיץ קרקעי (Ground Risk Buffer)"), s4);
   assert.ok(!s4.includes("בתוספת Contingency Volume ו-Ground Risk Buffer"), s4);
-  assert.ok(s4.includes("המרווחים בטבלה הם הערכה מפושטת") && s4.includes("לא החישוב המפורט של Annex A") && s4.includes("לשטח המבוקש בלבד"), "מגבלת השיטה היא חלק מתוכן סעיף 4 בקובץ");
+  assert.ok(s4.includes("המרווחים בטבלה מחושבים בנוסחאות מפושטות") && s4.includes("לשטח המבוקש בלבד"), "מגבלת השיטה היא חלק מתוכן סעיף 4 בקובץ");
   assert.ok(allText(sec(d, 7)).includes("SAIL")); assert.ok(!allText(sec(d, 5)).includes("מקור משני") && !all.includes("כלל ממקור משני"), "הערת המקור המשני (M1) אינה בקובץ — היא בכרטיס");
-  const s10 = sec(d, 10); assert.ok(s10[0].text.includes("Comprehensive Safety Portfolio (Step #10)") && !s10[0].text.includes("נוסח בסיס בלבד")); assert.ok(!allText(s10).includes("OSO#08"), "הערת OSO#08 לבדיקת המבקש אינה בקובץ"); assert.equal(s10[1].t, "table"); assert.equal(s10[1].rows.length, 6);
-  const s9 = sec(d, 9); assert.ok(s9[s9.length - 1].text.includes("17 יעדים בלבד") && s9[s9.length - 1].text.includes("OSO#23 ו-OSO#24"));
+  const s10 = sec(d, 10); assert.ok(s10[0].text.includes("Comprehensive Safety Portfolio (Step #10)") && !s10[0].text.includes("נוסח בסיס")); assert.ok(!allText(s10).includes("OSO#08"), "הערת OSO#08 לבדיקת המבקש אינה בקובץ"); assert.equal(s10[1].t, "table"); assert.equal(s10[1].rows.length, 6);
+  const s9 = sec(d, 9); assert.ok(s9[s9.length - 1].text.includes("17 יעדים") && s9[s9.length - 1].text.includes("OSO#23 ו-OSO#24"));
   assert.ok(ps.every(p => p.text.length < 3000));
 });
 
@@ -1014,8 +1014,8 @@ test("docModel: OSO (17 שורות, רוחבי עמודות), OSO#04 \"לפי EA
 });
 
 test("docModel: סעיף המרחב האווירי — מה נבדק ומה הונח (בלי הנחות שקטות), מקור הנתונים וחוסר שלמות", () => {
-  const f = fullState(false), air = (ac, over) => { const a = S.autoDetect(f.res, scanOf(340), cfg, ac), sys = S.defaultSel(f.res, a, cfg); const dd = S.docModel(S.buildModel(f.res, { system: sys, pilot: sys, auto: a }, cfg, INFO)); const t6 = allText(sec(dd, 6)); assert.equal(t6.split("מה נבדק ומה הונח").length - 1, 1, "פסקת ההנחות — תוכן הערכת הסיכונים — בגוף סעיף 6, פעם אחת"); return t6; };
-  const s0 = air(undefined); assert.ok(s0.includes("מה נבדק ומה הונח") && s0.includes("נבדקו — סביבת שדה תעופה (OpenStreetMap), אזור עירוני (נגזר מהצפיפות), גובה מעל 500 רגל AGL (מהבקשה)") && s0.includes("לא נבדקו והונחו: מרחב מבוקר (CTR/TMA), Mode-S Veil/TMZ, מרחב B/C/D בסביבת השדה, מרחב אטיפי או מופרד"), s0);
+  const f = fullState(false), air = (ac, over) => { const a = S.autoDetect(f.res, scanOf(340), cfg, ac), sys = S.defaultSel(f.res, a, cfg); const dd = S.docModel(S.buildModel(f.res, { system: sys, pilot: sys, auto: a }, cfg, INFO)); const t6 = allText(sec(dd, 6)); assert.equal(t6.split("בסיס הקביעה").length - 1, 1, "פסקת ההנחות — תוכן הערכת הסיכונים — בגוף סעיף 6, פעם אחת"); return t6; };
+  const s0 = air(undefined); assert.ok(s0.includes("בסיס הקביעה") && s0.includes("נבדקו — סביבת שדה תעופה (OpenStreetMap), אזור עירוני (נגזר מהצפיפות), גובה מעל 500 רגל AGL (מהבקשה)") && s0.includes("לא נבדקו והונחו: מרחב מבוקר (CTR/TMA), Mode-S Veil/TMZ, מרחב B/C/D בסביבת השדה, מרחב אטיפי או מופרד"), s0);
   assert.ok(s0.includes(S.TEXT.airAssumption) && !s0.includes("מקור נתוני המרחב האווירי"));
   const s1 = air({ controlled: true, modeS: false, ctr: ["Herzliya CTR"], source: "AIP ישראל, AIRAC 2/26" }); assert.ok(s1.includes("מקור נתוני המרחב האווירי: AIP ישראל, AIRAC 2/26.") && /נבדקו — [^.]*מרחב מבוקר \(CTR\/TMA\)[^.]*Mode-S Veil\/TMZ/.test(s1) && s1.includes("לא נבדקו והונחו: מרחב אטיפי או מופרד.") && !s1.includes(S.TEXT.airAssumption), s1);
   const s2 = air({ controlled: false, modeS: false, complete: false, gaps: ["גבולות צבאיים אינם זמינים"], source: "AIP" }); assert.ok(s2.includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה: גבולות צבאיים אינם זמינים."), s2);
@@ -1040,8 +1040,8 @@ test("docModel: הערכה חסומה — אזהרה בראש, \"לא נקבע\"
 test("docModel: כלי טיס שאינו ברשימה, כמה כלי טיס, ערכי הפחתות וקטגוריות — שורות מדויקות", () => {
   const f = fullState(false), res = mkRes(undefined, { aircraft: [RTK.name, "כלי חדש"] }), auto = detect(res, scanOf(340)), sys = S.defaultSel(res, auto, cfg), pilot = clone(sys); Object.assign(pilot.aircraft.find(a => a.name === "כלי חדש"), { dim: 1.2, speed: 20, mtom: 5 });
   assert.deepEqual(S.diffSel(sys, pilot), []); const m = S.buildModel(res, { system: sys, pilot, auto }, cfg, INFO), d = S.docModel(m);
-  const row = sec(d, 2).find(b => b.t === "table").rows.find(r => r[0].startsWith("כלי טיס — כלי חדש")); assert.ok(row[1].startsWith("אין ערך מערכת; הוזן על ידי המטיס: 1.2 מ׳ / 20 מ/ש׳ / 5 ק״ג") && row[2].includes("אינם נחשבים שינוי"), row.join("|"));
-  assert.equal(sec(d, 3)[0].text, S.TEXT.noChanges);
+  const row = sec(d, 2).find(b => b.t === "table").rows.find(r => r[0].startsWith("כלי טיס — כלי חדש")); assert.ok(row[1].startsWith("1.2 מ׳ / 20 מ/ש׳ / 5 ק״ג") && row[2].includes("כפי שנמסר על ידי המפעיל"), row.join("|"));
+  assert.equal(sec(d, 3)[0].text, S.TEXT.noChanges + ".");
   const t7 = sec(d, 7).find(b => b.t === "table"); assert.equal(t7.rows.length, 2); assert.ok(allText(sec(d, 8)).includes("כלי הטיס שקבע: "), "כמה כלי טיס ← טבלת Containment לפי כלי"); assert.equal(sec(d, 8).filter(b => b.t === "table").length, 1);
   const t5 = sec(d, 5).find(b => b.t === "table"); assert.equal(t5.rows.length, 2); assert.deepEqual(t5.rows[0].slice(0, 3), [RTK.name, "1.43 מ׳ / 23 מ/ש׳ / 9.2 ק״ג", "עד 3 מ׳ / 35 מ/ש׳"]);
   // הפחתות: טבלת אסמכתאות; תקרה; רצפה
@@ -1076,7 +1076,7 @@ test("buildSora: קובץ docx תקין (כל החלקים), קלט עוין מ�
   for (const [n, t] of Object.entries(parts)) { const r = xmllint(t); if (r) assert.equal(r.status, 0, n + "\n" + r.stderr); }
   assert.ok(xml.includes("<w:tbl>") && xml.includes("<w:bidiVisual/>")); assert.ok((xml.match(/<w:tbl>/g) || []).length >= 9, "טבלאות: סעיפים 2, 3, 4, 5, 7, 8, 9, 10 ועוד");
   const text = paras(xml).map(unx).join("\n").replace(/[\u200F\u202A\u202C]/g, "");
-  ["נוהל סיכונים", "1. תיאור הפעילות (ConOps) — Step #1", "2. ערכים שנקבעו על ידי המערכת", "3. שינויים של המטיס — ערך מערכת ← ערך מטיס", "OSO#01", "OSO#24", "Flight Geography", "הצהרת אחריות שאושרה על ידי המטיס", cfg.sora.override_declaration.text, "05.01.2027 10:30", S.TEXT.docBasis].forEach(t => assert.ok(text.includes(t), t));
+  ["נוהל סיכונים", "1. תיאור הפעילות (ConOps) — Step #1", "2. ערכי ההערכה והבסיס שלהם", "3. ערכים שנקבעו על ידי המפעיל", "OSO#01", "OSO#24", "Flight Geography", "הצהרת אחריות שאושרה על ידי המפעיל", cfg.sora.override_declaration.text, "05.01.2027 10:30", S.TEXT.docBasis].forEach(t => assert.ok(text.includes(t), t));
   assert.ok(!/undefined|NaN|\[object/.test(text)); assert.ok(!NOTE_WORDS.test(text) && !text.includes(S.VERIFY), "בקובץ ה-Word אין הערות למבקש או תזכורת למחיקה");
   assert.ok(/<w:keepNext\/>/.test(xml), "כותרות וכיתובי טבלה צמודים לתוכן");
   await assert.rejects(() => D.buildSora(null), /חסר מודל/); await assert.rejects(() => D.buildSora({ title: "x" }), /חסר מודל/); await assert.rejects(() => D.buildSora({ blocks: "x" }), /חסר מודל/);
@@ -1281,7 +1281,7 @@ test("docModel: סעיפים 4–8 ו-11 מול מילולי — בסיס CV, ה
   // סעיף 5: הערת UA קל; סעיף 11 — GRC סופי = המרבי (4), לא של הכלי האחרון (3)
   const n5 = sec(d, 5).filter(b => b.t === "p").map(b => b.text); assert.ok(n5.includes(NOTE5), "הערות סעיף 5 מילולית");
   assert.equal(sec(d, 11).find(b => b.t === "list").items[2], "GRC סופי (הגבוה מבין כלי הטיס): 4; ARC שיורי: C; SAIL IV.");
-  assert.deepEqual(sec(d, 11).find(b => b.t === "list").items, ["אזור הפעילות: נתיב באורך 10.26 ק״מ, 3 נקודות, רוחב 100 מ׳ מכל צד של הציר; גובה מרבי 152 מ׳ AGL; BVLOS.", "צפיפות אוכלוסין: " + m.density.he + ".", "GRC סופי (הגבוה מבין כלי הטיס): 4; ARC שיורי: C; SAIL IV.", "Containment נדרש (המחמיר): נמוך (Low); אזור סמוך: 5 ק״מ.", "לא בוצעו שינויים בנתוני המערכת."]);
+  assert.deepEqual(sec(d, 11).find(b => b.t === "list").items, ["אזור הפעילות: נתיב באורך 10.26 ק״מ, 3 נקודות, רוחב 100 מ׳ מכל צד של הציר; גובה מרבי 152 מ׳ AGL; BVLOS.", "צפיפות אוכלוסין: " + m.density.he + ".", "GRC סופי (הגבוה מבין כלי הטיס): 4; ARC שיורי: C; SAIL IV.", "Containment נדרש (המחמיר): נמוך (Low); אזור סמוך: 5 ק״מ."]);
   tablesOk(d);
   // VLOS עם כלי יחיד: אותה בדיקה על המקרה הפשוט (GRC סופי 7 — של הכלי היחיד)
   const v = docOf(false); assert.equal(sec(v.d, 11).find(b => b.t === "list").items[2], "GRC סופי (הגבוה מבין כלי הטיס): 7; ARC שיורי: D; SAIL VI."); assert.equal(sec(v.d, 7).slice(-1)[0].text, "ה-SAIL המכריע (הגבוה מבין כלי הטיס): SAIL VI — כלי הטיס: DJI Matrice 350 RTK. יעדי הבטיחות (OSO) וה-Containment נקבעים לפיו.");
@@ -1307,7 +1307,7 @@ test("autoDetect: מפתח assume_controlled חסר / לא-בוליאני + airC
   [{}, { sora: null }, { sora: [] }, null, undefined, 5].forEach((c, i) => { const x = S.autoDetect(res, scanOf(5), c, undefined).air; assert.deepEqual([x.controlled, x.modeS], [true, true], "cfg " + i); });
   // הכבוי הפוך: המשתמש כיבה במפורש ו-airCheck לא תקין ← לא מבוקר, והסיבה נאמרת בגלוי (לא הנחה שקטה)
   const off = cfgWith(c => { c.sora.assume_controlled = false; }), x = detect(res, scanOf(5), off, "x").air;
-  assert.deepEqual([x.controlled, x.modeS], [false, false]); assert.ok(x.byKey["air.controlled"][0].includes("assume_controlled=false") && x.byKey["air.controlled"].some(r => r.includes("אינם תקינים")));
+  assert.deepEqual([x.controlled, x.modeS], [false, false]); assert.ok(x.byKey["air.controlled"][0].includes("המרחב לא נבדק") && x.byKey["air.controlled"].some(r => r.includes("אינם תקינים")));
 });
 
 test("airCheck: חוזה ה-reasons עם modeSRef — שורת Mode-S/TMZ ראשונה ← נושא Mode-S, השאר (עד 3) ← נושא המרחב המבוקר; בלי modeSRef — כל השורות (עד 4) למרחב המבוקר (מוטנט: modeFirst תמיד / אף פעם)", () => {
@@ -1342,15 +1342,15 @@ test("airCheck.controlled === null (מחוץ לכיסוי / נתונים חסר�
   });
   // הכבוי: assume_controlled=false עם controlled=null ← לא מבוקר, ובגלוי "המרחב לא נבדק"
   const off = cfgWith(c => { c.sora.assume_controlled = false; }), x = detect(r0, scanOf(5), off, { controlled: null, modeS: null, source: "AIP" }).air;
-  assert.equal(x.controlled, false); assert.ok(x.byKey["air.controlled"][0].includes("assume_controlled=false") && x.byKey["air.controlled"][0].includes("לא הכריעה"), x.byKey["air.controlled"][0]);
+  assert.equal(x.controlled, false); assert.ok(x.byKey["air.controlled"][0].includes("המרחב לא נבדק") && x.byKey["air.controlled"][0].includes("לא הכריעה"), x.byKey["air.controlled"][0]);
   // הבדיקה "לא מבוקר": אינדיקציה — המשפט המלא ושדה source; classBCD בסביבת שדה ללא מרחב מבוקר ← "אינדיקציה בלבד, לא אישור"
   const y = detect(res, scanOf(5), cfg, { controlled: false, modeS: false, source: "AIP בדיקה" }).air;
-  assert.equal(y.byKey["air.controlled"][0], "לפי AIP בדיקה ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי — אינדיקציה בלבד, לא אישור שהאזור אינו מבוקר.");
-  assert.equal(y.byKey["air.classBCD"][0], "סביבת שדה תעופה במרחב שלא זוהה כמבוקר (E/F/G) — אינדיקציה בלבד, לא אישור.");
+  assert.equal(y.byKey["air.controlled"][0], "לפי AIP בדיקה ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי.");
+  assert.equal(y.byKey["air.classBCD"][0], "סביבת שדה תעופה במרחב שלא זוהה כמבוקר (E/F/G).");
   // במסמך: ההסתייגות "אינדיקציה, לא אישור" מופיעה בסעיף 6 כשהמרחב נבדק (ולא כשהוא הונח)
   const dchk = planFixture(r0, {}, { ac: { controlled: false, modeS: false, source: "AIP בדיקה" } }).d, dass = planFixture(r0, {}, { ac: null }).d;
-  assert.ok(allText(sec(dchk, 6)).includes("מרחב מבוקר (CTR/TMA) (לפי נתוני AIP הדיגיטליים וקרבת שדות תעופה ב-OpenStreetMap — אינדיקציה, לא אישור)"), "הסתייגות בנבדק (בגוף סעיף 6)");
-  assert.ok(!allText(sec(dass, 6)).includes("אינדיקציה, לא אישור") && allText(sec(dass, 6)).includes("לא נבדקו והונחו: מרחב מבוקר (CTR/TMA)"), "בהנחה — אין ניסוח של בדיקה");
+  assert.ok(allText(sec(dchk, 6)).includes("מרחב מבוקר (CTR/TMA) (לפי נתוני AIP הדיגיטליים וקרבת שדות תעופה ב-OpenStreetMap)"), "מקור הבדיקה בנבדק (בגוף סעיף 6)");
+  assert.ok(!allText(sec(dass, 6)).includes("לפי נתוני AIP הדיגיטליים") && allText(sec(dass, 6)).includes("לא נבדקו והונחו: מרחב מבוקר (CTR/TMA)"), "בהנחה — אין ניסוח של בדיקה");
 });
 
 /* ---------- docx.js: מצב גלובלי, עיצוב, אימות ותווים (סבב התיקונים) ---------- */
@@ -1514,9 +1514,9 @@ test("classBCD נגזר מ-controlled: מטיס שמבטל רק controlled אי�
   assert.deepEqual(m.changes.map(c => c.key), ["air.controlled"]); assert.deepEqual([m.air.inputs.airportEnv, m.air.inputs.classBCD, m.air.inputs.controlled, m.pilotSel.air.classBCD, m.systemSel.air.classBCD], [true, false, false, false, true]);
   assert.deepEqual([m0.air.aec, m0.air.initial, m.air.aec, m.air.initial], [1, "d", 6, "c"], "AEC 1 ← AEC 6 (סביבת שדה במרחב E/F/G)");
   const dm = S.docModel(m), t3 = secText(dm, 3), t6 = secText(dm, 6); assert.equal(sec(dm, 3).find(b => b.t === "table").rows.length, 1, "שורה אחת בטבלת השינויים");
-  const NOTE_BCD = "בעקבות השינוי ב״מרחב אווירי מבוקר״ גם ״מרחב מבוקר B/C/D בסביבת השדה״ אינו חל (מרחב B/C/D הוא מרחב מבוקר מעצם הגדרתו); הוא אינו נספר כשינוי נפרד.";   // כל המשפט: ההערה נאמרת במסמך משפטי (מוטנטים doc-note-text: "אינו נספר" ← "נספר")
+  const NOTE_BCD = "בעקבות הערך שנקבע ל״מרחב אווירי מבוקר״ גם ״מרחב מבוקר B/C/D בסביבת השדה״ אינו חל (מרחב B/C/D הוא מרחב מבוקר מעצם הגדרתו).";   // כל המשפט: ההערה נאמרת במסמך משפטי (מוטנטים doc-note-text: "אינו נספר" ← "נספר")
   assert.ok(t3.includes(NOTE_BCD), t3); assert.equal(sec(dm, 3).filter(b => b.t === "p" && b.text === NOTE_BCD).length, 1, "ההערה מופיעה פעם אחת, כפסקה נפרדת"); assert.ok(t6.includes("(מרחב מבוקר B/C/D: לא)"), t6);
-  assert.ok(!secText(S.docModel(m0), 3).includes("בעקבות השינוי"), "אין הערה כשאין שינוי"); assert.equal(S.buildModel(res, Object.assign({}, f, { pilot: p, declaration: null }), cfg, INFO).needsDeclaration, true);
+  assert.ok(!secText(S.docModel(m0), 3).includes("בעקבות הערך שנקבע"), "אין הערה כשאין שינוי"); assert.equal(S.buildModel(res, Object.assign({}, f, { pilot: p, declaration: null }), cfg, INFO).needsDeclaration, true);
   // גם כשהממשק כן ניקה את classBCD: אותו שינוי אחד ואותו מודל
   const p2 = clone(p); p2.air.classBCD = false; assert.deepEqual(S.diffSel(f.system, p2).map(x => x.key), ["air.controlled"]); assert.deepEqual(S.buildModel(res, Object.assign({}, f, { pilot: p2 }), cfg, INFO).air, m.air);
   // ביטול controlled ואז החזרתו: אין שינוי; ביטול classBCD בלבד (controlled נשאר): שינוי אחד על classBCD; ביטול airportEnv בלבד: שינוי אחד (classBCD אינו נגזר מ-airportEnv)
@@ -1526,7 +1526,7 @@ test("classBCD נגזר מ-controlled: מטיס שמבטל רק controlled אי�
   const m3 = S.buildModel(res, Object.assign({}, f, { pilot: p3 }), cfg, INFO), dm3 = S.docModel(m3), m2 = S.buildModel(res, Object.assign({}, f, { pilot: p2 }), cfg, INFO);
   assert.deepEqual([m3.pilotSel.air.controlled, m3.pilotSel.air.classBCD, m3.systemSel.air.classBCD, m3.changes.map(c => c.key)], [true, false, true, ["air.classBCD"]]);
   assert.ok(!allText(dm3).includes("בעקבות השינוי") && !allText(dm3).includes("אינו נספר כשינוי נפרד"), "אין הערת B/C/D כשהמטיס לא ביטל את controlled"); assert.equal(sec(dm3, 3).find(b => b.t === "table").rows.length, 1, "שורת שינוי אחת: classBCD");
-  assert.ok(allText(S.docModel(m2)).includes(NOTE_BCD), "ביטול שני השדות: ההערה מופיעה"); assert.equal(allText(S.docModel(m2)).split("אינו נספר כשינוי נפרד").length - 1, 1);
+  assert.ok(allText(S.docModel(m2)).includes(NOTE_BCD), "ביטול שני השדות: ההערה מופיעה"); assert.equal(allText(S.docModel(m2)).split(NOTE_BCD).length - 1, 1);
   const p4 = clone(f.system); p4.air.airportEnv = false; assert.deepEqual(S.diffSel(f.system, p4).map(x => x.key), ["air.airportEnv"], "ביטול סביבת שדה בלבד = שינוי אחד"); assert.equal(S.canonSel(p4).air.classBCD, true);
   // סימון classBCD בלי מרחב מבוקר במערכת (בנוי ידנית): אין שגיאה, אין שינוי, והערך האפקטיבי false
   const sys0 = SYS0(), p5 = clone(sys0); p5.air.classBCD = true; assert.deepEqual([S.validateSel(p5), S.diffSel(sys0, p5)], [[], []]);
@@ -1592,7 +1592,7 @@ test("autoDetect: adjacent.nearest — לכל דרגה 3/4/5 המרחק מקצה
 test("buildModel: כיסוי האזור הסמוך — צי המטיס דורש רדיוס גדול מהרדיוס שהוערך ← הצפיפות מחושבת במדויק לרדיוס הנדרש מרשימת הישובים שנסרקו (לא הישוב הצפוף ביותר ב-35 ק״מ); חסם שמרני רק כשהחישוב אינו אפשרי; ערך מטיס השווה לערך המערכת אינו שינוי ולכן מועלה; הניסוח מבחין בין הרדיוס שנסרק לרדיוס שהוערך (מוטנטים: coverage-gt, cov-exact-scanmax, cov-always-raise, cov-pilot-eq, cov-no-warn-gate, cov-scanmax-missing)", () => {
   const res = mkRes(NO_AIRPORT), CITY = [pnode("city", "רחוקה", 9000)];
   const mk = (places, over, o) => { o = o || {}; const a = S.autoDetect(res, scanOf(5, places), cfg, AIRFREE), sys = S.defaultSel(res, a, cfg); if (o.mutAuto) o.mutAuto(a); const pil = clone(sys); pil.aircraft[0].speed = o.speed == null ? 23 : o.speed; Object.assign(pil, over || {}); return { sys, a, m: S.buildModel(res, { system: sys, pilot: pil, auto: a, declaration: DECL() }, cfg, {}) }; };
-  const HEAD = (req, ev, sc) => "כלי הטיס שנבחרו מחייבים רדיוס אזור סמוך של " + req + " ק״מ, אך הצפיפות האוטומטית באזור הסמוך הוערכה לרדיוס של " + ev + " ק״מ בלבד (סריקת הישובים כיסתה " + sc + " ק״מ).";
+  const HEAD = (req, ev, sc) => "כלי הטיס שנבחרו מחייבים רדיוס אזור סמוך של " + req + " ק״מ, אך הצפיפות באזור הסמוך הוערכה לרדיוס של " + ev + " ק״מ בלבד (סריקת הישובים כיסתה " + sc + " ק״מ).";
   const a0 = S.autoDetect(res, scanOf(5, CITY), cfg, AIRFREE); assert.deepEqual([a0.adjacent.adjKm, a0.adjacent.adjPop, a0.adjacent.scanMax], [5, 500, { row: 5, adjPop: 50000, km: 35 }], "המערכת העריכה 5 ק״מ; עיר ב-8.8 ק״מ מקצה האזור נספרת רק בגבול 35");
   const rowOf = m => { const kv = sec(S.docModel(m), 8).find(b => b.t === "kv"); return kv.rows.find(r => r[0] === "כיסוי הסריקה של האזור הסמוך"); };
   // אין פער: בלי adjCoverage ובלי אזהרה, גם כשהרדיוס הנדרש שווה בדיוק (5 = 5) ובטווח המהירויות עד 27.7 מ/ש׳ (4.99 ק״מ ← 5)
@@ -1618,10 +1618,10 @@ test("buildModel: כיסוי האזור הסמוך — צי המטיס דורש 
   assert.equal(mk(CITY, { density: 0, adjPop: 500 }, { speed: 60 }).m.adjPop, 50000, "אישור ערך המערכת = לא נגע");
   [[5000, "H", true], [50, "L", true]].forEach(([pop, lvl]) => { const r = mk(CITY, { density: 0, adjPop: pop }, { speed: 60 }).m;
     assert.deepEqual(r.adjCoverage, { requiredKm: 10.8, evaluatedKm: 5, scannedKm: 35, basis: "exact", systemPop: 500, requiredPop: 50000, pilotPop: pop, usedPop: pop, raised: false, pilotSet: true, pilotBelow: true }, "adjPop " + pop); assert.equal(r.adjPop, pop); assert.equal(r.cont.level, lvl);
-    assert.equal(r.warnings[0], HEAD("10.8", "5", "35") + " הצפיפות באזור הסמוך נשארה כפי שהמטיס קבע (״" + S.popHe(pop) + "״; שינוי של המטיס). לפי הישובים שנסרקו, ברדיוס הנדרש הערך הנגזר מהמערכת הוא ״פחות מ-50,000 איש/קמ״ר״."); assert.deepEqual(rowOf(r), ["כיסוי הסריקה של האזור הסמוך", r.warnings[0]]); });
+    assert.equal(r.warnings[0], HEAD("10.8", "5", "35") + " הצפיפות באזור הסמוך נשארה כפי שנקבעה על ידי המפעיל (״" + S.popHe(pop) + "״). לפי הישובים שנסרקו, ברדיוס הנדרש הערך הנגזר מנתוני הסריקה הוא ״פחות מ-50,000 איש/קמ״ר״."); assert.deepEqual(rowOf(r), ["כיסוי הסריקה של האזור הסמוך", r.warnings[0]]); });
   // ערך מטיס גבוה מהנדרש (ללא הגבלה, גם בקידוד JSON null / "unlimited"): נשאר; אין אזהרת כיסוי (ערך המטיס אינו נמוך מהנגזר), אך השורה במסמך קיימת
   [Infinity, null, "unlimited"].forEach(v => { const r = mk(CITY, { density: 0, adjPop: v }, { speed: 60 }).m; assert.deepEqual([r.adjPop, r.adjCoverage.pilotSet, r.adjCoverage.pilotBelow, r.adjCoverage.raised], [Infinity, true, false, false], String(v)); assert.ok(r.warnings.every(w => !w.includes("כלי הטיס שנבחרו מחייבים")), "אין אזהרת כיסוי: " + String(v));
-    assert.equal(rowOf(r)[1], HEAD("10.8", "5", "35") + " הצפיפות באזור הסמוך נשארה כפי שהמטיס קבע (״ללא הגבלה״; שינוי של המטיס).", String(v)); });
+    assert.equal(rowOf(r)[1], HEAD("10.8", "5", "35") + " הצפיפות באזור הסמוך נשארה כפי שנקבעה על ידי המפעיל (״ללא הגבלה״).", String(v)); });
   // אין ישוב ברדיוס הנדרש ואישור ערך המערכת: נשאר 500 (המטיס אינו "תקוע" בערך מועלה)
   assert.deepEqual([mk([pnode("city", "רחוקה", 30000)], { density: 0, adjPop: 500 }, { speed: 60 }).m.adjPop, mk([], { density: 0 }, { speed: 60 }).m.adjCoverage.requiredPop], [500, 500]);
   // חסם שמרני — רק כשהחישוב המדויק אינו אפשרי: scanMax חסר / לא תקין / אינו מכסה את הרדיוס ← ללא הגבלה; nearest חסר או פגום (scanMax תקין) ← הישוב הצפוף ביותר ב-35 ק״מ
@@ -1812,9 +1812,9 @@ test("autoDetect: ישוב שמחוץ לאזור במרחק 1–50 מ׳ אינו
 test("autoDetect: airCheck עם gaps לא ריקים והשדה complete:true — מוצג כלא שלם עם הפער; complete:false בלי gaps — הניסוח בלי רשימה; complete:true בלי gaps — אין (מוטנטים: airchk-gaps)", () => {
   const res = mkRes(NO_AIRPORT), a = ac => detect(res, scanOf(5), cfg, Object.assign({ controlled: false, modeS: false, source: "AIP בדיקה" }, ac)).air;
   let x = a({ complete: true, gaps: ["גבולות צבאיים אינם זמינים"] }); assert.equal(x.airCheckComplete, true); assert.deepEqual(x.gaps, ["גבולות צבאיים אינם זמינים"]);
-  assert.ok(x.byKey["air.controlled"].includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה: גבולות צבאיים אינם זמינים — אין לראות בה אישור סופי של המרחב האווירי."), x.byKey["air.controlled"].join("|"));
+  assert.ok(x.byKey["air.controlled"].includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה: גבולות צבאיים אינם זמינים."), x.byKey["air.controlled"].join("|"));
   x = a({ complete: true, gaps: ["פער א", "פער ב"] }); assert.ok(x.byKey["air.controlled"].some(r => r.includes("אינה שלמה: פער א; פער ב")));
-  x = a({ complete: false }); assert.ok(x.byKey["air.controlled"].includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה — אין לראות בה אישור סופי של המרחב האווירי.")); assert.deepEqual(x.gaps, []);
+  x = a({ complete: false }); assert.ok(x.byKey["air.controlled"].includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה.")); assert.deepEqual(x.gaps, []);
   [{ complete: true }, { complete: true, gaps: [] }, { complete: null }, {}].forEach((o, i) => assert.ok(!a(o).byKey["air.controlled"].some(r => r.includes("אינה שלמה")), "שלם " + i));
   // במסמך: השורה "בדיקת המרחב האווירי שהתקבלה אינה שלמה: <פער>" בסעיף 6, גם כש-complete:true
   const dm = planFixture(res, {}, { ac: { controlled: false, modeS: false, source: "AIP בדיקה", complete: true, gaps: ["גבולות צבאיים אינם זמינים"] } }), t6 = allText(sec(dm.d, 6)); assert.ok(t6.includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה: גבולות צבאיים אינם זמינים."), t6);
@@ -1861,7 +1861,7 @@ test("הגבלת נקודת המרכז (place node): נאמרת בנימוקי �
   const LIM = S.TEXT.adjLimit; assert.ok(LIM.includes("place node") && LIM.includes("נקודת המרכז") && LIM.includes("שטחו הבנוי"), LIM);
   const d = detect(mkRes(NO_AIRPORT), scanOf(5), cfg, AIRFREE); assert.equal(d.adjacent.reasons[d.adjacent.reasons.length - 1], LIM); assert.ok(d.basis.find(b => b.key === "adjPop").reasons.includes(LIM));
   const { d: doc } = docOf(false), t2 = allText(sec(doc, 2)), t8 = allText(sec(doc, 8)); assert.ok(t2.includes(LIM), "סעיף 2"); assert.ok(t8.includes(LIM), "סעיף 8 — בגוף המסמך");
-  assert.ok(planFixture(mkRes(NO_AIRPORT), {}).d.blocks.length > 10 && allText(sec(planFixture(mkRes(NO_AIRPORT), {}).d, 8)).includes("זו הערכה ולא אישור"));
+  assert.ok(planFixture(mkRes(NO_AIRPORT), {}).d.blocks.length > 10 && allText(sec(planFixture(mkRes(NO_AIRPORT), {}).d, 8)).includes("מרחב אווירי באזור הסמוך לא נבדק"));
   // ישוב גדול שמרכזו ב-36 ק״מ אינו נספר (כנאמר), ושמרכזו ב-34 ק״מ נספר
   assert.equal(detect(mkRes(NO_AIRPORT, { aircraft: ["כלי לא מוכר"] }), scanOf(0, [pnode("city", "גדולה", 36000)]), cfg, AIRFREE).adjacent.row, 2); assert.equal(detect(mkRes(NO_AIRPORT, { aircraft: ["כלי לא מוכר"] }), scanOf(0, [pnode("city", "גדולה", 34000)]), cfg, AIRFREE).adjacent.row, 5);
 });
@@ -1870,7 +1870,7 @@ test("טהור: sora.js ללא רשת / זמן / אקראי / DOM, והטקסט�
   const src = read("js/sora.js"), code = src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
   assert.ok(!/fetch\(|XMLHttpRequest|ReqAuth|saveFile|sendMail|require\(|document\.|window\.|localStorage|Math\.random|Date\.now|new Date\(\)|setTimeout|process\./.test(code), "sora.js טהור");
   assert.ok(!/בכרטיס|לחץ|לחצו|ללחוץ|הסר את|יש להסיר|בחר צפיפות/.test(code), "אין הוראות ממשק במחרוזות (הערות קוד מוחרגות: הן מסבירות איפה מוצג מה)");
-  assert.ok(!/בכרטיס|לחץ|לחצו|ללחוץ|הסר את|יש להסיר|בחר צפיפות/.test(S.TEXT.pilotNotes.concat([S.TEXT.docBasis, S.VERIFY]).join("\n")), "גם הערות המבקש והנוסחים שבכרטיס — בלי הוראות ממשק");
+  assert.ok(!/בכרטיס|לחץ|לחצו|ללחוץ|הסר את|יש להסיר|בחר צפיפות/.test([S.TEXT.docBasis, S.VERIFY].join("\n")), "גם הנוסחים שבכרטיס — בלי הוראות ממשק");
   // ui.js (אם מוכר): requestFiles — הקבצים המשותפים של הבקשה — אינו נוגע בנוהל הסיכונים; נוהל הסיכונים נוסף בנפרד (persistToDrive / sendToNotam) לפי אסימון החבילה, כדי שלא יישאר בו קובץ ישן
   const ui = read("js/ui.js"), mm = /async function requestFiles\(withData\) \{[\s\S]*?\n  \}/.exec(ui); if (mm) assert.ok(!/sora/i.test(mm[0]), "requestFiles אינו כולל SORA");
 });
@@ -1894,7 +1894,7 @@ test("docModel סעיף 11: \"GRC סופי\" הוא המרבי בצי (finalMax)
     assert.deepEqual(m.uas.map(u => [u.name, u.final]).sort(), [["a", 1], ["z", 4]]); assert.equal(m.finalMax, 4);
     const items = sec(d, 11).find(b => b.t === "list").items;
     assert.equal(items[2], "GRC סופי (הגבוה מבין כלי הטיס): 4; ARC שיורי: B; SAIL III.", "סדר הצי: " + fleet.map(x => x.name));
-    assert.equal(items.length, 5, "סעיף 11 — 5 פריטים");
+    assert.equal(items.length, 4, "סעיף 11 — 4 פריטים (ללא שורת שינויים כשאין ערכים שנקבעו על ידי המפעיל)");
   });
   // ARC שיורי = האפקטיבי: הרשות הגדילה ARC מ-b ל-c (שינוי מוצהר) ← "C", ו-SAIL IV (GRC 4 + ARC c)
   const res = mkRes(NO_AIRPORT, { aircraft: ["z", "a"] }), { m, d, f } = planFixture(res, { aircraft: [z, a], authorityArc: "c" });
@@ -2053,14 +2053,14 @@ const GAPS3 = [
 ];
 const longAirCheck = { controlled: false, modeS: false, complete: false, gaps: GAPS3, source: "AIP בדיקה", reasons: ["לפי AIP ישראל: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי."] };
 const airReason = (m, k) => m.auto.basis.find(b => b.key === k).reasons;
-const docRow = (d, startsWith) => { const t = d.blocks.find(b => b.t === "table" && b.head[0] === "נושא" && b.head[1] === "הערך שהמערכת קבעה"); assert.ok(t, "אין טבלת הבסיס"); const r = t.rows.find(x => x[0].startsWith(startsWith)); assert.ok(r, "אין שורה " + startsWith); return r; };
+const docRow = (d, startsWith) => { const t = d.blocks.find(b => b.t === "table" && b.head[0] === "נושא" && b.head[1] === "ערך"); assert.ok(t, "אין טבלת הבסיס"); const r = t.rows.find(x => x[0].startsWith(startsWith)); assert.ok(r, "אין שורה " + startsWith); return r; };
 const noBadPunct = (t, name) => { assert.ok(!/\.;|;\s*;|\.\.(?!\.)|,\./.test(t), name + ": פיסוק כפול: " + (t.match(/.{20}(\.;|;\s*;|\.\.|,\.).{20}/) || [""])[0]); };
 const longModel = () => { const r = mkRes(NO_AIRPORT); return { r, m: S.buildModel(r, stateFor(r, {}, { declaration: DECL() }, cfg, longAirCheck), cfg, INFO) }; };
 
 test("נימוק מרחב אווירי ארוך (שלושה פערים קבועים): אינו נקטע באמצע מילה, בלי '.;' ובלי '..'; המסך והמסמך זהים", () => {
   const { m } = longModel(); const rs = airReason(m, "air.controlled"); const joined = rs.join("\n"); assert.ok(joined.length > 600, "אורך אמיתי: " + joined.length);
   const gapRsn = rs.find(r => r.includes("אינה שלמה")); assert.ok(gapRsn, rs.join("|")); for (const g of GAPS3) assert.ok(gapRsn.includes(g.replace(/[.;,:\s]+$/, "")), "הפער במלואו: " + g.slice(0, 30));
-  assert.ok(/אין לראות בה אישור סופי של המרחב האווירי\.$/.test(gapRsn), "הנימוק מסתיים במשפט שלם: " + gapRsn.slice(-60)); noBadPunct(gapRsn, "מסך");
+  assert.ok(/אינה שלמה: .*\.$/.test(gapRsn), "הנימוק מסתיים במשפט שלם: " + gapRsn.slice(-60)); noBadPunct(gapRsn, "מסך");
   const d = S.docModel(m); const cell = docRow(d, "מרחב אווירי מבוקר")[2]; assert.equal(cell, joined, "הטקסט במסמך זהה לזה שבמסך (מאוחד בשורות)"); noBadPunct(cell, "Word");
   for (const g of GAPS3) assert.ok(cell.includes(g.replace(/[.;,:\s]+$/, "")), "Word: הפער במלואו"); assert.ok(!cell.endsWith("…"), "לא נקטע");
   assert.ok(cell.length < 2900 && cell.length > 500, "אורך: " + cell.length);
@@ -2068,7 +2068,7 @@ test("נימוק מרחב אווירי ארוך (שלושה פערים קבוע�
 test("נימוק מרחב אווירי: בלי כפילות '.;' גם כשפער מסתיים בנקודה / נקודה-פסיק / נקודתיים; ובסעיף 6 הפסקה מסתיימת בנקודה אחת", () => {
   const ac = Object.assign(clone(longAirCheck), { gaps: ["פער א.", "פער ב;", "פער ג:", "פער ד", "פער ה. ", "פער ו ,"] }); const r = mkRes(NO_AIRPORT), m = S.buildModel(r, stateFor(r, {}, { declaration: DECL() }, cfg, ac), cfg, INFO);
   const g = airReason(m, "air.controlled").find(x => x.includes("אינה שלמה")); assert.ok(g.includes("פער א; פער ב; פער ג; פער ד; פער ה; פער ו"), g); noBadPunct(g, "פערים");
-  const d = S.docModel(m); const p6 = allText(sec(d, 6)).split("\n").find(x => /^מה נבדק ומה הונח/.test(x)); assert.ok(p6, "פסקת 'מה נבדק' בגוף סעיף 6"); noBadPunct(p6, "סעיף 6"); assert.ok(p6.includes("פער א; פער ב; פער ג; פער ד; פער ה; פער ו"), p6.slice(-200)); assert.ok(/[^.]\.$/.test(p6), "נקודה אחת בסוף: " + p6.slice(-40));
+  const d = S.docModel(m); const p6 = allText(sec(d, 6)).split("\n").find(x => /^בסיס הקביעה/.test(x)); assert.ok(p6, "פסקת 'מה נבדק' בגוף סעיף 6"); noBadPunct(p6, "סעיף 6"); assert.ok(p6.includes("פער א; פער ב; פער ג; פער ד; פער ה; פער ו"), p6.slice(-200)); assert.ok(/[^.]\.$/.test(p6), "נקודה אחת בסוף: " + p6.slice(-40));
 });
 test("נימוק ארוך באמת (עשרה פערים של 300 תווים — מעל התקרה): נחתך בגבול פער / מילה עם '…', לא באמצע מילה; מסך ו-Word זהים; מתחת ל-3000 של docx", () => {
   const gaps = Array.from({ length: 10 }, (_, i) => ("פער מספר " + i + " בבדיקת המרחב האווירי: " + "מגבלה שלא נבדקה ויש לאמת אותה מול הרשות ").repeat(6).slice(0, 290).trim() + "."); assert.ok(gaps.every(g => g.length > 250 && g.length <= 300 && g.endsWith(".")));
@@ -2085,15 +2085,15 @@ test("נימוק מרחב אווירי אמיתי (data/airspace.json + airspace
   const ac = A.check({ area: { kind: "circle", lat: 32.1, lon: 34.8, R: 200 }, heightM: 80, airfields: r.airfields }, data, { nowMs: Date.now() }); assert.ok(ac && Array.isArray(ac.gaps) && ac.gaps.length >= 3, "הפערים הקבועים מגיעים מהנתונים");
   const m = S.buildModel(r, stateFor(r, {}, { declaration: DECL() }, cfg, ac), cfg, INFO), rs = airReason(m, "air.controlled"), joined = rs.join("\n"); const gapRsn = rs.find(x => x.includes("אינה שלמה")); assert.ok(gapRsn && gapRsn.length > 500, "הנימוק האמיתי ארוך מ-500 (נחתך בעבר): " + (gapRsn || "").length);
   for (const g of ac.gaps) assert.ok(gapRsn.includes(g.replace(/[.;,:\s]+$/, "")), "הפער במלואו"); noBadPunct(joined, "מסך");
-  const cell = docRow(S.docModel(m), "מרחב אווירי מבוקר")[2]; assert.equal(cell, joined); noBadPunct(cell, "Word"); assert.ok(/אין לראות בה אישור סופי של המרחב האווירי\.$/.test(cell), cell.slice(-60)); assert.ok(!cell.endsWith("…"), "הנימוק האמיתי לא נקטע");
+  const cell = docRow(S.docModel(m), "מרחב אווירי מבוקר")[2]; assert.equal(cell, joined); noBadPunct(cell, "Word"); assert.ok(/אינה שלמה: .*\.$/.test(cell), cell.slice(-60)); assert.ok(!cell.endsWith("…"), "הנימוק האמיתי לא נקטע");
 });
 test("ספירה ביחיד / ברבים: מבנה אחד / ישוב אחד / מקום התקהלות אחד / ערך אחד ששונה (מסך ו-Word)", () => {
   const r = mkRes(NO_AIRPORT), d1 = detect(r, scanOf(1), cfg, AIRFREE), dn = detect(r, scanOf(340), cfg, AIRFREE);
   const dens = a => a.basis.find(b => b.key === "density").reasons.join(" | "); assert.ok(dens(d1).includes("נספר מבנה אחד ב-OpenStreetMap") && !/נספרו 1 |(^|\s)1 מבנים/.test(dens(d1)), dens(d1)); assert.ok(/נספרו 340 מבנים/.test(dens(dn)), dens(dn));
   const one = detect(mkRes(NO_AIRPORT), scanOf(5, [pnode("village", "כפר", 1000)]), cfg, AIRFREE); const pop = (a, k) => a.basis.find(b => b.key === k).reasons.join(" | "); assert.ok(!/(^|\s)1 ישובים|ב-1 ישוב/.test(pop(one, "adjPop")), pop(one, "adjPop")); assert.ok(/ישוב אחד ברדיוס/.test(pop(one, "adjPop")), pop(one, "adjPop"));
   const v1 = detect(mkRes(NO_AIRPORT), scanOf(5, [], [venue("stadium", "אצטדיון")]), cfg, AIRFREE); const ass = v1.basis.find(b => b.key === "assembly").reasons.join(" | "); assert.ok(!/(^|\s)1 מקומות/.test(ass), ass); assert.ok(/מקום התקהלות אפשרי אחד/.test(ass), ass);
-  const f = fullState(false), pil = clone(f.sys); pil.density = f.sys.density === 4 ? 3 : 4; const s1 = S.buildModel(f.res, { system: f.sys, pilot: pil, auto: f.auto, declaration: DECL() }, cfg, INFO), t1 = allText(sec(S.docModel(s1), 3)); assert.ok(/המטיס שינה ערך אחד מהערכים שנקבעו/.test(t1) && !/שינה 1 מהערכים/.test(t1), t1.slice(0, 200));
-  const s3 = docOf(true); assert.ok(allText(sec(s3.d, 3)).includes("המטיס שינה 3 מהערכים שנקבעו על ידי המערכת"), "ריבוי נשאר");
+  const f = fullState(false), pil = clone(f.sys); pil.density = f.sys.density === 4 ? 3 : 4; const s1 = S.buildModel(f.res, { system: f.sys, pilot: pil, auto: f.auto, declaration: DECL() }, cfg, INFO), t1 = allText(sec(S.docModel(s1), 3)); assert.ok(/המפעיל קבע ערך אחד בהערכה/.test(t1) && !/קבע 1 ערכים/.test(t1), t1.slice(0, 200));
+  const s3 = docOf(true); assert.ok(allText(sec(s3.d, 3)).includes("המפעיל קבע 3 ערכים בהערכה"), "ריבוי נשאר");
 });
 test("נימוק ארוך בלי שום סימן פיסוק (בנוי ידנית ב-auto.basis): נחתך בסוף מילה עם '…' — לא באמצע מילה; נימוק קצר לא נוגע", () => {
   const res = mkRes(NO_AIRPORT), auto = detect(res, scanOf(340), cfg, AIRFREE), sys = S.defaultSel(res, auto, cfg);
@@ -2114,14 +2114,15 @@ test("תקרת הנימוק: בדיוק 2,900 תווים לא נחתך; 2,901 נ
   const near = mk(2899); assert.equal(near.length, 2899); assert.ok(!near.endsWith("…"));
 });
 
-test("הערות למבקש: TEXT.pilotNotes (מוצגות בכרטיס בלבד) — מקור יחיד, ללא כפילות עם הקובץ, פשוטות ובלי מילים אסורות", () => {
-  const N = S.TEXT.pilotNotes; assert.ok(Array.isArray(N) && N.length === 8, "שמונה הערות");
-  N.forEach(x => { assert.equal(typeof x, "string"); assert.ok(x.length > 20 && x.length <= 320, "אורך סביר: " + x); assert.ok(/[.]$/.test(x), "מסתיימת בנקודה: " + x); });
-  assert.equal(new Set(N).size, N.length, "בלי כפילות");
-  const { d } = docOf(true), all = allText(d); N.forEach(x => assert.ok(!all.includes(x) && !all.includes(x.slice(0, 40)), "ההערה אינה בקובץ: " + x.slice(0, 40)));
-  const ui = N.concat([S.TEXT.docBasis, S.VERIFY]).join("\n"); assert.ok(!/office@|עורך דין|עורכי דין|עו״ד|ייעוץ משפטי|אישור משפטי|branch|repo\b/i.test(ui), "בלי מילים אסורות");
-  assert.ok(N.some(x => /ברירת המחדל/.test(x)) && N.some(x => /OpenStreetMap/.test(x)) && N.some(x => /סעיף 9/.test(x)) && N.some(x => /סעיף 10/.test(x)), "נושאים שהוצאו מהקובץ מופיעים בכרטיס");
-  assert.ok(S.TEXT.docBasis.length < 200 && all.split(S.TEXT.docBasis).length - 1 === 1, "משפט בסיס אחד, קצר, בקובץ");
+test("ניסוח נקי לרשות: אין הערות מערכת / הערות למבקש, והקובץ אינו מזכיר שהמסמך נעשה אוטומטית או שאינו מאושר", () => {
+  assert.equal(S.TEXT.pilotNotes, undefined, "ההערות למבקש הוסרו");
+  const BAD = /נקבע(?:ה|ו)? אוטומטית|הצפיפות האוטומטית|הזיהוי האוטומטי|אוטומטית על ידי|על ידי המערכת|המערכת קבעה|מהגדרות המערכת|ערך המערכת|ערכי המערכת|ברירת מחדל|ברירת המחדל|אינדיקציה|אינו מובטח|אינם מובטחים|אין לראות|אינו תחליף|אינם תחליף|כדאי|הערה:|נוסח בסיס|לא אושר|טרם אושר|הוזן על ידכם|לא נבדק על ידי|\(אם יש\)|אם היו/;
+  [true, false].forEach(changed => {
+    const { d } = docOf(changed), txt = allText(d).split(cfg.sora.override_declaration.text).join("");   // נוסח ההצהרה המאושר אינו נבחן כאן — הוא נשאר כמות שהוא
+    const hit = txt.match(new RegExp(".{0,30}(" + BAD.source + ").{0,30}"));
+    assert.ok(!hit, "ניסוח אסור בקובץ (changed=" + changed + "): " + (hit && hit[0]));
+  });
+  const { d } = docOf(true), all = allText(d); assert.ok(S.TEXT.docBasis.length < 200 && all.split(S.TEXT.docBasis).length - 1 === 1, "משפט בסיס אחד, קצר, בקובץ");
 });
 test("הקובץ זהה בכל מקום: docModel + buildSora דטרמיניסטיים (אותם נתונים ← אותם בלוקים ואותו document.xml), בלי תלות בהערות המערכת", async () => {
   const a = docOf(true), b = docOf(true); assert.deepEqual(a.d, b.d, "אותו מודל");

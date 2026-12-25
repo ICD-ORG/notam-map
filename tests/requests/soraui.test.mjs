@@ -410,7 +410,7 @@ test("בלי שינויים: לחיצה בלי תיבה = הודעה ואין ב
   dlBtn(env).click(); await flush(); assert.match(env.err(), /יש לאשר את הנתונים/); assert.equal(env.calls.buildSora + env.calls.backup.length + env.calls.download.length, 0); assert.equal(env.dlg(), null, "בלי שינויים אין חלון הצהרה");
   env.tickOk(); assert.equal(env.err(), "", "ההודעה נמחקת באישור"); dlBtn(env).click(); await flush(40);
   assert.equal(env.calls.buildSora, 1); assert.equal(env.calls.backup.length, 1); assert.equal(env.calls.download.length, 1); assert.equal(env.err(), ""); assert.equal(env.status(), "הקובץ הורד.");
-  assert.ok(/לא בוצעו שינויים/.test(await docText(env.calls.backup[0].files[0].bytes)));
+  assert.ok(/כל הערכים שבסעיף 2 הם הערכים שבהם נעשה החישוב/.test(await docText(env.calls.backup[0].files[0].bytes)));
   assert.equal(env.U.peek().busy, false); assert.equal(dlBtn(env).disabled, false);
 });
 test("בקשת הורדה: שם הקובץ, סוג MIME ו-Blob זהים לבייטים שגובו; ההורדה אחרי הגיבוי ורק פעם אחת", async () => {
@@ -438,7 +438,7 @@ test("אישור ההצהרה: חלון נסגר, בנייה + גיבוי + הו
   const env = mkEnv(); await env.ready(); env.U.tune.now = () => new Date("2030-02-03T04:05:06Z");
   env.chg("density", "3"); dlBtn(env).focus(); await buildChg(env);
   assert.equal(env.dlg(), null); assert.equal(env.calls.buildSora, 1); assert.equal(env.calls.backup.length, 1); assert.equal(env.calls.download.length, 1);
-  const t = await docText(env.calls.backup[0].files[0].bytes); assert.ok(t.includes("אני מאשר/ת את התקנון")); assert.ok(/2030/.test(t)); assert.ok(/ערך מטיס/.test(t)); assert.ok(/מיושב דליל \/ פרברי דליל/.test(t), "ערך המטיס במסמך");
+  const t = await docText(env.calls.backup[0].files[0].bytes); assert.ok(t.includes("אני מאשר/ת את התקנון")); assert.ok(/2030/.test(t)); assert.ok(/ערכים שנקבעו על ידי המפעיל/.test(t)); assert.ok(/מיושב דליל \/ פרברי דליל/.test(t), "ערך המטיס במסמך");
   assert.equal(env.dom.activeElement, dlBtn(env), "המיקוד חוזר לכפתור ההכנה"); assert.equal(env.status(), "הקובץ הורד.");
 });
 test("ביטול החלון: לא נבנה, לא מגובה ולא יורד דבר; המיקוד חוזר לפותח; ההצהרה לא נשמרת", async () => {
@@ -1340,9 +1340,9 @@ test("README (סעיף 8, רשימת עורך הדין): הנוסחים של נ�
   for (const k of ["feasible", "blocked", "vnote", "info"]) assert.ok(sec.includes(STR[k]), "README סעיף 8: STR." + k + " = " + STR[k]);
   assert.ok(sec.includes(STR.vnote) && sec.includes("לא ניתן לבצע בנוהל סיכונים מורחב.") && sec.includes("ניתן להכין נוהל סיכונים מורחב") && sec.includes("מגבלות הבדיקה"));
   assert.ok(!/בנוהל SORA|ניתן להכין נוהל סיכונים"/.test(sec), "אין נוסח ישן");
-  const SRCJ = fs.readFileSync(path.join(REQ, "js/sora.js"), "utf8"); assert.ok(SRCJ.includes('"המטיס שינה ערך אחד מהערכים"') && SRCJ.includes('"המטיס שינה " + m.changes.length + " מהערכים"'), "הנוסח בקוד: יחיד / רבים");
-  assert.ok(sec.includes("המטיס שינה ערך אחד מהערכים") && sec.includes("המטיס שינה N מהערכים"), "README: יחיד ורבים");
-  assert.ok(SRCJ.includes("אין לראות בה אישור סופי של המרחב האווירי.") && sec.includes("אין לראות בה אישור סופי של המרחב האווירי."), "סיום נימוק המרחב");
+  const SRCJ = fs.readFileSync(path.join(REQ, "js/sora.js"), "utf8"); assert.ok(SRCJ.includes('"המפעיל קבע ערך אחד בהערכה"') && SRCJ.includes('"המפעיל קבע " + m.changes.length + " ערכים בהערכה"'), "הנוסח בקוד: יחיד / רבים");
+  assert.ok(sec.includes("המפעיל קבע ערך אחד בהערכה") && sec.includes("המפעיל קבע N ערכים בהערכה"), "README: יחיד ורבים");
+  assert.ok(SRCJ.includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה") && sec.includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה"), "נימוק המרחב כשהבדיקה אינה שלמה");
   const P = STR.plain; for (const t of [P.dlBackup, P.backingUp, P.backupFail, P.backupTimeout]) assert.ok(sec.includes(t), "README: " + t);
   for (const c of ["timeout", "bad_rid", "backup_full", "network", "busy", "rate", "bad_day", "reset", "superseded"]) assert.ok(sec.includes(BK.userMessage(c)), "README: userMessage(" + c + ") = " + BK.userMessage(c));
   assert.ok(sec.includes("בזמן ההכנה"), "README: בזמן ההכנה"); assert.ok(env.U.STR.backingUp === "מגבה בדרייב…" && !sec.includes(env.U.STR.backingUp), "הנוסח המפורט למנהל אינו ברשימת המטיס");
@@ -1463,13 +1463,12 @@ test("pkgToken: בלי hook.pkg (ui.js ישן) או כשהוא זורק — הכ
   const env2 = mkEnv({ hooks: { pkg: undefined } }); await env2.ready(); assert.doesNotThrow(() => env2.tickOk()); assert.ok(env2.U.pkgToken());
   const off = mkEnv({ cfg: Object.assign(clone(cfg0), { features: Object.assign({}, cfg0.features, { sora: false }) }) }); assert.equal(off.U ? off.U.pkgToken() : "", "");
 });
-test("הנוהל נשלח למשרד, ולכן אין בקובץ הערות למבקש: בלי ״הערות המערכת״, בלי ״למחיקה לפני השליחה״ ובלי הוראות; ההערות מוצגות בכרטיס בלבד (״דברים לבדוק בנוהל״)", async () => {
+test("הנוהל נשלח לרשות, ולכן אין בקובץ הערות למבקש: בלי ״הערות המערכת״, בלי ״למחיקה לפני השליחה״ ובלי הוראות; ובכרטיס אין עוד קטע ״דברים לבדוק בנוהל״", async () => {
   const env = mkEnv(); await env.ready(); env.tickOk(); const z = await env.U.zipFile(), xml = await docXml(z);
   for (const bad of ["הערות המערכת", "למחיקה לפני", "תזכורת למבקש", "לבדיקה ולמחיקה", "יש לאמת", "יש לבדוק"]) assert.ok(!xml.includes(bad), "בקובץ: " + bad);
   assert.ok(!/w:fill="FFF2CC"|w:color w:val="B00020"|w:color w:val="7C2D12"/.test(xml), "אין צבעי הערות מערכת");
-  const d = env.$("soraNotes"); assert.ok(d && d.tagName === "DETAILS" && d.open === false, "הקטע סגור כברירת מחדל"); assert.equal(txt(all(d, n => n.tagName === "SUMMARY")[0]), env.U.STR.notes);
-  const lis = all(d, n => n.tagName === "LI").map(txt); assert.deepEqual(lis, S.TEXT.pilotNotes, "אותה רשימה (מקור יחיד ב-sora.js)");
-  for (const li of lis) assert.ok(!xml.includes(li.slice(0, 40)), "ההערה אינה בקובץ: " + li.slice(0, 40));
+  assert.equal(env.$("soraNotes"), null, "אין בכרטיס קטע הערות לבדיקה"); assert.equal(env.U.STR.notes, undefined); assert.equal(S.TEXT.pilotNotes, undefined);
+  for (const bad of ["נקבע אוטומטית על ידי", "הערך שהמערכת קבעה", "ערך ברירת מחדל מהגדרות"]) assert.ok(!xml.includes(bad), "בקובץ: " + bad);
   assert.ok(!/office@icd\.org\.il/.test(txt(env.$("soraBox"))) && !/עורך דין|עו״ד|אישור משפטי/.test(txt(env.$("soraBox"))));
 });
 
