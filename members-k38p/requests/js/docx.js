@@ -396,7 +396,92 @@
   // תכונות עיצוב נכנסות כמאפייני XML: רק ערכים שעברו אימות (6 ספרות הקס; מספר שלם בטווח) — אחרת המודל נדחה (נכשל סגור), לא נכתב ל-XML כמות שהוא
   const checkSize = v => (v == null ? 20 : Number.isInteger(v) && v >= SORA_SIZE_MIN && v <= SORA_SIZE_MAX ? v : bad("גודל גופן אינו מספר שלם בין " + SORA_SIZE_MIN + " ל-" + SORA_SIZE_MAX));
   const checkColor = v => (v == null || v === "" ? undefined : typeof v === "string" && HEX6.test(v) ? v.toUpperCase() : bad("צבע אינו 6 ספרות הקס"));
+  /* ---------- נוהל הסיכונים — עיצוב שני (d.design === 2) ----------
+     למה: בעיצוב הקודם כל סעיף היה כותרת אחת ארוכה "7. עברית — English (X) — Step #7" בפסקה אחת, וטבלאות עם תאים של מאות מילים; המספרים, הסוגריים והמונחים באנגלית התהפכו וקשה היה לקרוא.
+     כאן: (א) כותרת סעיף = פס צבעוני בן שלושה תאים — מספר, שם, שלב — כך שהמספר לא נתפס בין ריצות בכיוונים שונים; (ב) כל אסימון לטיני/מספרי הוא ריצה אחת עם כיוון מפורש (ltrRuns — אותה שיטה כמו בשדה 8 ובתאי הטופס); (ג) שורה אחת לעובדה — שורה שנפתחת ב"• " היא נקודה עם כניסה תלויה;
+     (ד) עמודת תוויות מוצללת, כותרות טבלה כחולות, תיבת סיכום בראש המסמך, ומספור עמודים בתחתית. מודל בלי design === 2 (טופס התיאום של parties.js) נבנה בעיצוב הקודם, בייט-בבייט */
+  const SC = { dark: "1F3864", mid: "2F5597", light: "E8EEF7", label: "F3F6FA", line: "BFC8D6", gray: "595959", white: "FFFFFF" };
+  function ltrRuns(text, o) {
+    o = o || {};
+    const sz = o.size || 20, rpr = rtl => "<w:rPr>" + FONT + (o.bold ? "<w:b/><w:bCs/>" : "") + (o.color ? '<w:color w:val="' + o.color + '"/>' : "") + '<w:sz w:val="' + sz + '"/><w:szCs w:val="' + sz + '"/>' + (rtl ? "<w:rtl/>" : "") + "</w:rPr>";
+    return ltrSplit(text).map(p => {
+      if (!p.s) return "";
+      const mark = p.ltr && !PLAIN_NUM.test(p.s), lead = mark && /^[A-Za-z]/.test(p.s);   // כמו robustParas: אסימון שנפתח באות לטינית — RLM אחריו; אסימון אחר עם סימנים — LRE…PDF+RLM; מספר נקי — כמות שהוא
+      return "<w:r>" + rpr(!p.ltr) + '<w:t xml:space="preserve">' + esc(lead ? p.s + RLM : mark ? LRE + p.s + PDF + RLM : p.s) + "</w:t></w:r>";
+    }).join("");
+  }
+  // CT_PPr: keepNext, pBdr, bidi, spacing, ind, jc. הכניסה התלויה: w:left הוא צד ההתחלה (בפסקה מימין לשמאל — הימני)
+  const p2 = (inner, o) => {
+    o = o || {};
+    return "<w:p><w:pPr>" + (o.keepNext ? "<w:keepNext/>" : "") + (o.border ? '<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="6" w:color="' + o.border + '"/></w:pBdr>' : "") + "<w:bidi/>" +
+      '<w:spacing w:before="' + (o.before || 0) + '" w:after="' + (o.after == null ? 80 : o.after) + '" w:line="' + (o.line || 276) + '" w:lineRule="auto"/>' +
+      (o.hang ? '<w:ind w:left="' + o.hang + '" w:hanging="' + (o.hangBy || 230) + '"/>' : "") + (o.center ? '<w:jc w:val="center"/>' : "") + "</w:pPr>" + inner + "</w:p>";
+  };
+  const t2 = (text, o) => p2(ltrRuns(text, o), o);
+  const BUL = /^•\s+/;
+  // שורות תא: שורה שנפתחת ב"• " — נקודה; שאר השורות — פסקאות רגילות
+  // mute: השורה הראשונה רגילה והשורות שאחריה קטנות ואפורות (תיאור באנגלית מתחת לעברית)
+  const cellParas = (ls, o, mute) => {
+    const a = ls.length ? ls : [""];
+    return a.map((l, i) => { const b = BUL.test(l), last = i === a.length - 1; return t2(b ? "•  " + l.replace(BUL, "") : l, Object.assign({}, o, { line: 264, after: last ? 0 : b ? 30 : 50 }, mute && i > 0 ? { size: 16, color: SC.gray } : {}, b ? { hang: 260, hangBy: 200 } : {})); }).join("");
+  };
+  const tc2 = (inner, w, o) => '<w:tc><w:tcPr><w:tcW w:w="' + w + '" w:type="dxa"/>' + ((o || {}).fill ? '<w:shd w:val="clear" w:color="auto" w:fill="' + o.fill + '"/>' : "") + '<w:vAlign w:val="' + ((o || {}).valign || "top") + '"/></w:tcPr>' + inner + "</w:tc>";
+  const tbl2 = (ws, rows, o) => {
+    const bd = (o || {}).plain ? "" : "<w:tblBorders>" + ["top", "left", "bottom", "right", "insideH", "insideV"].map(s => "<w:" + s + ' w:val="single" w:sz="4" w:space="0" w:color="' + SC.line + '"/>').join("") + "</w:tblBorders>", pv = (o || {}).padV || 55;
+    return "<w:tbl><w:tblPr><w:bidiVisual/>" + '<w:tblW w:w="' + ws.reduce((a, c) => a + c, 0) + '" w:type="dxa"/>' + bd + '<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="' + pv + '" w:type="dxa"/><w:left w:w="110" w:type="dxa"/><w:bottom w:w="' + pv + '" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr>' +
+      "<w:tblGrid>" + ws.map(x => '<w:gridCol w:w="' + x + '"/>').join("") + "</w:tblGrid>" +
+      rows.map(r => "<w:tr><w:trPr>" + (r.split ? "" : "<w:cantSplit/>") + (r.header ? "<w:tblHeader/>" : "") + "</w:trPr>" + r.cells.join("") + "</w:tr>").join("") + "</w:tbl>";
+  };
+  const gap2 = n => p2("", { size: 8, after: n == null ? 60 : n, line: 200 });
+  // כותרת סעיף: פס בן שלושה תאים — מספר (כחול כהה), שם (+ שורת משנה), שלב. בלי מספר/שלב — התאים החסרים נשמטים
+  function headBand2(b, W) {
+    const num = b.num == null ? "" : sClean(b.num).replace(/\n/g, " "), title = sClean(b.title != null ? b.title : b.text).replace(/\n/g, " "), tag = sClean(b.tag).replace(/\n/g, " "), sub = sClean(b.sub).replace(/\n/g, " ");
+    const wn = num ? 620 : 0, wt = tag ? 1700 : 0, wm = W - wn - wt, cells = [], ws = [];
+    if (num) { cells.push(tc2(t2(num, { size: 28, bold: true, color: SC.white, center: true, after: 0, keepNext: true }), wn, { fill: SC.dark, valign: "center" })); ws.push(wn); }
+    cells.push(tc2(t2(title, { size: 26, bold: true, color: SC.dark, after: sub ? 20 : 0, keepNext: true }) + (sub ? t2(sub, { size: 17, color: SC.gray, after: 0, keepNext: true }) : ""), wm, { fill: SC.light, valign: "center" })); ws.push(wm);
+    if (tag) { cells.push(tc2(t2(tag, { size: 18, color: SC.gray, after: 0, keepNext: true }), wt, { fill: SC.light, valign: "center" })); ws.push(wt); }
+    return gap2(100) + tbl2(ws, [{ cells }], { plain: true, padV: 90 }) + gap2(40);
+  }
+  function soraBody2(d) {
+    const out = [], W = CONTENT_W, scale = ws => { const t = ws.reduce((a, c) => a + c, 0); const r = ws.map(x => Math.floor(x * W / t)); r[r.length - 1] += W - r.reduce((a, c) => a + c, 0); return r; };
+    const lines = v => sClean(v).split("\n");
+    const one = v => sClean(v).replace(/\s*\n+\s*/g, " ");
+    const okWidths = (w, n) => Array.isArray(w) && w.length === n && w.every(x => typeof x === "number" && isFinite(x) && x > 0);
+    const long = rows => rows.some(r => r.some(c => String(c == null ? "" : c).length > 700));   // שורה ארוכה מאוד רשאית להישבר בין עמודים; שאר השורות — לא
+    out.push(t2(one(d.title), { bold: true, size: 38, color: SC.dark, after: 40, border: SC.mid }));
+    if (d.subtitle) out.push(t2(one(d.subtitle), { size: 21, color: SC.gray, after: 140 }));
+    needArr(d.blocks, "blocks חסר").forEach(b => {
+      if (!b || typeof b !== "object") bad("בלוק אינו אובייקט");
+      if (b.t === "h") out.push(headBand2(b, W));
+      else if (b.t === "sub") out.push(t2(one(b.text), { size: 21, bold: true, color: SC.dark, before: 60, after: 50, keepNext: true }));
+      else if (b.t === "p") out.push(t2(one(b.text), { size: checkSize(b.size), bold: !!b.bold, color: checkColor(b.color), after: 90, keepNext: !!b.keep }));
+      else if (b.t === "list") { needArr(b.items, "items חסר").forEach(x => out.push(t2("•  " + one(x), { size: 20, after: 50, hang: 300, hangBy: 230 }))); out.push(gap2(60)); }
+      else if (b.t === "summary") {
+        const its = needArr(b.items, "items חסר").map(r => { if (!Array.isArray(r) || r.length !== 2) bad("פריט סיכום אינו זוג"); return [one(r[0]), one(r[1])]; });
+        if (its.length) {
+          const cw = scale(its.map(() => 1));
+          out.push(tbl2(cw, [{ cells: its.map((r, i) => tc2(t2(r[0], { size: 17, color: SC.gray, center: true, after: 0 }), cw[i], { fill: SC.label, valign: "center" })) }, { cells: its.map((r, i) => tc2(t2(r[1], { size: 26, bold: true, color: SC.dark, center: true, after: 0 }), cw[i], { valign: "center" })) }], { padV: 70 }));
+          out.push(gap2(80));
+        }
+      } else if (b.t === "kv") {
+        const cw = scale([2700, 7200]), rr = needArr(b.rows, "rows חסר").map(r => { needArr(r, "שורת kv אינה מערך"); return r; });
+        if (rr.length) {
+          out.push(tbl2(cw, rr.map(r => ({ split: long([r]), cells: [tc2(cellParas(lines(r[0]), { size: 19, bold: true, color: SC.dark }), cw[0], { fill: SC.label }), tc2(cellParas(lines(r[1]), { size: 19 }), cw[1], {})] }))));
+          out.push(gap2(80));
+        }
+      } else if (b.t === "table") {
+        const head = needArr(b.head, "head חסר");
+        if (!head.length) bad("טבלה בלי כותרות");
+        const cw = scale(okWidths(b.w, head.length) ? b.w : head.map(() => 1)), rr = needArr(b.rows, "rows חסר");
+        const body = rr.map(r => { if (!Array.isArray(r) || r.length !== head.length) bad("שורת טבלה שמספר תאיה שונה ממספר הכותרות"); return { split: long([r]), cells: r.map((v, i) => tc2(cellParas(lines(v), Object.assign({ size: 18 }, b.lead && i === 0 ? { bold: true, color: SC.dark } : {}), Array.isArray(b.mute) && b.mute.indexOf(i) >= 0), cw[i], b.lead && i === 0 ? { fill: SC.label } : {})) }; });
+        out.push(tbl2(cw, [{ header: true, cells: head.map((h, i) => tc2(t2(one(h), { size: 19, bold: true, color: SC.white, after: 0 }), cw[i], { fill: SC.mid, valign: "center" })) }].concat(body)));
+        out.push(gap2(80));
+      } else bad("סוג בלוק לא מוכר: " + clipT(b.t));
+    });
+    return out;
+  }
   function soraBody(d) {
+    if (d && d.design === 2) return soraBody2(d);
     const out = [], W = CONTENT_W, scale = ws => { const t = ws.reduce((a, c) => a + c, 0); const r = ws.map(x => Math.floor(x * W / t)); r[r.length - 1] += W - r.reduce((a, c) => a + c, 0); return r; };
     const PULL = { pullOpen: true }, T = (text, o) => textParaS(text, Object.assign({}, o, PULL)), HD = text => headingS(text, PULL);
     const lines = (v, o) => sClean(v).split("\n").map(t => Object.assign({ t }, o || {}));
@@ -427,23 +512,28 @@
   async function buildSora(d, m) {
     if (!d || !Array.isArray(d.blocks)) throw new Error("buildSora: חסר מודל מסמך");
     m = m || {};
-    return pack(soraBody(d), [], { docTitle: sClean(d.title), creator: sClean(m.creator) });
+    return pack(soraBody(d), [], { docTitle: sClean(d.title), creator: sClean(m.creator), pageNumbers: d.design === 2 });
   }
 
   // אורז גוף מסמך (מערך XML של פסקאות/טבלאות) + תמונות לקובץ docx
   async function pack(body, imgs, m) {
     m = m || {};
     const NS = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"';
-    const sect = '<w:sectPr><w:pgSz w:w="' + PAGE_W + '" w:h="' + PAGE_H + '"/><w:pgMar w:top="' + MARGIN + '" w:right="' + MARGIN + '" w:bottom="' + MARGIN + '" w:left="' + MARGIN + '" w:header="500" w:footer="500" w:gutter="0"/><w:bidi/></w:sectPr>';
+    const sect = '<w:sectPr>' + (m.pageNumbers === true ? '<w:footerReference w:type="default" r:id="rIdFtr"/>' : "") + '<w:pgSz w:w="' + PAGE_W + '" w:h="' + PAGE_H + '"/><w:pgMar w:top="' + MARGIN + '" w:right="' + MARGIN + '" w:bottom="' + MARGIN + '" w:left="' + MARGIN + '" w:header="500" w:footer="500" w:gutter="0"/><w:bidi/></w:sectPr>';
     const documentXml = '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document ' + NS + "><w:body>" + body.join("") + sect + "</w:body></w:document>";
 
     const zip = new JSZip();
-    zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/></Types>');
+    zip.file("[Content_Types].xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="jpeg" ContentType="image/jpeg"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/><Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/><Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' + (m.pageNumbers === true ? '<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>' : "") + '</Types>');
     zip.file("_rels/.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/package/2006/relationships/metadata/core-properties" Target="docProps/core.xml"/></Relationships>');
     zip.file("docProps/core.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/" xmlns:dcterms="http://purl.org/dc/terms/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"><dc:title>' + esc(m.docTitle || m.title) + '</dc:title><dc:creator>' + esc(m.creator || "") + '</dc:creator><dcterms:created xsi:type="dcterms:W3CDTF">' + new Date().toISOString().replace(/\.\d+Z$/, "Z") + "</dcterms:created></cp:coreProperties>");
     zip.file("word/_rels/document.xml.rels", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-      imgs.map(i => '<Relationship Id="' + i.rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + i.name + '"/>').join("") + "</Relationships>");
+      imgs.map(i => '<Relationship Id="' + i.rid + '" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/' + i.name + '"/>').join("") + (m.pageNumbers === true ? '<Relationship Id="rIdFtr" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="footer1.xml"/>' : "") + "</Relationships>");
     zip.file("word/styles.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:docDefaults><w:rPrDefault><w:rPr>' + FONT + '<w:sz w:val="22"/><w:szCs w:val="22"/><w:lang w:val="en-US" w:eastAsia="en-US" w:bidi="he-IL"/></w:rPr></w:rPrDefault><w:pPrDefault><w:pPr><w:bidi/></w:pPr></w:pPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style></w:styles>');
+    if (m.pageNumbers === true) {   // תחתית: "עמוד X מתוך Y" (שדות PAGE ו-NUMPAGES), בפסקה מימין לשמאל, עם קו עליון דק
+      const fr = (t, rtl) => "<w:r><w:rPr>" + FONT + '<w:color w:val="595959"/><w:sz w:val="17"/><w:szCs w:val="17"/>' + (rtl ? "<w:rtl/>" : "") + "</w:rPr><w:t xml:space=\"preserve\">" + t + "</w:t></w:r>";
+      const fld = ins => '<w:fldSimple w:instr="' + ins + '">' + fr("1", false) + "</w:fldSimple>";
+      zip.file("word/footer1.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:pPr><w:pBdr><w:top w:val="single" w:sz="4" w:space="6" w:color="BFC8D6"/></w:pBdr><w:bidi/><w:jc w:val="center"/></w:pPr>' + fr("עמוד ", true) + fld("PAGE") + fr(" מתוך ", true) + fld("NUMPAGES") + "</w:p></w:ftr>");
+    }
     zip.file("word/document.xml", documentXml);
     imgs.forEach(i => zip.file("word/media/" + i.name, i.bytes));
     return zip.generateAsync({ type: "uint8array", compression: "DEFLATE", mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" });
