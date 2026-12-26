@@ -596,7 +596,7 @@ test("autoDetect: מרחב אווירי — הנחה שמרנית (assume_contro
   x = a(ac); assert.deepEqual([x.controlled, x.modeS, x.airCheckUsed, x.source], [false, false, true, "AIP ישראל, AIRAC 2/26"]); assert.ok(x.checked.includes("controlled") && x.checked.includes("modeS") && !x.assumed.includes("controlled") && !x.assumed.includes("modeS"));
   assert.equal(x.byKey["air.controlled"][0], "לפי AIP ישראל, AIRAC 2/26 ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי.", "לא מבוקר — הניסוח העובדתי");
   assert.ok(!x.byKey["air.controlled"][0].includes("האזור אינו במרחב מבוקר.") && !x.reasons.some(r => r.includes(S.TEXT.airAssumption)), "אין הנחה כשיש בדיקה ואין ניסוח מוחלט");
-  x = a({ controlled: true, modeS: false, ctr: ["Ben-Gurion CTR"], atz: [], tma: [{ name: "TMA דרום" }], lowerFtAgl: 1500, source: "AIP" }); assert.equal(x.controlled, true); assert.ok(x.byKey["air.controlled"][0].includes("CTR: Ben-Gurion CTR") && x.byKey["air.controlled"][0].includes("TMA: TMA דרום") && x.byKey["air.controlled"][0].includes("1,500 רגל AGL"), x.byKey["air.controlled"][0]);
+  x = a({ controlled: true, modeS: false, ctr: ["Ben-Gurion CTR"], atz: [], tma: [{ name: "TMA דרום" }], lowerFtAgl: 1500, source: "AIP" }); assert.equal(x.controlled, true); assert.ok(x.byKey["air.controlled"].join("\n").includes("CTR: Ben-Gurion CTR") && x.byKey["air.controlled"].join("\n").includes("TMA: TMA דרום") && x.byKey["air.controlled"][0].includes("1,500 רגל AGL") && !x.byKey["air.controlled"][0].includes("CTR:"), "שורת הכותרת קצרה; שמות הממצאים בשורות נפרדות: " + x.byKey["air.controlled"].join("|"));
   // סתירה ← הסיווג המחמיר: לא מבוקר אבל נמצאו CTR / ATZ / TMA / מרווח בטיחות / חלופת קרבה
   ["ctr", "atz", "tma", "nearMargin", "proxy"].forEach(k => { x = a(Object.assign({ controlled: false, modeS: false, source: "AIP" }, { [k]: ["X"] })); assert.equal(x.controlled, true, k); assert.ok(x.byKey["air.controlled"][0].includes("סותרים"), k); });
   x = a({ controlled: false, modeS: false, tmz: ["TMZ-1"], source: "AIP" }); assert.equal(x.modeS, true, "tmz שאינו ריק סותר modeS=false ← המחמיר"); assert.equal(x.controlled, false); assert.ok(x.byKey["air.modeS"][0].includes("סותרים"));
@@ -930,11 +930,14 @@ test("docModel: 11 סעיפים ממוספרים, כותרות מדויקות, �
     assert.deepEqual(h, ["1. תיאור הפעילות (ConOps) — Step #1", "2. ערכי ההערכה והבסיס שלהם", "3. ערכים שנקבעו על ידי המפעיל", "4. נפח תפעולי — Flight Geography, Contingency Volume, Ground Risk Buffer", "5. סיכון קרקע (Ground Risk) — Step #2 ו-Step #3", "6. סיכון אווירי (Air Risk) — Steps #4 עד #6", "7. רמת האבטחה והשלמות (SAIL) — Step #7", "8. אזור סמוך ו-Containment — Step #8", "9. יעדי בטיחות תפעוליים (OSO) — Step #9", "10. נהלי חירום", "11. סיכום והצהרה"]);
     assert.equal(d.title, "נוהל סיכונים — הערכת סיכונים לפי SORA 2.5"); assert.ok(d.subtitle.includes("אתר בדיקה") && d.subtitle.includes("05.01.2027"));
     // המסמך נקי לבקרת הטיס: אין תזכורת בראש, אין קטע "הערות המערכת" בסוף ואין אף בלוק note; משפט הבסיס מופיע פעם אחת
-    assert.equal(d.blocks.filter(b => b.note).length, 0, "אין אף בלוק note"); assert.ok(d.blocks[0].t === "p" && d.blocks[0].text.startsWith("מסמך זה נערך בנוסף לבקשה"), d.blocks[0].text);
+    assert.equal(d.blocks.filter(b => b.note).length, 0, "אין אף בלוק note"); assert.equal(d.design, 2, "עיצוב שני"); assert.equal(d.blocks[0].t, "summary", "תיבת סיכום בראש המסמך"); assert.ok(d.blocks[1].t === "p" && d.blocks[1].text.startsWith("מסמך זה נערך בנוסף לבקשה"), d.blocks[1].text);
     assert.equal(d.blocks[d.blocks.length - 1].t, "kv", "המסמך מסתיים בטבלת החתימה, בלי קטע נוסף אחריה"); assert.equal(d.blocks.filter(b => b.pageBreak).length, 0, "אין כותרת בעמוד חדש");
     const all = allText(d); assert.ok(!NOTE_WORDS.test(all), (all.match(/.{20}(למחיקה|תזכורת למבקש|הערות המערכת|לפני השליחה).{20}/s) || [""])[0]); assert.equal(all.split(S.TEXT.docBasis).length - 1, 1, "משפט הבסיס פעם אחת"); assert.ok(!BAD_TEXT.test(all), (all.match(/.{25}(undefined|NaN|\[object|null|Infinity).{25}/s) || [""])[0]);
     d.blocks.forEach(b => {
-      assert.ok(["h", "p", "kv", "table", "list"].includes(b.t), b.t);
+      assert.ok(["h", "p", "kv", "table", "list", "sub", "summary"].includes(b.t), b.t);
+      if (b.t === "h") { assert.ok(b.title && typeof b.title === "string", "לכל כותרת שם"); assert.equal(b.text, (b.num ? b.num + ". " : "") + b.text.replace(/^\d+\.\s+/, "")); assert.ok(!/[.]/.test(b.num || ""), "המספר בלי נקודה"); }
+      if (b.t === "summary") { assert.equal(b.items.length, 5); b.items.forEach(r => { assert.equal(r.length, 2); assert.equal(typeof r[0], "string"); assert.equal(typeof r[1], "string"); }); }
+      if (b.t === "sub") assert.equal(typeof b.text, "string");
       if (b.t === "table") { assert.ok(b.head.length >= 2 && b.rows.length >= 1); b.rows.forEach(r => { assert.equal(r.length, b.head.length); r.forEach(c => assert.equal(typeof c, "string")); }); if (b.w) assert.equal(b.w.length, b.head.length); b.head.forEach(c => assert.equal(typeof c, "string")); }
       if (b.t === "kv") { assert.ok(b.rows.length >= 1); b.rows.forEach(r => { assert.equal(r.length, 2); assert.equal(typeof r[0], "string"); assert.equal(typeof r[1], "string"); }); }
       if (b.t === "p") assert.equal(typeof b.text, "string"); if (b.t === "list") b.items.forEach(x => assert.equal(typeof x, "string"));
@@ -1001,10 +1004,11 @@ test("docModel: ניסוחי אי-הטענה-יתר — נוסח האימות ב
 
 test("docModel: OSO (17 שורות, רוחבי עמודות), OSO#04 \"לפי EASA:\" רק ב-SAIL IV–V, הערת OSO#05 ב-SAIL II, וכל יעד קיים", () => {
   const ioso = (sel) => { const m = same(sel), d = S.docModel(m), t = sec(d, 9).find(b => b.t === "table"); return { m, d, t }; };
-  const iv = ioso({}); assert.equal(iv.m.sail, "IV"); assert.deepEqual(iv.t.head, ["יעד", "תיאור", "חוסן נדרש", "אסמכתא של המפעיל"]); assert.deepEqual(iv.t.w, [1000, 3900, 2100, 2300]); assert.equal(iv.t.rows.length, 17);
+  const iv = ioso({}); assert.equal(iv.m.sail, "IV"); assert.deepEqual(iv.t.head, ["יעד", "תיאור", "חוסן נדרש"]); assert.deepEqual(iv.t.w, [1200, 6000, 2100]); assert.equal(iv.t.rows.length, 17);
   assert.deepEqual(iv.t.rows.map(r => r[0]), REF.OSO.map(r => "OSO#" + String(r[0]).padStart(2, "0")));
   const r4 = iv.t.rows.find(r => r[0] === "OSO#04"); assert.equal(r4[2], "נמוך (Low)\nלפי EASA:\nבינוני (Medium)"); assert.equal(iv.t.rows.filter(r => r[2].includes("לפי EASA")).length, 1); assert.ok(allText(iv.d).includes("לפי EASA"));
-  assert.equal(iv.t.rows[0][3], "____________");
+  assert.ok(iv.t.rows.every(r => r.length === 3), "אין עמודת אסמכתא ריקה"); assert.ok(!allText(iv.d).includes("____") && !allText(iv.d).includes("אסמכתא של המפעיל"), "אין קו ריק לכתיבה");
+  assert.ok(allText(iv.d).includes("האסמכתאות ליעדי הבטיחות מוחזקות אצל המפעיל ויוצגו לפי דרישת הרשות."), "משפט אחד מתחת לטבלה");
   const lv = (t, id) => t.rows.find(r => r[0] === "OSO#" + String(id).padStart(2, "0"))[2], RH = { NR: "לא נדרש", L: "נמוך (Low)", M: "בינוני (Medium)", H: "גבוה (High)" };
   assert.deepEqual(RH, S.ROBUST_HE); REF.OSO.forEach(([id, jarus, easa]) => assert.equal(lv(iv.t, id), RH[jarus[3]] + (easa && easa[3] !== jarus[3] ? "\nלפי EASA:\n" + RH[easa[3]] : ""), "OSO#" + id + " ב-SAIL IV"));
   const ii = ioso({ density: 1 }); assert.equal(ii.m.sail, "II"); assert.ok(!allText(ii.d).includes("לפי EASA")); assert.ok(ii.t.rows.find(r => r[0] === "OSO#05")[1].includes("הערה c"), "הערת OSO#05 ב-SAIL II"); assert.equal(lv(ii.t, 4), "לא נדרש");
@@ -1014,11 +1018,11 @@ test("docModel: OSO (17 שורות, רוחבי עמודות), OSO#04 \"לפי EA
 });
 
 test("docModel: סעיף המרחב האווירי — מה נבדק ומה הונח (בלי הנחות שקטות), מקור הנתונים וחוסר שלמות", () => {
-  const f = fullState(false), air = (ac, over) => { const a = S.autoDetect(f.res, scanOf(340), cfg, ac), sys = S.defaultSel(f.res, a, cfg); const dd = S.docModel(S.buildModel(f.res, { system: sys, pilot: sys, auto: a }, cfg, INFO)); const t6 = allText(sec(dd, 6)); assert.equal(t6.split("בסיס הקביעה").length - 1, 1, "פסקת ההנחות — תוכן הערכת הסיכונים — בגוף סעיף 6, פעם אחת"); return t6; };
-  const s0 = air(undefined); assert.ok(s0.includes("בסיס הקביעה") && s0.includes("נבדקו — סביבת שדה תעופה (OpenStreetMap), אזור עירוני (נגזר מהצפיפות), גובה מעל 500 רגל AGL (מהבקשה)") && s0.includes("לא נבדקו והונחו: מרחב מבוקר (CTR/TMA), Mode-S Veil/TMZ, מרחב B/C/D בסביבת השדה, מרחב אטיפי או מופרד"), s0);
+  const f = fullState(false), air = (ac, over) => { const a = S.autoDetect(f.res, scanOf(340), cfg, ac), sys = S.defaultSel(f.res, a, cfg); const dd = S.docModel(S.buildModel(f.res, { system: sys, pilot: sys, auto: a }, cfg, INFO)); const t6 = allText(sec(dd, 6)); assert.equal(t6.split("ממצאי בדיקת המרחב האווירי").length - 1, 1, "ממצאי הבדיקה — תוכן הערכת הסיכונים — בגוף סעיף 6, פעם אחת"); return t6; };
+  const s0 = air(undefined); assert.ok(s0.includes("נבדקו") && s0.includes("• סביבת שדה תעופה (OpenStreetMap)") && s0.includes("• אזור עירוני (נגזר מהצפיפות)") && s0.includes("• גובה מעל 500 רגל AGL (מהבקשה)") && /לא נבדקו והונחו\n• מרחב מבוקר \(CTR\/TMA\)\n• Mode-S Veil\/TMZ\n• מרחב B\/C\/D בסביבת השדה\n• מרחב אטיפי או מופרד/.test(s0), s0);
   assert.ok(s0.includes(S.TEXT.airAssumption) && !s0.includes("מקור נתוני המרחב האווירי"));
-  const s1 = air({ controlled: true, modeS: false, ctr: ["Herzliya CTR"], source: "AIP ישראל, AIRAC 2/26" }); assert.ok(s1.includes("מקור נתוני המרחב האווירי: AIP ישראל, AIRAC 2/26.") && /נבדקו — [^.]*מרחב מבוקר \(CTR\/TMA\)[^.]*Mode-S Veil\/TMZ/.test(s1) && s1.includes("לא נבדקו והונחו: מרחב אטיפי או מופרד.") && !s1.includes(S.TEXT.airAssumption), s1);
-  const s2 = air({ controlled: false, modeS: false, complete: false, gaps: ["גבולות צבאיים אינם זמינים"], source: "AIP" }); assert.ok(s2.includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה: גבולות צבאיים אינם זמינים."), s2);
+  const s1 = air({ controlled: true, modeS: false, ctr: ["Herzliya CTR"], source: "AIP ישראל, AIRAC 2/26" }); assert.ok(/מקור נתוני המרחב האווירי\nAIP ישראל, AIRAC 2\/26/.test(s1) && /נבדקו\n[\s\S]*• מרחב מבוקר \(CTR\/TMA\)[\s\S]*• Mode-S Veil\/TMZ/.test(s1) && /לא נבדקו והונחו\n• מרחב אטיפי או מופרד(\n|$)/.test(s1) && !s1.includes(S.TEXT.airAssumption), s1);
+  const s2 = air({ controlled: false, modeS: false, complete: false, gaps: ["גבולות צבאיים אינם זמינים"], source: "AIP" }); assert.ok(s2.includes("הנחות והגבלות בנתוני המרחב האווירי") && s2.includes("גבולות צבאיים אינם זמינים."), s2);
     const k = sec(S.docModel(same({})), 6).find(b => b.t === "kv"); assert.equal(k.rows[0][0], "Airspace Encounter Category (AEC)"); assert.equal(k.rows[0][1], "AEC 10 — פעילות עד 500 רגל AGL, מרחב לא מבוקר, מעל אזור כפרי (סביבת ייחוס)");
   assert.ok(k.rows.find(r => r[0] === "TMPR (Step #6)")[1].includes("הפעלה ב-VLOS") && k.rows.find(r => r[0] === "הפחתות אסטרטגיות (Step #5)")[1].includes("גם לא הפחתה בגין VLOS"));
   const rvb = mkRes(NO_AIRPORT, { vlos: false }), kb = sec(S.docModel(S.buildModel(rvb, stateFor(rvb), cfg, INFO)), 6).find(b => b.t === "kv"); assert.equal(kb.rows.find(r => r[0] === "TMPR (Step #6)")[1], "BVLOS: TMPR Low, חוסן Low");
@@ -1056,7 +1060,7 @@ test("docModel: כלי טיס שאינו ברשימה, כמה כלי טיס, ע�
 test("docModel: דטרמיניסטי, אינו משנה את המודל, ומחרוזות עוינות במודל נשארות מחרוזות", () => {
   const { m } = docOf(true), before = JSON.stringify(m), a = JSON.stringify(S.docModel(m)), b = JSON.stringify(S.docModel(m)); assert.equal(a, b); assert.equal(JSON.stringify(m), before);
   const evil = "<script>alert(1)</script>\u202E\u2067 & \"x\" ]]>", f = fullState(true), m2 = S.buildModel(f.res, f.state, cfg, { site: evil, when: evil, purpose: evil, requester: evil, contacts: evil }); const d = S.docModel(m2);
-  assert.ok(d.blocks.every(x => x.t === "h" || x.t === "p" || x.t === "kv" || x.t === "table" || x.t === "list")); assert.ok(d.subtitle.includes("<script>"), "הסינון מתבצע ב-docx.js (sClean + escape), לא כאן");
+  assert.ok(d.blocks.every(x => ["h", "p", "kv", "table", "list", "sub", "summary"].includes(x.t))); assert.ok(d.subtitle.includes("<script>"), "הסינון מתבצע ב-docx.js (sClean + escape), לא כאן");
   const d3 = S.docModel(S.buildModel(f.res, f.state, cfg, undefined)); assert.ok(d3.blocks.length > 20); assert.ok(!BAD_TEXT.test(allText(d3)));
 });
 
@@ -1071,12 +1075,12 @@ const balanced = t => { let dd = 0; for (const ch of t) { if (ch === "\u202A") d
 test("buildSora: קובץ docx תקין (כל החלקים), קלט עוין מוצפן, ללא תגיות גולמיות, הסעיפים והטבלאות במסמך", async () => {
   const evil = "<script>alert(1)</script> & \"x\" 'y' ]]>", f = fullState(true), m = S.buildModel(f.res, f.state, cfg, { site: evil, when: evil, purpose: evil, requester: evil, contacts: evil });
   const bytes = await D.buildSora(S.docModel(m), { creator: evil }), parts = await docxParts(bytes);
-  assert.deepEqual(Object.keys(parts).sort(), ["[Content_Types].xml", "_rels/.rels", "docProps/core.xml", "word/_rels/document.xml.rels", "word/document.xml", "word/styles.xml"].sort());
-  const xml = parts["word/document.xml"]; assert.ok(!xml.includes("<script") && xml.includes("&lt;script&gt;")); assert.ok(!parts["docProps/core.xml"].includes("<script"));
+  assert.deepEqual(Object.keys(parts).sort(), ["[Content_Types].xml", "_rels/.rels", "docProps/core.xml", "word/_rels/document.xml.rels", "word/document.xml", "word/footer1.xml", "word/styles.xml"].sort(), "עיצוב שני: כולל תחתית עם מספור עמודים");
+  const xml = parts["word/document.xml"]; assert.ok(!xml.includes("<script") && xml.includes("&lt;") && xml.includes("alert(1)") && xml.includes("&amp;"), "קלט עוין מוצפן (התווים < > & מוצפנים, אין תגית גולמית)"); assert.ok(!parts["docProps/core.xml"].includes("<script"));
   for (const [n, t] of Object.entries(parts)) { const r = xmllint(t); if (r) assert.equal(r.status, 0, n + "\n" + r.stderr); }
   assert.ok(xml.includes("<w:tbl>") && xml.includes("<w:bidiVisual/>")); assert.ok((xml.match(/<w:tbl>/g) || []).length >= 9, "טבלאות: סעיפים 2, 3, 4, 5, 7, 8, 9, 10 ועוד");
   const text = paras(xml).map(unx).join("\n").replace(/[\u200F\u202A\u202C]/g, "");
-  ["נוהל סיכונים", "1. תיאור הפעילות (ConOps) — Step #1", "2. ערכי ההערכה והבסיס שלהם", "3. ערכים שנקבעו על ידי המפעיל", "OSO#01", "OSO#24", "Flight Geography", "הצהרת אחריות שאושרה על ידי המפעיל", cfg.sora.override_declaration.text, "05.01.2027 10:30", S.TEXT.docBasis].forEach(t => assert.ok(text.includes(t), t));
+  ["נוהל סיכונים", "תיאור הפעילות (ConOps)", "שלב 1", "ערכי ההערכה והבסיס שלהם", "ערכים שנקבעו על ידי המפעיל", "OSO#01", "OSO#24", "Flight Geography", "הצהרת אחריות שאושרה על ידי המפעיל", cfg.sora.override_declaration.text, "05.01.2027 10:30", S.TEXT.docBasis].forEach(t => assert.ok(text.includes(t), t));
   assert.ok(!/undefined|NaN|\[object/.test(text)); assert.ok(!NOTE_WORDS.test(text) && !text.includes(S.VERIFY), "בקובץ ה-Word אין הערות למבקש או תזכורת למחיקה");
   assert.ok(/<w:keepNext\/>/.test(xml), "כותרות וכיתובי טבלה צמודים לתוכן");
   await assert.rejects(() => D.buildSora(null), /חסר מודל/); await assert.rejects(() => D.buildSora({ title: "x" }), /חסר מודל/); await assert.rejects(() => D.buildSora({ blocks: "x" }), /חסר מודל/);
@@ -1265,8 +1269,8 @@ test("docModel: סעיפים 4–8 ו-11 מול מילולי — בסיס CV, ה
   const rt = mkRes({ R: 100, area: { kind: "route", pts, halfWidth: 100, lengthM: 10255 }, airfields: afs }, { heightM: 152.4, vlos: false, aircraft: [RTK.name, PRO.name] });
   const { m, d } = planFixture(rt, {});
   assert.deepEqual(m.airfields.map(a => [a.name, a.d]), [["שדה א", 5900], ["LLBG", 4900], ["", 1400], ["קרוב מהקצה", 0], ["חמישי", 8901]], "5 הראשונים, מרחק מקצה האזור (d − R), לא שלילי; שם ← icao");
-  const s6 = sec(d, 6), af = s6[s6.length - 1];
-  assert.equal(af.text, "שדות ומנחתים בקרבת האזור (OpenStreetMap; מרחק מקצה האזור): שדה א (5900 מ׳); LLBG (4900 מ׳); ללא שם (1400 מ׳); קרוב מהקצה (0 מ׳); חמישי (8901 מ׳).");
+  const s6 = sec(d, 6), afRow = s6.filter(b => b.t === "kv").reduce((a, b) => a.concat(b.rows), []).find(r => r[0].startsWith("שדות ומנחתים בקרבת האזור"));
+  assert.equal(afRow[0], "שדות ומנחתים בקרבת האזור (OpenStreetMap; מרחק מקצה האזור)"); assert.equal(afRow[1], "• שדה א — 5.9 ק״מ\n• LLBG — 4.9 ק״מ\n• ללא שם — 1.4 ק״מ\n• קרוב מהקצה — 0.0 ק״מ\n• חמישי — 8.9 ק״מ", "שורה לכל שדה, מרחק בק״מ מקצה האזור");
   assert.ok(!allText(d).includes("שישי") && !allText(d).includes("שביעי"), "רק 5 שדות מודפסים");
   // סעיף 7: טבלת SAIL ורוחבי עמודות; הכלי המכריע
   const s7 = sec(d, 7), t7 = s7.find(b => b.t === "table");
@@ -1285,7 +1289,7 @@ test("docModel: סעיפים 4–8 ו-11 מול מילולי — בסיס CV, ה
   tablesOk(d);
   // VLOS עם כלי יחיד: אותה בדיקה על המקרה הפשוט (GRC סופי 7 — של הכלי היחיד)
   const v = docOf(false); assert.equal(sec(v.d, 11).find(b => b.t === "list").items[2], "GRC סופי (הגבוה מבין כלי הטיס): 7; ARC שיורי: D; SAIL VI."); assert.equal(sec(v.d, 7).slice(-1)[0].text, "ה-SAIL המכריע (הגבוה מבין כלי הטיס): SAIL VI — כלי הטיס: DJI Matrice 350 RTK. יעדי הבטיחות (OSO) וה-Containment נקבעים לפיו.");
-  assert.equal(sec(v.d, 6).slice(-1)[0].text, "שדות ומנחתים בקרבת האזור (OpenStreetMap; מרחק מקצה האזור): הרצליה (2300 מ׳).");
+  assert.equal(sec(v.d, 6).filter(b => b.t === "kv").reduce((a, b) => a.concat(b.rows), []).find(r => r[0].startsWith("שדות ומנחתים"))[1], "• הרצליה — 2.3 ק״מ");
 });
 
 test("autoDetect: מפתח assume_controlled חסר / לא-בוליאני + airCheck חסר או בצורה לא תקינה ← מרחב מבוקר ו-Mode-S מונחים (שמרני) עם הערה; רק false מפורש מכבה את ההנחה (מוטנט: assume = cfg.assume_controlled === true)", () => {
@@ -1350,7 +1354,7 @@ test("airCheck.controlled === null (מחוץ לכיסוי / נתונים חסר�
   // במסמך: ההסתייגות "אינדיקציה, לא אישור" מופיעה בסעיף 6 כשהמרחב נבדק (ולא כשהוא הונח)
   const dchk = planFixture(r0, {}, { ac: { controlled: false, modeS: false, source: "AIP בדיקה" } }).d, dass = planFixture(r0, {}, { ac: null }).d;
   assert.ok(allText(sec(dchk, 6)).includes("מרחב מבוקר (CTR/TMA) (לפי נתוני AIP הדיגיטליים וקרבת שדות תעופה ב-OpenStreetMap)"), "מקור הבדיקה בנבדק (בגוף סעיף 6)");
-  assert.ok(!allText(sec(dass, 6)).includes("לפי נתוני AIP הדיגיטליים") && allText(sec(dass, 6)).includes("לא נבדקו והונחו: מרחב מבוקר (CTR/TMA)"), "בהנחה — אין ניסוח של בדיקה");
+  assert.ok(!allText(sec(dass, 6)).includes("לפי נתוני AIP הדיגיטליים") && /לא נבדקו והונחו\n• מרחב מבוקר \(CTR\/TMA\)/.test(allText(sec(dass, 6))), "בהנחה — אין ניסוח של בדיקה");
 });
 
 /* ---------- docx.js: מצב גלובלי, עיצוב, אימות ותווים (סבב התיקונים) ---------- */
@@ -1382,10 +1386,10 @@ test("buildSora: עיצוב — אין קטע צבעוני ואין תזכורת
   const bx = (await docxParts(await D.buildSora(blocked)))["word/document.xml"], nx = (await docxParts(await D.buildSora(nf)))["word/document.xml"];
   // גרסה אחת נקייה: בלי רקע צהוב, מסגרת כתומה, כותרת אדומה בעמוד חדש, שורת תזכורת או אזהרות מערכת — גם במסמך חסום וגם כשה-Containment מחוץ לטבלה
   for (const [n, x] of [["חסום", bx], ["X", nx]]) {
-    assert.ok(!/w:fill="FFF2CC"|<w:color w:val="(B00020|7C2D12)"\/>|<w:pageBreakBefore\/>|<w:pBdr>/.test(x), n + ": אין עיצוב של הערות מערכת");
+    assert.ok(!/w:fill="FFF2CC"|<w:color w:val="(B00020|7C2D12)"\/>|<w:pageBreakBefore\/>|<w:pBdr><w:top/.test(x), n + ": אין עיצוב של הערות מערכת (בלי מסגרת סביב פסקה; קו תחתון לכותרת המסמך מותר)");
     const t = paras(x).map(unx).join("\n"); assert.ok(!NOTE_WORDS.test(t) && !/• אזהרה — /.test(t), n + ": אין תזכורת, קטע הערות או אזהרות");
   }
-  assert.ok(pxml(bx, "1. תיאור")[0] && !/B00020|FFF2CC/.test(pxml(bx, "1. תיאור")[0]), "גוף המסמך לא צבוע");
+  assert.ok(pxml(bx, "תיאור הפעילות")[0] && !/B00020|FFF2CC/.test(pxml(bx, "תיאור הפעילות")[0]), "גוף המסמך לא צבוע");
   assert.ok(bx.indexOf("סיכום והצהרה") >= 0 && bx.lastIndexOf("חתימה") > bx.indexOf("סיכום והצהרה"), "המסמך מסתיים בסעיף 11 והחתימה, בלי קטע נוסף");
   // פסקה רגילה: בלי bold ובלי color; גודל 20 כברירת מחדל; keepNext רק כש-keep
   const d = { title: "כותרת", blocks: [{ t: "p", text: "רגיל", size: 19, keep: true }, { t: "p", text: "ללא" }, { t: "p", text: "צבעוני", color: "ff0000", bold: true }, { t: "h", text: "סעיף" }, { t: "p", text: "אחרון", keep: false }] };
@@ -1395,8 +1399,10 @@ test("buildSora: עיצוב — אין קטע צבעוני ואין תזכורת
   assert.ok(/<w:color w:val="FF0000"\/>/.test(R(P("צבעוני"))) && /<w:b\/>/.test(R(P("צבעוני"))), "צבע באותיות קטנות מנורמל לגדולות"); assert.ok(P("סעיף").includes("<w:keepNext/>"), "כותרת"); assert.ok(!P("אחרון").includes("<w:keepNext/>"));
   assert.equal((x.match(/<w:keepNext\/>/g) || []).length, 2, "keepNext בדיוק לפסקת keep ולכותרת");
   // בכל מסמך SORA: keepNext מופיע בכל כותרת סעיף וכל כותרות המסמך — ורק שם (לא בתאי טבלה)
-  const sx = (await docxParts(await D.buildSora(S.docModel(docOf(false).m))))["word/document.xml"], knP = (sx.match(/<w:p><w:pPr><w:keepNext\/>/g) || []).length, heads = S.docModel(docOf(false).m).blocks.filter(b => b.t === "h" || (b.t === "p" && b.keep)).length;
-  assert.equal(knP, heads, "keepNext = כותרות סעיף + פסקאות keep"); assert.equal((sx.match(/<w:keepNext\/>/g) || []).length, heads);
+  // עיצוב שני: כותרת סעיף = פס בן 2–3 תאים (מספר / שם / שלב), בכל תא פסקה עם keepNext; כותרת משנה — keepNext; פסקת keep — keepNext
+  const dd2 = S.docModel(docOf(false).m), sx = (await docxParts(await D.buildSora(dd2)))["word/document.xml"], knP = (sx.match(/<w:p><w:pPr><w:keepNext\/>/g) || []).length;
+  const want = dd2.blocks.reduce((n, b) => n + (b.t === "h" ? 1 + (b.num ? 1 : 0) + (b.tag ? 1 : 0) + (b.sub ? 1 : 0) : b.t === "sub" || (b.t === "p" && b.keep) ? 1 : 0), 0);
+  assert.equal(knP, want, "keepNext = תאי כותרת הסעיף + כותרות משנה + פסקאות keep"); assert.equal((sx.match(/<w:keepNext\/>/g) || []).length, want);
 });
 
 test("buildSora: אימות עיצוב — צבע /^[0-9A-Fa-f]{6}$/ וגודל שלם 8–96 ; הזרקת XML נדחית ולא נכתבת; גבולות תקפים (מוטנט: בלי אימות)", async () => {
@@ -1816,8 +1822,8 @@ test("autoDetect: airCheck עם gaps לא ריקים והשדה complete:true �
   x = a({ complete: true, gaps: ["פער א", "פער ב"] }); assert.ok(x.byKey["air.controlled"].some(r => r.includes("אינה שלמה: פער א; פער ב")));
   x = a({ complete: false }); assert.ok(x.byKey["air.controlled"].includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה.")); assert.deepEqual(x.gaps, []);
   [{ complete: true }, { complete: true, gaps: [] }, { complete: null }, {}].forEach((o, i) => assert.ok(!a(o).byKey["air.controlled"].some(r => r.includes("אינה שלמה")), "שלם " + i));
-  // במסמך: השורה "בדיקת המרחב האווירי שהתקבלה אינה שלמה: <פער>" בסעיף 6, גם כש-complete:true
-  const dm = planFixture(res, {}, { ac: { controlled: false, modeS: false, source: "AIP בדיקה", complete: true, gaps: ["גבולות צבאיים אינם זמינים"] } }), t6 = allText(sec(dm.d, 6)); assert.ok(t6.includes("בדיקת המרחב האווירי שהתקבלה אינה שלמה: גבולות צבאיים אינם זמינים."), t6);
+  // במסמך: הפער ברשימת "הנחות והגבלות בנתוני המרחב האווירי" בסעיף 6, גם כש-complete:true
+  const dm = planFixture(res, {}, { ac: { controlled: false, modeS: false, source: "AIP בדיקה", complete: true, gaps: ["גבולות צבאיים אינם זמינים"] } }), t6 = allText(sec(dm.d, 6)); assert.ok(t6.includes("הנחות והגבלות בנתוני המרחב האווירי") && t6.includes("גבולות צבאיים אינם זמינים."), t6);
   assert.ok(!allText(sec(planFixture(res, {}, { ac: { controlled: false, modeS: false, source: "AIP בדיקה", complete: true } }).d, 6)).includes("אינה שלמה"));
 });
 
@@ -2061,14 +2067,14 @@ test("נימוק מרחב אווירי ארוך (שלושה פערים קבוע�
   const { m } = longModel(); const rs = airReason(m, "air.controlled"); const joined = rs.join("\n"); assert.ok(joined.length > 600, "אורך אמיתי: " + joined.length);
   const gapRsn = rs.find(r => r.includes("אינה שלמה")); assert.ok(gapRsn, rs.join("|")); for (const g of GAPS3) assert.ok(gapRsn.includes(g.replace(/[.;,:\s]+$/, "")), "הפער במלואו: " + g.slice(0, 30));
   assert.ok(/אינה שלמה: .*\.$/.test(gapRsn), "הנימוק מסתיים במשפט שלם: " + gapRsn.slice(-60)); noBadPunct(gapRsn, "מסך");
-  const d = S.docModel(m); const cell = docRow(d, "מרחב אווירי מבוקר")[2]; assert.equal(cell, joined, "הטקסט במסמך זהה לזה שבמסך (מאוחד בשורות)"); noBadPunct(cell, "Word");
-  for (const g of GAPS3) assert.ok(cell.includes(g.replace(/[.;,:\s]+$/, "")), "Word: הפער במלואו"); assert.ok(!cell.endsWith("…"), "לא נקטע");
-  assert.ok(cell.length < 2900 && cell.length > 500, "אורך: " + cell.length);
+  const d = S.docModel(m); const cell = docRow(d, "מרחב אווירי מבוקר")[2]; assert.equal(cell, "• " + rs[0] + "\n• הפירוט — בסעיף 6 (ממצאי בדיקת המרחב האווירי).", "בסעיף 2 שורת הכותרת והפניה; הפירוט בסעיף 6"); noBadPunct(cell, "Word");
+  const items = sec(d, 6).find(b => b.t === "list").items; noBadPunct(items.join("\n"), "Word"); for (const g of GAPS3) assert.ok(items.some(x => x.includes(g.replace(/[.;,:\s]+$/, ""))), "Word: הפער במלואו"); assert.ok(items.every(x => !x.endsWith("…") && /[^.]\.$/.test(x)), "כל פער במשפט אחד שלם");
+  const kvRow = sec(d, 6).filter(b => b.t === "kv").reduce((a, b) => a.concat(b.rows), []).find(r => r[0] === "מרחב מבוקר (CTR/TMA)"); assert.equal(kvRow[1], rs.filter(x => !/אינה שלמה/.test(x)).map(x => "• " + x).join("\n"), "ממצאי הבדיקה בסעיף 6 זהים למסך (בלי שורת הפערים — היא ברשימה נפרדת)");
 });
 test("נימוק מרחב אווירי: בלי כפילות '.;' גם כשפער מסתיים בנקודה / נקודה-פסיק / נקודתיים; ובסעיף 6 הפסקה מסתיימת בנקודה אחת", () => {
   const ac = Object.assign(clone(longAirCheck), { gaps: ["פער א.", "פער ב;", "פער ג:", "פער ד", "פער ה. ", "פער ו ,"] }); const r = mkRes(NO_AIRPORT), m = S.buildModel(r, stateFor(r, {}, { declaration: DECL() }, cfg, ac), cfg, INFO);
   const g = airReason(m, "air.controlled").find(x => x.includes("אינה שלמה")); assert.ok(g.includes("פער א; פער ב; פער ג; פער ד; פער ה; פער ו"), g); noBadPunct(g, "פערים");
-  const d = S.docModel(m); const p6 = allText(sec(d, 6)).split("\n").find(x => /^בסיס הקביעה/.test(x)); assert.ok(p6, "פסקת 'מה נבדק' בגוף סעיף 6"); noBadPunct(p6, "סעיף 6"); assert.ok(p6.includes("פער א; פער ב; פער ג; פער ד; פער ה; פער ו"), p6.slice(-200)); assert.ok(/[^.]\.$/.test(p6), "נקודה אחת בסוף: " + p6.slice(-40));
+  const d = S.docModel(m); const items = sec(d, 6).find(b => b.t === "list").items; assert.deepEqual(items, ["פער א.", "פער ב.", "פער ג.", "פער ד.", "פער ה.", "פער ו."], "כל פער בשורה משלו ובנקודה אחת"); noBadPunct(items.join("\n"), "סעיף 6");
 });
 test("נימוק ארוך באמת (עשרה פערים של 300 תווים — מעל התקרה): נחתך בגבול פער / מילה עם '…', לא באמצע מילה; מסך ו-Word זהים; מתחת ל-3000 של docx", () => {
   const gaps = Array.from({ length: 10 }, (_, i) => ("פער מספר " + i + " בבדיקת המרחב האווירי: " + "מגבלה שלא נבדקה ויש לאמת אותה מול הרשות ").repeat(6).slice(0, 290).trim() + "."); assert.ok(gaps.every(g => g.length > 250 && g.length <= 300 && g.endsWith(".")));
@@ -2077,7 +2083,8 @@ test("נימוק ארוך באמת (עשרה פערים של 300 תווים — 
   const scr = airReason(m, "air.controlled").find(x => x.includes("אינה שלמה")); assert.ok(scr.length <= 2900 && scr.endsWith("…"), "מסך: " + scr.length + " | " + scr.slice(-40));
   const body = scr.slice(0, -1), pre = "בדיקת המרחב האווירי שהתקבלה אינה שלמה: ", rest = body.slice(pre.length); assert.ok(body.startsWith(pre) && full.startsWith(rest), "תחילית אמיתית של הנימוק (בלי שיבוש פנימי)");
   assert.equal(full.charAt(rest.length), ";", "החיתוך בגבול פער שלם (סוף משפט עדיף על סוף מילה): …" + rest.slice(-15) + "|" + full.slice(rest.length, rest.length + 10)); assert.ok(gaps.map(g => g.replace(/[.;,:\s]+$/, "")).some(g => rest.endsWith(g)), "הנימוק מסתיים בפער שלם"); assert.ok(!/[;,:\s]…$/.test(scr), "בלי פיסוק לפני ה-'…'");
-  const cell = docRow(S.docModel(m), "מרחב אווירי מבוקר")[2]; assert.ok(cell.length <= 2900 && cell.endsWith("…"), "Word: " + cell.length); assert.ok(cell.startsWith(airReason(m, "air.controlled")[0].slice(0, 30)));
+  const dm8 = S.docModel(m), cell = docRow(dm8, "מרחב אווירי מבוקר")[2]; assert.ok(cell.length < 400, "בסעיף 2 רק שורת הכותרת והפניה: " + cell.length); assert.ok(cell.startsWith("• " + airReason(m, "air.controlled")[0].slice(0, 30)));
+  const items8 = sec(dm8, 6).find(b => b.t === "list").items; assert.equal(items8.length, 10, "עשרת הפערים ברשימה, כל אחד בשורה משלו"); assert.ok(items8.every(x => x.length <= 301 && x.endsWith(".") && !x.endsWith("…")), "אף פער לא נקטע באמצע");
   const d = S.docModel(m); const bytes = D.buildSora(d); assert.ok(bytes, "ה-Word נבנה"); assert.ok(strings(d).every(x => x.length <= 3000), "אף מחרוזת לא מגיעה לתקרת docx (3000)");
 });
 test("נימוק מרחב אווירי אמיתי (data/airspace.json + airspace.js): הנימוק לא נקטע באמצע מילה, בלי '.;' / '..', מסך = Word", () => {
@@ -2085,7 +2092,8 @@ test("נימוק מרחב אווירי אמיתי (data/airspace.json + airspace
   const ac = A.check({ area: { kind: "circle", lat: 32.1, lon: 34.8, R: 200 }, heightM: 80, airfields: r.airfields }, data, { nowMs: Date.now() }); assert.ok(ac && Array.isArray(ac.gaps) && ac.gaps.length >= 3, "הפערים הקבועים מגיעים מהנתונים");
   const m = S.buildModel(r, stateFor(r, {}, { declaration: DECL() }, cfg, ac), cfg, INFO), rs = airReason(m, "air.controlled"), joined = rs.join("\n"); const gapRsn = rs.find(x => x.includes("אינה שלמה")); assert.ok(gapRsn && gapRsn.length > 500, "הנימוק האמיתי ארוך מ-500 (נחתך בעבר): " + (gapRsn || "").length);
   for (const g of ac.gaps) assert.ok(gapRsn.includes(g.replace(/[.;,:\s]+$/, "")), "הפער במלואו"); noBadPunct(joined, "מסך");
-  const cell = docRow(S.docModel(m), "מרחב אווירי מבוקר")[2]; assert.equal(cell, joined); noBadPunct(cell, "Word"); assert.ok(/אינה שלמה: .*\.$/.test(cell), cell.slice(-60)); assert.ok(!cell.endsWith("…"), "הנימוק האמיתי לא נקטע");
+  const d9 = S.docModel(m), cell = docRow(d9, "מרחב אווירי מבוקר")[2]; assert.equal(cell, "• " + rs[0] + "\n• הפירוט — בסעיף 6 (ממצאי בדיקת המרחב האווירי).");
+  const items9 = sec(d9, 6).find(b => b.t === "list").items; for (const g of ac.gaps) assert.ok(items9.some(x => x.includes(g.replace(/[.;,:\s]+$/, ""))), "הפער במלואו בסעיף 6"); noBadPunct(items9.join("\n"), "Word"); assert.ok(items9.every(x => /[^.]\.$/.test(x) && !x.endsWith("…")), "הנימוק האמיתי לא נקטע");
 });
 test("ספירה ביחיד / ברבים: מבנה אחד / ישוב אחד / מקום התקהלות אחד / ערך אחד ששונה (מסך ו-Word)", () => {
   const r = mkRes(NO_AIRPORT), d1 = detect(r, scanOf(1), cfg, AIRFREE), dn = detect(r, scanOf(340), cfg, AIRFREE);
@@ -2128,4 +2136,70 @@ test("הקובץ זהה בכל מקום: docModel + buildSora דטרמיניסט
   const a = docOf(true), b = docOf(true); assert.deepEqual(a.d, b.d, "אותו מודל");
   const x1 = (await docxParts(await D.buildSora(a.d)))["word/document.xml"], x2 = (await docxParts(await D.buildSora(b.d)))["word/document.xml"]; assert.equal(x1, x2, "אותו document.xml");
   assert.ok(!a.d.blocks.some(blk => blk.note), "אין note");
+});
+
+/* ---------- עיצוב שני של נוהל הסיכונים (design: 2): כותרות בפס, נקודות, תחתית, כיווניות ---------- */
+const D2 = (blocks, extra) => Object.assign({ design: 2, title: "כותרת", blocks }, extra || {});
+const build2 = async d => { const parts = await docxParts(await D.buildSora(d)); return { parts, xml: parts["word/document.xml"] }; };
+const plain = t => unx(t).replace(/[\u200F\u202A\u202C]/g, "");
+
+test("design 2: כותרת סעיף היא פס בן שלושה תאים — מספר, שם, שלב — והמספר לא נדבק לטקסט (בלי \"7.\" בפסקה אחת עם העברית)", async () => {
+  const { xml } = await build2(D2([{ t: "h", text: "7. רמת האבטחה והשלמות (SAIL) — Step #7", num: "7", title: "רמת האבטחה והשלמות (SAIL)", tag: "שלב 7" }]));
+  const ps = paras(xml).map(plain).filter(Boolean); assert.deepEqual(ps, ["כותרת", "7", "רמת האבטחה והשלמות (SAIL)", "שלב 7"], "מספר / שם / שלב — כל אחד בפסקה משלו");
+  assert.ok(!ps.some(x => /^7\.\s/.test(x)), "אין \"7. \" בראש פסקה"); assert.equal((xml.match(/<w:tbl>/g) || []).length, 1, "הפס הוא טבלה אחת"); assert.equal((xml.match(/<w:tc>/g) || []).length, 3, "שלושה תאים");
+  assert.ok(/w:fill="1F3864"/.test(xml) && /w:fill="E8EEF7"/.test(xml), "תא המספר כחול כהה ושאר הפס בהיר");
+  const two = (await build2(D2([{ t: "h", text: "תיאור" }]))).xml; assert.equal((two.match(/<w:tc>/g) || []).length, 1, "בלי מספר ובלי שלב — תא אחד");
+  const sub = (await build2(D2([{ t: "h", text: "4. נפח", num: "4", title: "נפח תפעולי", sub: "Flight Geography · Contingency Volume" }]))).xml; assert.ok(paras(sub).map(plain).includes("Flight Geography · Contingency Volume"), "שורת משנה בתוך תא השם");
+});
+
+test("design 2: שורה שנפתחת ב'• ' היא נקודה עם כניסה תלויה (w:left + w:hanging) ובלי '• ' כפול; שאר השורות פסקאות רגילות", async () => {
+  const { xml } = await build2(D2([{ t: "kv", rows: [["תווית", "שורה רגילה\n• נקודה א\n• נקודה ב"]] }, { t: "list", items: ["פריט"] }]));
+  const ps = paras(xml).map(plain); assert.ok(ps.includes("•  נקודה א") && ps.includes("•  נקודה ב") && ps.includes("•  פריט") && ps.includes("שורה רגילה"), ps.join("|"));
+  assert.equal((xml.match(/<w:ind w:left="\d+" w:hanging="\d+"\/>/g) || []).length, 3, "כניסה תלויה לכל נקודה (ולא לשורה הרגילה)");
+  assert.ok(!ps.some(x => /•\s+•/.test(x)), "בלי נקודה כפולה");
+});
+
+test("design 2: תחתית עם 'עמוד X מתוך Y' (שדות PAGE ו-NUMPAGES) — חלק, קשר וסוג תוכן; footerReference ראשון ב-sectPr; XML תקין. בלי design 2 — אין תחתית", async () => {
+  const { parts, xml } = await build2(D2([{ t: "p", text: "x" }]));
+  const ft = parts["word/footer1.xml"]; assert.ok(ft && ft.includes('w:instr="PAGE"') && ft.includes('w:instr="NUMPAGES"') && plain(paras(ft)[0]).startsWith("עמוד "), ft);
+  assert.ok(parts["word/_rels/document.xml.rels"].includes('Id="rIdFtr"') && parts["word/_rels/document.xml.rels"].includes("relationships/footer"));
+  assert.ok(parts["[Content_Types].xml"].includes('PartName="/word/footer1.xml"'));
+  assert.ok(/<w:sectPr><w:footerReference w:type="default" r:id="rIdFtr"\/><w:pgSz/.test(xml), "footerReference ראשון ב-sectPr");
+  for (const [n, t] of Object.entries(parts)) { const r = xmllint(t); if (r) assert.equal(r.status, 0, n + "\n" + r.stderr); }
+  const old = await docxParts(await D.buildSora({ title: "t", blocks: [{ t: "p", text: "x" }] })); assert.ok(!old["word/footer1.xml"] && !old["word/_rels/document.xml.rels"].includes("rIdFtr") && !old["word/document.xml"].includes("footerReference"), "המסמך הישן (טופס התיאום) ללא תחתית — בייט-בבייט כמקודם");
+});
+
+test("design 2: כיווניות — כל אסימון לטיני/מספרי ריצה אחת: LRE/PDF מאוזנים, RLM אחרי כל אסימון, מספר נקי ללא סימוני כיוון, יחידות ('1,000 מ׳') נשארות צמודות למספר", async () => {
+  const { xml } = await build2(D2([{ t: "p", text: "במרווח הבטיחות (1,000 מ׳) מקצה האזור: Ben-Gurion TMA - Northern Beach Sector — 236 מ׳; גובה 2,500 רגל AMSL; AIRAC 2/26 (26.11.2026)." }, { t: "h", text: "7. SAIL", num: "7", title: "רמת האבטחה והשלמות (SAIL)", tag: "שלב 7" }]));
+  const runs = [...xml.matchAll(/<w:r><w:rPr>([\s\S]*?)<\/w:rPr><w:t xml:space="preserve">([\s\S]*?)<\/w:t><\/w:r>/g)].map(m => ({ rtl: m[1].includes("<w:rtl/>"), t: m[2] }));
+  assert.equal(runs.join("").split("\u202A").length, runs.join("").split("\u202C").length, "LRE ו-PDF מאוזנים");
+  const num = runs.find(r => r.t === "1,000"); assert.ok(num && !num.rtl, "מספר נקי: ריצה נפרדת בלי w:rtl ובלי סימוני כיוון");
+  const latin = runs.find(r => r.t.includes("Ben-Gurion TMA - Northern Beach Sector")); assert.ok(latin && !latin.rtl && latin.t.endsWith("\u200F"), "מונח באנגלית: ריצה אחת, בלי w:rtl, ו-RLM אחריה");
+  const rtlText = runs.filter(r => r.rtl).map(r => r.t).join(""); assert.ok(rtlText.includes(" מ׳)") || rtlText.includes("מ׳"), "היחידה בעברית (ריצת RTL)");
+  assert.ok(runs.every(r => !r.rtl || !/[A-Za-z]/.test(r.t.replace(/[\u200F\u202A\u202C]/g, ""))), "בריצת RTL אין אותיות לטיניות");
+});
+
+test("design 2: אימות מחמיר — summary / סוג בלוק / שורת טבלה פגומים נדחים; צבע וגודל נבדקים כמו קודם; קלט עוין לא נכתב כ-XML גולמי", async () => {
+  for (const b of [{ t: "summary", items: "x" }, { t: "summary", items: [["a"]] }, { t: "nope" }, { t: "table", head: [], rows: [] }, { t: "table", head: ["a", "b"], rows: [["1"]] }, { t: "p", text: "x", color: "red\"/><w:evil" }, { t: "p", text: "x", size: 2 }, null])
+    await assert.rejects(() => D.buildSora(D2([b])), /buildSora/, JSON.stringify(b));
+  const evil = "<w:evil/>&\"'\u202E\u0000", { xml } = await build2(D2([{ t: "h", text: evil, title: evil, num: evil, tag: evil, sub: evil }, { t: "summary", items: [[evil, evil]] }, { t: "sub", text: evil }, { t: "kv", rows: [[evil, "• " + evil]] }]));
+  assert.ok(!xml.includes("<w:evil") && !/[\u202E\u0000]/.test(xml), "בלי תג גולמי ובלי תווי כיוון/שליטה");
+  const e = await build2(D2([{ t: "summary", items: [] }, { t: "kv", rows: [] }])); assert.ok(!e.xml.includes("<w:tbl>"), "טבלה בלי פריטים אינה נכתבת");
+});
+
+test("design 2: טבלה — כותרת כחולה חוזרת (tblHeader), עמודת תוויות מוצללת (lead), mute — שורות מתחת לראשונה קטנות ואפורות; שורה ארוכה מאוד רשאית להישבר", async () => {
+  const long = "א".repeat(800), { xml } = await build2(D2([{ t: "table", head: ["נושא", "ערך"], rows: [["שורה", "קצר\nSecond line"], ["ארוכה", long]], w: [1, 2], lead: true, mute: [1] }]));
+  assert.ok(xml.includes("<w:tblHeader/>") && /w:fill="2F5597"/.test(xml) && /w:fill="F3F6FA"/.test(xml), "כותרת כחולה ותוויות מוצללות");
+  assert.ok(/<w:color w:val="595959"\/><w:sz w:val="16"\/>/.test(xml), "שורה שנייה בעמודת mute: קטנה (8pt) ואפורה");
+  const trs = xml.match(/<w:tr>[\s\S]*?<\/w:tr>/g); assert.ok(trs[1].includes("<w:cantSplit/>") && !trs[2].includes("<w:cantSplit/>"), "שורה קצרה לא נשברת בין עמודים; שורה של מעל 700 תווים כן");
+  const widths = [...xml.matchAll(/<w:gridCol w:w="(\d+)"\/>/g)].map(m => +m[1]); assert.equal(widths.reduce((a, c) => a + c, 0), 9906, "רוחבי העמודות מסתכמים לרוחב הדף");
+});
+
+test("מסמך נוהל הסיכונים האמיתי (docModel) בעיצוב שני: אין \"N. \" בראש פסקה, כל 11 הסעיפים כפסים, תיבת סיכום בראש, אין קו ריק לכתיבה, ו-XML תקין", async () => {
+  const { xml, parts } = await build2(S.docModel(docOf(true).m)), ps = paras(xml).map(plain);
+  assert.ok(!ps.some(x => /^\d{1,2}\.\s/.test(x)), "אין פסקה שנפתחת במספר סעיף עם נקודה: " + ps.filter(x => /^\d{1,2}\.\s/.test(x)).join("|"));
+  for (let n = 1; n <= 11; n++) assert.ok(ps.includes(String(n)), "פס לסעיף " + n);
+  assert.ok(ps.includes("רמת אבטחה (SAIL)") && ps.includes("Containment נדרש") && ps.includes("סוג הפעלה"), "תיבת הסיכום");
+  assert.ok(!xml.includes("____") && !ps.includes("אסמכתא של המפעיל"), "אין עמודת אסמכתא ריקה"); assert.ok(ps.includes("האסמכתאות ליעדי הבטיחות מוחזקות אצל המפעיל ויוצגו לפי דרישת הרשות."));
+  for (const [n, t] of Object.entries(parts)) { const r = xmllint(t); if (r) assert.equal(r.status, 0, n + "\n" + r.stderr); }
 });

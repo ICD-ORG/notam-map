@@ -640,7 +640,9 @@
       const conflict = ac.controlled === false && hits.length > 0;
       controlled = ac.controlled || conflict; checked.push("controlled");
       // "לא מבוקר" אינו אישור: הנתונים הרשמיים הדיגיטליים חלקיים (גבולות צבאיים אינם זמינים) וקרבת שדה נבדקת לפי OpenStreetMap — המשפט מנוסח כאינדיקציה בלבד
-      by["air.controlled"] = [controlled ? "נבדק מול " + src + ": האזור נמצא במרחב מבוקר" + hits.map(h => " — " + h[0] + ": " + h[1].join(", ")).join("") + (ac.lowerFtAgl != null ? "; הרצפה: " + Math.round(ac.lowerFtAgl).toLocaleString("en-US") + " רגל AGL" : "") + (conflict ? " (נתוני הבדיקה סותרים — הוחל הסיווג המחמיר)" : "") + "." : "לפי " + src + " ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי."].concat(ac.reasons);
+      // שורת הכותרת קצרה; פירוט הממצאים (באיזה מרחב האזור, מה קרוב אליו, שדות תעופה) בשורות נפרדות — ac.reasons מפרט אותם עם גבהים ומרחקים; בלעדיו (קלט בלי reasons) נרשמים שמות הממצאים עצמם
+      const hitLines = controlled && !ac.reasons.length ? hits.map(h => h[0] + ": " + h[1].join(", ") + ".") : [];
+      by["air.controlled"] = [controlled ? "נבדק מול " + src + ": האזור נמצא במרחב מבוקר" + (ac.lowerFtAgl != null ? "; הרצפה: " + Math.round(ac.lowerFtAgl).toLocaleString("en-US") + " רגל AGL" : "") + (conflict ? " (נתוני הבדיקה סותרים — הוחל הסיווג המחמיר)" : "") + "." : "לפי " + src + " ובדיקת קרבה לשדות תעופה לפי OpenStreetMap: לא נמצאה חפיפה עם מרחב מבוקר שגבולותיו זמינים בפורמט דיגיטלי."].concat(hitLines, ac.reasons);
     } else {
       controlled = assume; assumed.push("controlled");
       by["air.controlled"] = [useAc
@@ -830,11 +832,21 @@
   // זורק אם יש שינויי מטיס בלי הצהרה תקפה (m.needsDeclaration): מסמך כזה אינו מופק
   function docModel(m) {
     if (m.needsDeclaration) throw new Error("docModel: יש שינויים של המטיס ואין הצהרת אחריות תקפה" + (m.declarationProblem ? " (" + m.declarationProblem + ")" : ""));
-    const B = [], H = text => B.push({ t: "h", text }), P = (text, o) => B.push(Object.assign({ t: "p", text }, o || {})), KV = rows => B.push({ t: "kv", rows }), TB = (head, rows, w) => B.push({ t: "table", head, rows, w }), LI = items => B.push({ t: "list", items });
+    // H: כותרת סעיף. text נשאר המחרוזת המלאה ("7. רמת האבטחה והשלמות (SAIL) — Step #7"); בנוסף num / title / tag / sub — כדי שהמסמך יצייר מספר, שם ושלב בתאים נפרדים (docx.js, design 2)
+    const STEP_HE = s => s.replace(/Steps #(\d+) עד #(\d+)/, "שלבים $1–$2").replace(/Step #(\d+) ו-Step #(\d+)/, "שלבים $1–$2").replace(/Step #(\d+)/, "שלב $1");
+    const B = [], H = text => {
+      const h = { t: "h", text }, mn = /^(\d+)\.\s+(.*)$/.exec(text); let rest = mn ? mn[2] : text;
+      if (mn) h.num = mn[1];
+      const ms = /\s+—\s+(Steps?\s.*)$/.exec(rest); if (ms) { h.tag = STEP_HE(ms[1]); rest = rest.slice(0, ms.index); }
+      const mv = /\s+—\s+(Flight Geography.*)$/.exec(rest); if (mv) { h.sub = mv[1].replace(/,\s*/g, " · "); rest = rest.slice(0, mv.index); }
+      h.title = rest; B.push(h);
+    }, P = (text, o) => B.push(Object.assign({ t: "p", text }, o || {})), SUB = text => B.push({ t: "sub", text }), KV = rows => B.push({ t: "kv", rows }), TB = (head, rows, w, o) => B.push(Object.assign({ t: "table", head, rows, w }, o || {})), LI = items => B.push({ t: "list", items });
     // המסמך נקי לקריאה בידי הרשות (בקרת טיס) והוא גרסה אחת בלבד, זהה בכל מקום (הורדה, תיקיית הבקשה, המייל, ה-ZIP והגיבוי): אין בו הערות למבקש, תזכורות "למחיקה לפני השליחה" או הוראות בדיקה.
     // מה שהמבקש צריך לבדוק (TEXT.pilotNotes, ו-VERIFY) מוצג בכרטיס שעל המסך (soraui.js) ולא בקובץ. מה שהוא תוכן של הערכת הסיכונים עצמה — הנחות, מגבלות השיטה ומה נבדק — נשאר בקובץ כמשפט עובדתי, במקום שבו הוא שייך
     const i = m.info || {}, sailTxt = m.sail ? "SAIL " + m.sail : TEXT.notDetermined, sy = m.systemSel, sv = k => fmtVal(k, selGet(sy, k));
-    const bk = key => { const b = m.auto.basis.find(x => x.key === key); return b && b.reasons.length ? cutAt(b.reasons.join("\n"), TEXT_MAX) : "לא נמסר פירוט בסיס"; };
+    // בסיס הערך: שורה לכל נימוק (נקודה כשיש כמה). short — ערך שפירוטו בסעיף 6: השורה הראשונה והפניה
+    const bk = (key, short) => { const b = m.auto.basis.find(x => x.key === key); if (!b || !b.reasons.length) return "לא נמסר פירוט בסיס"; const r = short && b.reasons.length > 1 ? [b.reasons[0], "הפירוט — בסעיף 6 (ממצאי בדיקת המרחב האווירי)."] : b.reasons; return cutAt(r.length > 1 ? r.map(x => "• " + x).join("\n") : r[0], TEXT_MAX); };
+    B.push({ t: "summary", items: [["רמת אבטחה (SAIL)", sailTxt], ["GRC סופי", m.finalMax != null ? String(m.finalMax) : "—"], ["ARC שיורי", m.air.effective.toUpperCase()], ["Containment נדרש", m.cont ? (m.cont.level === "X" ? "מחוץ לתחום" : ROBUST_HE[m.cont.level]) : "—"], ["סוג הפעלה", m.bvlos ? "BVLOS" : "VLOS"]] });
     P("מסמך זה נערך בנוסף לבקשה לסגירה אווירית (נספח ג׳ לפמ״ת א-11) ומתייחס לאותו אזור. הוא הערכת סיכונים לפי מתודולוגיית " + m.version + ", המבוססת על נתוני הבקשה ועל נתוני הסביבה של אזור הפעילות (סעיפים 2–3).", { size: 19 });
     P(TEXT.docBasis, { size: 18, color: "444444" });
 
@@ -869,7 +881,7 @@
       ["התקהלות חיצונית במרחק עד 1 ק״מ", fv("assembly"), bs("assembly", bk("assembly"))],
       ["סביבת שדה תעופה / מנחת", fv("air.airportEnv"), bs("air.airportEnv", bk("air.airportEnv"))],
       ["מרחב מבוקר B/C/D בסביבת השדה", fv("air.classBCD"), derivedBCD ? "אינו חל: נגזר מהערך שנקבע ל״מרחב אווירי מבוקר״ (סעיף 3)." : bs("air.classBCD", bk("air.classBCD"))],
-      ["מרחב אווירי מבוקר (CTR/TMA)", fv("air.controlled"), bs("air.controlled", bk("air.controlled"))],
+      ["מרחב אווירי מבוקר (CTR/TMA)", fv("air.controlled"), bs("air.controlled", bk("air.controlled", true))],
       ["Mode-S Veil או TMZ", fv("air.modeS"), bs("air.modeS", bk("air.modeS"))],
       ["פעילות מעל אזור עירוני", fv("air.urban"), bs("air.urban", chg.has("density") ? "לפי נתוני OpenStreetMap." : bk("air.urban"))],
       ["גובה מעל 500 רגל AGL (נגזר מהבקשה)", yn(m.heightM > FT500_M), bk("above500ft")],
@@ -878,13 +890,13 @@
       ["מיגון באזור הסמוך", fv("shelterAdj"), bs("shelterAdj", pl.shelterAdj ? "—" : "לא נטען מיגון באזור הסמוך.")],
       ["הגדלת ARC בידי הרשות", fv("authorityArc"), bs("authorityArc", pl.authorityArc ? "—" : "לא הוגדרה הגדלה בידי הרשות.")],
       ["שיטת סיום טיסה", fv("termination"), bs("termination", DEF)], ["זמן תגובה", fv("reactionS"), bs("reactionS", DEF)], ["רוח מרבית", fv("windMs"), bs("windMs", DEF)], ["שגיאת מיקום GNSS", fv("gpsM"), bs("gpsM", DEF)]
-    ].concat(acRows), [2500, 2600, 4200]);
+    ].concat(acRows), [2500, 2600, 4200], { lead: true });
 
     H("3. " + TEXT.changesSection);
     if (!m.changes.length) P(TEXT.noChanges + ".", { size: 20 });
     else {
       P((m.changes.length === 1 ? "המפעיל קבע ערך אחד בהערכה" : "המפעיל קבע " + m.changes.length + " ערכים בהערכה") + ". כל ערך שנקבע על ידי המפעיל הוא החלטה שלו בלבד; החישובים בסעיפים הבאים נעשו לפי ערכיו.", { size: 19, keep: true });
-      TB(["נושא", "הערך שנקבע"], m.changes.map(c => [c.label, c.pilotHe]), [5000, 4300]);
+      TB(["נושא", "הערך שנקבע"], m.changes.map(c => [c.label, c.pilotHe]), [5000, 4300], { lead: true });
       // B/C/D נגזר מ-"מרחב מבוקר" (canonSel): כשהמטיס ביטל את "מרחב מבוקר" וערך המערכת של B/C/D היה "כן" — B/C/D אינו חל, וזה נאמר במפורש (בלי שורה נפרדת ברשימת השינויים)
       if (m.systemSel.air.classBCD && !m.pilotSel.air.classBCD && !m.pilotSel.air.controlled) P("בעקבות הערך שנקבע ל״מרחב אווירי מבוקר״ גם ״מרחב מבוקר B/C/D בסביבת השדה״ אינו חל (מרחב B/C/D הוא מרחב מבוקר מעצם הגדרתו).", { size: 18, color: "444444" });
       P("הצהרת אחריות שאושרה על ידי המפעיל", { bold: true, size: 20, keep: true });
@@ -898,7 +910,7 @@
       ["Contingency Volume (CV)", String(m.vol.cv), "(מהירות מרבית + רוח) × זמן תגובה: (" + f1(m.uas.reduce((x, u) => Math.max(x, u.speed || 0), 0)) + " + " + m.params.windMs + ") × " + m.params.reactionS + " שנ׳"],
       ["Ground Risk Buffer (GRB)", String(m.vol.grb), m.vol.basis],
       ["סה״כ מרווח מעבר לאזור המבוקש", String(m.vol.total), ""]
-    ], [4200, 1800, 3300]);
+    ], [4200, 1800, 3300], { lead: true });
 
     H("5. סיכון קרקע (Ground Risk) — Step #2 ו-Step #3");
     KV([["צפיפות אוכלוסין (הערך שבו נעשה החישוב)", m.density.he + "\n" + m.density.en]]);
@@ -920,7 +932,7 @@
         m1b: "הגבלות תפעוליות: צמצום משך הפעילות/מיקום/אנשים באזור, ותיעוד מגבלות מחייבות בנוהל.",
         m1c: "תצפית קרקעית: משקיפים בשטח שמסוגלים לזהות נוכחות אנשים ולעצור/להסיט את הפעילות.",
         m2: "הפחתת השפעת פגיעה: מצנח/מגן/עיצוב שמוכחים להפחית אנרגיית פגיעה, ותיעוד בדיקות."
-      })[k]]), [3200, 1500, 4600]);
+      })[k]]), [3200, 1500, 4600], { lead: true });
     } else P("המפעיל לא טוען להפחתות סיכון קרקע (M1/M2): ה-GRC הסופי שווה ל-iGRC.", { size: 19 });
 
     H("6. סיכון אווירי (Air Risk) — Steps #4 עד #6");
@@ -933,10 +945,27 @@
       ["TMPR (Step #6)", m.air.tmprVlos ? "הפעלה ב-VLOS: הימנעות מתנגשות בעין הטייס (see-and-avoid)" : "BVLOS: TMPR " + m.air.tmpr[0] + ", חוסן " + m.air.tmpr[1]]
     ]);
     const AIR_LBL = { airportEnv: "סביבת שדה תעופה", classBCD: "מרחב B/C/D בסביבת השדה", controlled: "מרחב מבוקר (CTR/TMA)", modeS: "Mode-S Veil/TMZ", urban: "אזור עירוני", above500ft: "גובה מעל 500 רגל AGL", atypical: "מרחב אטיפי או מופרד" };
-    const lbl = k => AIR_LBL[k] || k, pv = m.air.provenance, srcTxt = pv.source ? " מקור נתוני המרחב האווירי: " + pv.source + "." : "";
-    P("ערכי הקלט לקביעה (הערכים שבהם נעשה החישוב; ראו סעיפים 2–3): סביבת שדה תעופה — " + yn(m.air.inputs.airportEnv) + (m.air.inputs.airportEnv ? " (מרחב מבוקר B/C/D: " + yn(m.air.inputs.classBCD) + ")" : "") + "; מרחב מבוקר — " + yn(m.air.inputs.controlled) + "; Mode-S Veil/TMZ — " + yn(m.air.inputs.modeS) + "; אזור עירוני — " + yn(m.air.inputs.urban) + "; גובה מעל 500 רגל AGL — " + yn(m.air.inputs.above500ft) + "; מרחב אטיפי — " + yn(m.air.inputs.atypical) + ".", { size: 18, color: "444444" });
-    P(cutAt("בסיס הקביעה: נבדקו — " + (pv.checked.map(k => lbl(k) + (k === "airportEnv" ? " (OpenStreetMap)" : k === "above500ft" ? " (מהבקשה)" : k === "urban" ? " (נגזר מהצפיפות)" : k === "controlled" ? " (לפי נתוני AIP הדיגיטליים וקרבת שדות תעופה ב-OpenStreetMap)" : "")).join(", ") || "—") + ". לא נבדקו והונחו: " + (pv.assumed.map(lbl).join(", ") || "—") + "." + srcTxt + (pv.complete === false || pv.gaps.length ? " בדיקת המרחב האווירי שהתקבלה אינה שלמה" + (pv.gaps.length ? ": " + joinGaps(pv.gaps) : "") + "." : "") + (pv.assumed.some(k => k === "controlled" || k === "modeS") ? " " + TEXT.airAssumption + "." : ""), TEXT_MAX), { size: 18, color: "444444" });
-    if (m.airfields.length) P("שדות ומנחתים בקרבת האזור (OpenStreetMap; מרחק מקצה האזור): " + m.airfields.map(a => (a.name || "ללא שם") + " (" + a.d + " מ׳)").join("; ") + ".", { size: 18, color: "444444" });
+    const lbl = k => AIR_LBL[k] || k, pv = m.air.provenance, ai = m.air.inputs, byAir = {};
+    m.auto.basis.forEach(b => { byAir[b.key] = b.reasons; });
+    SUB("ערכי הקלט לקביעה");
+    P("הערכים שבהם נעשה החישוב (ראו סעיפים 2–3).", { size: 18, color: "444444", keep: true });
+    KV([["סביבת שדה תעופה", yn(ai.airportEnv) + (ai.airportEnv ? " (מרחב מבוקר B/C/D: " + yn(ai.classBCD) + ")" : "")], ["מרחב מבוקר", yn(ai.controlled)], ["Mode-S Veil/TMZ", yn(ai.modeS)], ["אזור עירוני", yn(ai.urban)], ["גובה מעל 500 רגל AGL", yn(ai.above500ft)], ["מרחב אטיפי", yn(ai.atypical)]]);
+    SUB("ממצאי בדיקת המרחב האווירי");
+    // ממצאי המערכת מוצגים רק לערך שהמפעיל לא שינה (ערך ששונה מתועד בסעיף 3). שורת "הבדיקה אינה שלמה" מוצגת בנפרד, כרשימת הנחות
+    const airLines = k => (byAir[k] || []).filter(x => typeof x === "string" && !/^בדיקת המרחב האווירי שהתקבלה אינה שלמה/.test(x)).map(x => "• " + x).join("\n");
+    const rows6 = [];
+    if (pv.source) rows6.push(["מקור נתוני המרחב האווירי", pv.source]);
+    rows6.push(["נבדקו", pv.checked.length ? pv.checked.map(k => "• " + lbl(k) + (k === "airportEnv" ? " (OpenStreetMap)" : k === "above500ft" ? " (מהבקשה)" : k === "urban" ? " (נגזר מהצפיפות)" : k === "controlled" ? " (לפי נתוני AIP הדיגיטליים וקרבת שדות תעופה ב-OpenStreetMap)" : "")).join("\n") : "—"]);
+    if (pv.assumed.length) rows6.push(["לא נבדקו והונחו", pv.assumed.map(k => "• " + lbl(k)).join("\n")]);
+    if (!chg.has("air.controlled") && airLines("air.controlled")) rows6.push(["מרחב מבוקר (CTR/TMA)", airLines("air.controlled")]);
+    if (!chg.has("air.modeS") && airLines("air.modeS")) rows6.push(["Mode-S Veil / TMZ", airLines("air.modeS")]);
+    if (m.airfields.length) rows6.push(["שדות ומנחתים בקרבת האזור (OpenStreetMap; מרחק מקצה האזור)", m.airfields.map(a => "• " + (a.name || "ללא שם") + " — " + fmtKm(a.d) + " ק״מ").join("\n")]);
+    KV(rows6);
+    if (pv.complete === false || pv.gaps.length) {
+      SUB("הנחות והגבלות בנתוני המרחב האווירי");
+      if (pv.gaps.length) LI(pv.gaps.map(g => stripEnd(g) + ".")); else P("בדיקת המרחב האווירי שהתקבלה אינה שלמה.", { size: 18, color: "444444" });
+    }
+    if (pv.assumed.some(k => k === "controlled" || k === "modeS")) P(TEXT.airAssumption + ".", { size: 18, color: "444444" });
 
     H("7. רמת האבטחה והשלמות (SAIL) — Step #7");
     TB(["כלי טיס", "GRC סופי", "ARC שיורי", "SAIL"], m.uas.map(u => [u.name, u.final == null ? "—" : String(u.final), m.air.effective.toUpperCase(), u.sailHe]), [4300, 1500, 1700, 1800]);
@@ -945,7 +974,7 @@
     H("8. אזור סמוך ו-Containment — Step #8");
     KV([
       ["רדיוס האזור הסמוך (Adjacent Area)", f1(m.adjKm) + " ק״מ מהנפח התפעולי (מרחק של 3 דקות במהירות מרבית; לפחות 5 ולא יותר מ-35 ק״מ)"],
-      ["ערכי האזור הסמוך (הערכים שבהם נעשה החישוב)", "צפיפות ממוצעת באזור הסמוך: " + popHe(m.adjPop) + "; התקהלות חיצונית במרחק עד 1 ק״מ: " + ASM_HE[m.assembly] + (m.shelterAdj ? "; מיגון חל באזור הסמוך" : "")]
+      ["ערכי האזור הסמוך (הערכים שבהם נעשה החישוב)", "• צפיפות ממוצעת באזור הסמוך: " + popHe(m.adjPop) + "\n• התקהלות חיצונית במרחק עד 1 ק״מ: " + ASM_HE[m.assembly] + (m.shelterAdj ? "\n• מיגון חל באזור הסמוך" : "")]
     ].concat(m.adjCoverage ? [["כיסוי הסריקה של האזור הסמוך", covText(m.adjCoverage)]] : []).concat([
       ["Containment נדרש (המחמיר מבין כלי הטיס)", m.cont ? (m.cont.level === "X" ? "מחוץ לטבלה (X) — אי אפשר לעמוד בדרישות עם הערכים שנבחרו" : "חוסן " + ROBUST_HE[m.cont.level]) + "\n" + m.cont.table + (m.uas.length > 1 ? "\nכלי הטיס שקבע: " + m.cont.aircraft : "") : TEXT.notDetermined]
     ]));
@@ -954,7 +983,10 @@
 
     H("9. יעדי בטיחות תפעוליים (OSO) — Step #9");
     P(m.sail ? "הדרישות מתייחסות ל-" + sailTxt + "." : "לא ניתן להציג דרישות OSO — לא נקבע SAIL.", { size: 19 });
-    if (m.oso.length) TB(["יעד", "תיאור", "חוסן נדרש", "אסמכתא של המפעיל"], m.oso.map(o => [o.code, o.he + "\n" + o.en + (o.note ? "\n" + o.note : ""), ROBUST_HE[o.level] + (o.alt ? "\nלפי EASA:\n" + ROBUST_HE[o.alt] : ""), (m.osoRefs && m.osoRefs[o.id]) || "____________"]), [1000, 3900, 2100, 2300]);
+    if (m.oso.length) {
+      TB(["יעד", "תיאור", "חוסן נדרש"], m.oso.map(o => [o.code, o.he + "\n" + o.en + (o.note ? "\n" + o.note : ""), ROBUST_HE[o.level] + (o.alt ? "\nלפי EASA:\n" + ROBUST_HE[o.alt] : "")]), [1200, 6000, 2100], { mute: [1] });
+      P("האסמכתאות ליעדי הבטיחות מוחזקות אצל המפעיל ויוצגו לפי דרישת הרשות.", { size: 19 });
+    }
     P("טבלת ה-OSO של SORA 2.5 כוללת 17 יעדים — OSO#01 עד OSO#09, OSO#13, OSO#16 עד OSO#20, OSO#23 ו-OSO#24. היעדים שמספרם 10–12, 14–15 ו-21–22, הידועים מ-SORA 2.0, אינם מופיעים בטבלה זו.", { size: 17, color: "444444" });
 
     H("10. נהלי חירום");
@@ -966,7 +998,7 @@
       ["תנאי מזג אוויר חורגים", "הפסקת הפעילות ונחיתה כשהרוח או הראות חורגים ממגבלות היצרן או מהמגבלות שנקבעו בנוהל (OSO#23)."],
       ["כניסת אדם או כלי טיס מאויש לאזור", "הפסקת הפעילות ונחיתה/שמירה בגובה בטוח לפי מיקום הכלי; הודעה לגורמי הפיקוח/הרשות לפי הצורך."],
       ["אירוע או פגיעה", "נחיתה בטוחה, סיוע לנפגעים, קריאה לכוחות הצלה, תיעוד והודעה לרשות לפי החובה."]
-    ], [2600, 6700]);
+    ], [2600, 6700], { lead: true });
 
     H("11. סיכום והצהרה");
     LI([
@@ -977,7 +1009,7 @@
     ].concat(m.changes.length ? ["ערכים שנקבעו על ידי המפעיל: " + m.changes.length + " (סעיף 3), בהצהרת אחריות מאושרת."] : []));
     P("המפעיל מצהיר כי הנתונים שבמסמך מאושרים על ידיו, וכי יפעל במסגרת הנפח התפעולי והמגבלות שפורטו, ובכפוף לאישורי הרשות.", { size: 19 });
     KV([["שם המפעיל / האחראי", ""], ["חתימה", ""], ["תאריך", ""]]);
-    return { title: "נוהל סיכונים — הערכת סיכונים לפי SORA 2.5", subtitle: (i.site || "") + (i.when ? " · " + i.when : ""), blocks: B };
+    return { design: 2, title: "נוהל סיכונים — הערכת סיכונים לפי SORA 2.5", subtitle: (i.site || "") + (i.when ? " · " + i.when : ""), blocks: B };
   }
 
   return { VERSION, VERIFY, TEXT, LIMITS, FT500_M, IGRC_COLUMNS, IGRC_TABLE, DENSITY_ROWS, MITIGATIONS, M1_CAP, AEC, ARC_ORDER, ARC_HE, TMPR, SAIL_TABLE, SAILS, OSO, ROBUST_HE, CONTAIN, POP_LIMITS, ASSEMBLY, PLACE_ROW, PLACE_HE, VENUE_HE, ASM_HE, TERM_HE, LV, SEL_FIELDS,
