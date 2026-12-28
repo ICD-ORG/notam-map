@@ -297,7 +297,7 @@
       else if (routeParts(pts, startsOf(a.starts, pts.length)).some(pp => routeReverses(pp.pts))) push("route", "הנתיב חוזר על עצמו בפנייה של כמעט 180° — יש לפצל לשני נתיבים או להחליק את הפנייה");
       else if (info.lengthM > lim.maxLen) push("route", "אורך הנתיב " + fmtInt(Math.round(info.lengthM)) + " מ׳ — מעל המותר (עד " + fmtInt(lim.maxLen) + " מ׳)");
     }
-    if (!errs.length && a.starts != null) { const st = a.starts, n = pts.length; if (!Array.isArray(st) || st.some((j, k) => !Number.isInteger(j) || j < 2 || j > n - 2 || (k && j - st[k - 1] < 2))) push("route", "מחיקת קטע בכביש אינה תקינה — בכל חלק שנשאר צריכות להיות לפחות שתי נקודות"); }
+    if (!errs.length && a.starts != null) { const st = a.starts, n = pts.length; if (!Array.isArray(st) || st.some((j, k) => !Number.isInteger(j) || j < 2 || j > n - 2 || (k && j - st[k - 1] < 2))) push("route", "בכל קטע בנתיב צריכות להיות לפחות שתי נקודות — סמנו עוד נקודה בקטע האחרון, או מחקו אותו"); }
     if (!(a.halfWidth >= lim.minW && a.halfWidth <= lim.maxW)) push("halfWidth", "מרחק מהקו לכל צד בין " + lim.minW + " ל-" + fmtInt(lim.maxW) + " מטר");
     else if (!errs.length && !corridorRings(a, 1).every(r => r.simple)) push("route", "הנתיב חד או צפוף מדי ביחס לרוחב שנבחר (האזור סביבו נחתך בעצמו) — הגדילו את המרחק בין הנקודות, החליקו פניות חדות או הקטינו את המרחק מהקו");
     return errs;
@@ -333,6 +333,20 @@
     if (out.length > (maxPts || 20)) return { error: "אחרי המחיקה יהיו " + out.length + " נקודות — מותר עד " + (maxPts || 20) + ". מחקו נקודה אחת או יותר ונסו שוב" };
     if (ns.some((j, k) => j < 2 || j > out.length - 2 || (k && j - ns[k - 1] < 2))) return { error: "בכל חלק שנשאר צריכות להיות לפחות שתי נקודות" };
     return { pts: out, starts: ns };
+  }
+  /* קטע חדש בלי חיבור (כפתור ״קטע חדש״): הלחיצה הבאה על המפה פותחת מקטע חדש — ה-starts מקבל את אינדקס הנקודה שנוספת. מותר רק כשבקטע האחרון כבר שתי נקודות לפחות ויש מקום לעוד שתיים (תקרת הנקודות). מחזיר "" (מותר) או הודעה בעברית */
+  function routeBreakError(pts, starts, maxPts) {
+    const n = Array.isArray(pts) ? pts.length : 0, st = startsOf(starts, n), last = st.length ? st[st.length - 1] : 0, lim = maxPts || 20;
+    if (n < 2) return "קודם סמנו לפחות שתי נקודות בקטע הראשון, ואז לחצו ״קטע חדש״.";
+    if (n - last < 2) return "בקטע האחרון נקודה אחת בלבד — סמנו עוד נקודה, ואז ״קטע חדש״.";
+    if (n + 2 > lim) return "אין מקום לקטע נוסף: מותר עד " + lim + " נקודות, ובכל קטע צריכות להיות שתיים לפחות.";
+    return "";
+  }
+  // מחיקת נקודה i (מ-0) מנתיב של n נקודות: התחלות המקטעים נשארות (ולא מתאפסות) — התחלה אחרי הנקודה זזה אחורה באחד, התחלה על הנקודה עוברת לנקודה שאחריה, והתחלה שנשארה בלי נקודה לפניה / אחריה נושרת. מחזיר מערך חדש (ממוין, בלי כפילויות)
+  function startsAfterRemove(starts, n, i) {
+    const m = n - 1, out = [];
+    startsOf(starts, n).forEach(j => { const k = j > i ? j - 1 : j; if (k >= 1 && k <= m - 1 && out.indexOf(k) < 0) out.push(k); });
+    return out.sort((a, b) => a - b);
   }
   // חיתוך אמיתי של שני קטעים (בלי נגיעה בקצוות)
   function segsCross(a, b, c, d) { const o = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]), o1 = o(a, b, c), o2 = o(a, b, d), o3 = o(c, d, a), o4 = o(c, d, b); return ((o1 > 1e-6 && o2 < -1e-6) || (o1 < -1e-6 && o2 > 1e-6)) && ((o3 > 1e-6 && o4 < -1e-6) || (o3 < -1e-6 && o4 > 1e-6)); }
@@ -1230,7 +1244,7 @@
   return {
     M2FT, NM, HEB_DAY, ZONE_KIND, REQUIRED_CHECKS, MIRRORS,
     sha256Hex, userHash, userKey,
-    Proj, polyNearest, circlePoints, isRoute, routeInfo, projFor, areaWidth, roundPts, corridorRing, corridorRings, routeParts, routeGapEdges, validateRoute, validatePoly, validateArea, routeCut, isPoly, polyInfo, areaInfo, polyLim, queryLine, startsOf, parseCoordList, routeLim, segSegDist, routeNearest, dms, dmsLat, dmsLon, fmtInt, fmtDist, trimNum, esc, xmlClean, altText, fmtHM,
+    Proj, polyNearest, circlePoints, isRoute, routeInfo, projFor, areaWidth, roundPts, corridorRing, corridorRings, routeParts, routeGapEdges, validateRoute, validatePoly, validateArea, routeCut, routeBreakError, startsAfterRemove, isPoly, polyInfo, areaInfo, polyLim, queryLine, startsOf, parseCoordList, routeLim, segSegDist, routeNearest, dms, dmsLat, dmsLon, fmtInt, fmtDist, trimNum, esc, xmlClean, altText, fmtHM,
     altRange, notamQ, manualElements, groupOf, COVERAGE_GROUPS, buildQueries, buildRoadQuery, nearestRoad, overpass, elemGeoms, elemDist, heLabel, classify, analyzeNear, analyzeZones, analyzeAgri, analyzeAirfields,
     suggestSiteName, nearestPlaces, analyzeBorders, sunTimes, localToUtc, dayNightTable, workingDaysBefore, dayName, ddmmyyyy, parseDate, parseTime, hhmm,
     ilToday, splitList, validPhone, matchKnownObstacles, knownSegments, KO_MAX, MAX_PEOPLE, ORG_MAX, ID_MAX, parseCoordInput, notamKind, notamGeometry, notamWindow, analyzeNotams, validateInput, analyze, gate, purposeHasVisible, purposeLen, PURPOSE_MAX

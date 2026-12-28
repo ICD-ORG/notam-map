@@ -5192,7 +5192,7 @@ try {
     await clickAt(32.1, 34.8954); r = await R();   // ≈ 9 ק״מ, בין P5 ל-P6
     check("לחיצה שנייה: הקטע נמחק — דילוג אחד, 6 נקודות, מצב המחיקה כבה, ״בטל מחיקה״ פעיל", !r.erase && r.starts.length === 1 && r.starts[0] === 3 && r.n === 6 && !r.undoOff && /לא טסים בו/.test(r.msg), JSON.stringify(r));
     check("אחרי המחיקה לוח ההוראות נעלם", !(await panel()).vis);
-    check("שורת המידע: טסים 6 מתוך 12 ק״מ, נמחק קטע אחד", /טסים 6\.0\d מתוך 12\.0\d ק״מ/.test(r.info) && /נמחק קטע אחד\)/.test(r.info), r.info);
+    check("שורת המידע: טסים 6 מתוך 12 ק״מ, קטע אחד ללא טיסה", /טסים 6\.0\d מתוך 12\.0\d ק״מ/.test(r.info) && /קטע אחד ללא טיסה\)/.test(r.info), r.info);
     check("על המפה: קו מקווקו לדילוג ושני פוליגוני סגירה", await page.evaluate(() => { const L = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(L.gap) && L.gap.getLatLngs().length === 1 && Array.isArray(L.corr.getLatLngs()) && L.corr.getLatLngs().length === 2; }));
     try { await page.evaluate(() => document.getElementById("map").scrollIntoView({ block: "center" })); await page.screenshot({ path: path.join(OUT, "erase-road.png") }); } catch (e) { /* צילום מסך אינו חובה */ }
     await page.click("#erUndo"); r = await R();
@@ -5263,6 +5263,110 @@ try {
     check("בלי שגיאות בקונסול במסלול מחיקת הקטעים", errs.length === 0, errs.join(" | ").slice(0, 300));
     await ctx.close();
   }
+  /* NEWPART-BEGIN */
+  /* ===== ״⤴ קטע חדש״: ניתוק בלי חיבור בזמן הסימון; מחיקת נקודה שומרת ניתוקים; לוח כלים ליד מפה גדולה יותר; טווח לחיצה ב״מחק קטע״ ===== */
+  {
+    const errs = [];
+    const { ctx, page } = await newPage(browser);
+    page.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
+    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+    await fillExample(page, {});
+    const clickAt = async (lat, lon) => {
+      await page.locator("#map").scrollIntoViewIfNeeded();
+      const pt = await page.evaluate(([la, lo]) => { const m = window.__REQ.S.lf.m, p = m.latLngToContainerPoint([la, lo]), r = m.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, [lat, lon]);
+      await page.mouse.click(pt.x, pt.y);
+      await page.waitForTimeout(420);   // שומר הלחיצה הכפולה (350 מ״ש)
+    };
+    const R = () => page.evaluate(() => { const r = window.__REQ.S.route, g = id => document.getElementById(id), w = g("npBtn").closest(".hw"); return { n: r.pts.length, starts: r.starts.slice(), pending: r.newPart, np: g("npBtn").textContent, npShown: !(w || g("npBtn")).hidden && g("npBtn").offsetParent !== null, barShown: !g("npBar").hidden && g("npBar").offsetParent !== null, msg: g("rtMsg").textContent, info: g("rtInfo").textContent, erase: r.erase, undo: r.undo.length }; });
+    const lon = k => +(34.80 + k * 0.0212).toFixed(6);   // ≈ 2 ק״מ בין נקודות
+    // ---- מעגל / פוליגון / נתיב: איפה הלוח והכפתור ----
+    check("מעגל: לוח כלי הנתיב וכפתור ״קטע חדש״ מוסתרים", await page.evaluate(() => document.getElementById("routeBar").offsetParent === null && document.getElementById("npBtn").offsetParent === null));
+    await page.click("#akPoly");
+    let r = await R();
+    check("פוליגון: ״קטע חדש״ מוסתר (כולל לחצן ה-״!״ שלו), ״✂ מחק קטע״ נשאר", !r.npShown && await page.evaluate(() => document.getElementById("erBtn").offsetParent !== null && !document.querySelector("#npBtn").closest(".hw").offsetParent), JSON.stringify(r));
+    await page.click("#akRoute"); r = await R();
+    check("נתיב: ״⤴ קטע חדש״ מוצג בלוח הכלים, הפס הירוק מוסתר", r.npShown && /קטע חדש/.test(r.np) && !r.barShown && !r.pending, JSON.stringify(r));
+    const lay = await page.evaluate(() => { const b = e => document.querySelector(e).getBoundingClientRect(), mp = b("#map"), rb = b("#routeBar"), L = window.__REQ.S.lf.m.getSize(); return { mapW: mp.width, mapH: mp.height, rbW: rb.width, rbRight: rb.left > mp.right - 1, rbTop: Math.abs(rb.top - mp.top), sizeX: L.x, sizeY: L.y, vw: innerWidth, h: innerHeight, sc: document.documentElement.scrollWidth }; });
+    check("מחשב: לוח הכלים ליד המפה (מימין, ברוחב ≈ 232), והמפה גבוהה יותר (≈ 560) ורחבה", lay.rbRight && Math.abs(lay.rbW - 232) < 4 && lay.mapH >= 500 && lay.mapH <= 600 && lay.mapW >= 780 && lay.rbTop < 150, JSON.stringify(lay));
+    check("גודל המפה של Leaflet תואם למה שבדף (invalidateSize אחרי פתיחת הלוח)", Math.abs(lay.sizeX - lay.mapW) < 3 && Math.abs(lay.sizeY - lay.mapH) < 3 && lay.sc <= lay.vw, JSON.stringify(lay));
+    await page.evaluate(() => { window.__REQ.S.lf.m.setView([32.1, 34.875], 12, { animate: false }); });   // הכביש (≈ 15 ק״מ) כולו בתוך התצוגה
+    try { await page.evaluate(() => document.getElementById("routeBar").scrollIntoView({ block: "start" })); await page.screenshot({ path: path.join(OUT, "newpart-desktop-empty.png") }); } catch (e) { /* צילום אינו חובה */ }
+    // ---- ״קטע חדש״ בלי נקודות ====
+    await page.click("#npBtn"); r = await R();
+    check("בלי נקודות: ״קטע חדש״ מסביר שצריך קודם שתי נקודות, ולא נכנס למצב המתנה", !r.pending && /קודם סמנו לפחות שתי נקודות/.test(r.msg), JSON.stringify(r));
+    await clickAt(32.1, lon(0)); await page.click("#npBtn"); r = await R();
+    check("נקודה אחת בלבד: אותה הודעה", !r.pending && r.n === 1 && /קודם סמנו לפחות שתי נקודות/.test(r.msg), JSON.stringify(r));
+    await clickAt(32.1, lon(1)); await clickAt(32.1, lon(2)); r = await R();
+    check("שלוש נקודות על הכביש (4 ק״מ), בלי ניתוקים", r.n === 3 && r.starts.length === 0, JSON.stringify(r));
+    await page.click("#npBtn"); r = await R();
+    check("״קטע חדש״: מצב המתנה — הכפתור מציע ביטול, הפס הירוק מופיע, ההודעה מסבירה", r.pending && /ביטול קטע חדש/.test(r.np) && r.barShown && /לחצו על המפה/.test(r.msg) && r.n === 3, JSON.stringify(r));
+    await page.mouse.move(5, 5); await page.waitForTimeout(350);   // המעבר (transition) של הכפתורים: .15 שנ׳
+    check("במצב המתנה הכפתור ירוק כהה (לא כתום): סגנון ״on״ חל", await page.evaluate(() => { const c = getComputedStyle(document.getElementById("npBtn")); return /rgb\(20, 48, 31\)/.test(c.backgroundColor); }), await page.evaluate(() => getComputedStyle(document.getElementById("npBtn")).backgroundColor));
+    try { await page.evaluate(() => document.getElementById("routeBar").scrollIntoView({ block: "start" })); await page.screenshot({ path: path.join(OUT, "newpart-desktop-pending.png") }); } catch (e) { /* צילום אינו חובה */ }
+    await page.click("#npCancel"); r = await R();
+    check("״ביטול״ בפס הירוק: חוזרים למצב רגיל בלי לשנות את הנתיב", !r.pending && !r.barShown && /^⤴ קטע חדש/.test(r.np) && r.n === 3 && r.starts.length === 0, JSON.stringify(r));
+    await page.click("#npBtn"); await page.click("#npBtn"); r = await R();
+    check("לחיצה שנייה על הכפתור עצמו מבטלת את המצב", !r.pending && !r.barShown, JSON.stringify(r));
+    await page.click("#npBtn"); await page.click("#erBtn"); r = await R();
+    check("״✂ מחק קטע״ מבטל את ״קטע חדש״ שממתין (ונכנס למצב מחיקה)", !r.pending && r.erase && !r.barShown, JSON.stringify(r));
+    await page.click("#erBtn");   // יציאה ממצב מחיקה
+    await page.click("#npBtn");
+    await clickAt(32.1, lon(5)); r = await R();   // 6 ק״מ אחרי הנקודה האחרונה
+    check("הלחיצה הבאה פותחת קטע חדש: ניתוק (starts = [3]), 4 נקודות, המצב כבה, הפס הירוק נעלם, הודעה", r.n === 4 && JSON.stringify(r.starts) === "[3]" && !r.pending && !r.barShown && /קטע חדש התחיל/.test(r.msg), JSON.stringify(r));
+    check("קטע חדש עם נקודה אחת: שורת המידע דורשת עוד נקודה (ולא מדווחת על ״הפס הכתום״), ועיגול הרוחב מצויר סביבה", /בכל קטע בנתיב צריכות להיות לפחות שתי נקודות/.test(r.info) && !/הפס הכתום/.test(r.info) && await page.evaluate(() => { const R = window.__REQ.S.lf.route; return !!R.dot && window.__REQ.S.lf.m.hasLayer(R.dot); }), r.info);
+    check("בנתיב עם קטע חדש שלא הושלם: כפתור ״קטע חדש״ אינו מתחיל קטע נוסף (בקטע האחרון נקודה אחת)", await (async () => { await page.click("#npBtn"); const x = await R(); return !x.pending && /נקודה אחת בלבד/.test(x.msg); })());
+    await clickAt(32.1, lon(6)); await clickAt(32.1, lon(7)); r = await R();
+    check("הקטע השני הושלם (3 נקודות): 6 נקודות, ניתוק אחד, שורת המידע בלי שגיאה: טסים 8 מתוך 14 ק״מ, קטע אחד ללא טיסה", r.n === 6 && JSON.stringify(r.starts) === "[3]" && /טסים 8\.0\d מתוך 14\.0\d ק״מ/.test(r.info) && /קטע אחד ללא טיסה\)/.test(r.info) && !/בכל קטע בנתיב/.test(r.info), JSON.stringify(r));
+    const val = await page.evaluate(() => { const S = window.__REQ.S, a = { kind: "route", pts: S.route.pts, starts: S.route.starts, halfWidth: 50 }; return window.__REQ.C.validateRoute({ area: a }, S.cfg).length; });
+    check("אימות הנתיב (validateRoute) עובר: שני מקטעים של שלוש נקודות", val === 0, String(val));
+    check("על המפה: קו מקווקו אחד בין הקטעים ושתי טבעות סגירה, והעיגול הבודד נעלם", await page.evaluate(() => { const R = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return m.hasLayer(R.gap) && R.gap.getLatLngs().length === 1 && R.corr.getLatLngs().length === 2 && !(R.dot && m.hasLayer(R.dot)); }));
+    // ---- מחיקת נקודה שומרת את הניתוקים ----
+    await page.click("#rtUndo"); r = await R();
+    check("״מחק נקודה אחרונה״: הניתוק נשאר (5 נקודות, starts = [3]) — לא מתאפס", r.n === 5 && JSON.stringify(r.starts) === "[3]" && r.msg === "", JSON.stringify(r));
+    await page.click("#rtUndo"); r = await R();
+    check("עוד מחיקה: נשארה נקודה אחת בקטע השני (n=4, starts=[3]) — הניתוק נשאר", r.n === 4 && JSON.stringify(r.starts) === "[3]", JSON.stringify(r));
+    await page.click("#rtUndo"); r = await R();
+    check("ומחיקה של הנקודה הבודדת מבטלת רק את הניתוק שלה (n=3, בלי starts)", r.n === 3 && r.starts.length === 0, JSON.stringify(r));
+    await page.evaluate(p => { window.__REQ.setRoute(p, 50, true, { starts: [3] }); }, Array.from({ length: 6 }, (_, i) => [32.1, lon(i < 3 ? i : i + 2)]));
+    await page.waitForTimeout(300); r = await R();
+    check("נתיב שנטען עם ניתוק: 6 נקודות, starts = [3]", r.n === 6 && JSON.stringify(r.starts) === "[3]", JSON.stringify(r));
+    await page.click('#routeList [data-rtrm="0"]'); r = await R();
+    check("הסרת P1 מהרשימה: הניתוק זז אחורה באחד (starts = [2]) ונשאר", r.n === 5 && JSON.stringify(r.starts) === "[2]", JSON.stringify(r));
+    await page.click('#routeList [data-rtrm="4"]'); r = await R();
+    check("הסרת נקודה אחרונה בקטע השני: הניתוק נשאר (starts = [2], 4 נקודות)", r.n === 4 && JSON.stringify(r.starts) === "[2]", JSON.stringify(r));
+    // ---- טווח לחיצה ב״מחק קטע״ ----
+    const ROAD = Array.from({ length: 7 }, (_, i) => [32.1, lon(i)]);
+    await page.evaluate(p => { window.__REQ.setRoute(p, 50, true); }, ROAD);
+    await page.waitForTimeout(500); const z = await page.evaluate(() => window.__REQ.S.lf.m.getZoom());
+    await page.click("#erBtn"); await clickAt(32.1 + 0.0022, lon(1.5)); await clickAt(32.1 + 0.0022, lon(4.5)); r = await R();   // ≈ 245 מ׳ מצפון לכביש בשתי הלחיצות
+    check("״מחק קטע״: לחיצה ≈ 245 מ׳ מהקו מתקבלת במפה מרוחקת (זום " + z + ") — דילוג אחד", r.starts.length === 1 && !r.erase, JSON.stringify(r) + " zoom=" + z);
+    await page.click("#erUndo");
+    await page.waitForTimeout(450); await page.click("#erBtn"); await clickAt(32.1 + 0.02, lon(1.5)); await clickAt(32.1 + 0.02, lon(4.5)); r = await R();
+    check("״מחק קטע״: לחיצה ≈ 2.2 ק״מ מהקו עדיין נדחית (לחצו קרוב יותר לכביש)", r.starts.length === 0 && !r.erase && /קרוב יותר לכביש/.test(r.msg), JSON.stringify(r));
+    // ---- הרצה עם נתיב שנוצר ב״קטע חדש״ ----
+    await page.evaluate(p => { window.__REQ.setRoute(p, 50, true, { starts: [3] }); }, Array.from({ length: 6 }, (_, i) => [32.1, lon(i < 3 ? i : i + 2)]));
+    await page.waitForTimeout(300);
+    await page.click("#runBtn");
+    await page.waitForFunction(() => document.querySelector("#gate .banner"), null, { timeout: 150000 });
+    const f = await page.evaluate(() => { const S = window.__REQ.S, res = S.res; return res && res.area ? { kind: res.area.kind, starts: res.area.starts, len: res.area.lengthM, text: window.__REQ.O.buildForm(res, S.cfg)[7].text } : null; });
+    check("הרצה: res.area עם starts = [3], וטסים ≈ 8 ק״מ", f && f.kind === "route" && JSON.stringify(f.starts) === "[3]" && Math.abs(f.len - 8000) < 80, JSON.stringify(f && { kind: f.kind, starts: f.starts, len: f.len }));
+    check("הטופס: ״אין טיסה ואין סגירה״ ושני מקטעים", f && /אין טיסה ואין סגירה/.test(f.text) && /2 מקטעים/.test(f.text), f && f.text.slice(0, 400));
+    check("בלי שגיאות בקונסול ב״קטע חדש״ (דסקטופ)", errs.length === 0, errs.join(" | ").slice(0, 300));
+    await ctx.close();
+    // ---- טלפון: הלוח מעל המפה ----
+    {
+      const { ctx: c2, page: pg } = await newPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+      const e2 = []; pg.on("console", m => { if (m.type() === "error") e2.push(m.text()); });
+      await pg.goto(APP); await pg.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(pg);
+      await pg.click("#akRoute"); await pg.waitForTimeout(300);
+      const L2 = await pg.evaluate(() => { const b = e => document.querySelector(e).getBoundingClientRect(), mp = b("#map"), rb = b("#routeBar"), np = b("#npBtn"); return { rbAbove: rb.bottom <= mp.top + 2, rbW: rb.width, mapW: mp.width, mapH: mp.height, npH: np.height, vw: innerWidth, sc: document.documentElement.scrollWidth, sizeX: window.__REQ.S.lf.m.getSize().x }; });
+      check("טלפון: לוח הכלים מעל המפה, ברוחב מלא; המפה בגובה הרגיל (לא גדלה); כפתור ״קטע חדש״ בגובה נוח למגע; אין גלילה לרוחב", L2.rbAbove && L2.rbW > 300 && L2.mapH < 450 && L2.npH >= 40 && L2.sc <= L2.vw && Math.abs(L2.sizeX - L2.mapW) < 3, JSON.stringify(L2));
+      try { await pg.evaluate(() => document.getElementById("routeBar").scrollIntoView({ block: "start" })); await pg.screenshot({ path: path.join(OUT, "newpart-mobile.png") }); } catch (e) { /* צילום אינו חובה */ }
+      check("בלי שגיאות בקונסול ב״קטע חדש״ (טלפון)", e2.length === 0, e2.join(" | ").slice(0, 300));
+      await c2.close();
+    }
+  }
+  /* NEWPART-END */
   {
     const errs = [];
     const REC_SUFFIX = " — נתוני הבקשה.json";
