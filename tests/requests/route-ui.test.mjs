@@ -455,3 +455,25 @@ test("ui.js: ״קטע חדש״ — חיבור, נעילת הרצה, עזרה, ב
   assert.match(nc, /S\.route\.starts\.length === 1 \? "קטע אחד ללא טיסה\)"/, "שורת המידע: ״קטע אחד ללא טיסה״");
   assert.ok(ui.split("\n")[0].startsWith("window.ReqUIBackupGate = 1;"), "שורה 1 של ui.js נשארת");
 });
+
+/* ============ ״🙈 הסתר שכבות״ — הסתרה זמנית על המסך בלבד (ההתנהגות בדפדפן — ב-e2e) ============ */
+test("הסתר שכבות: LAY.hidden משפיע רק על הציור וכרטיס הלחיצה — לא על הפס, הבדיקות, הדוח וקבצי הפלט, ואינו נשמר", () => {
+  const nc = noComments(ui);
+  assert.match(nc, /initFailed: false, hidden: false \}/, "מצב ברירת מחדל: מוצגות");
+  assert.match(nc, /showGroup\(lay\.zoneGroup, have\.zones && LAY\.prefs\.zones && !LAY\.broken\.zones && !LAY\.hidden\)/);
+  assert.match(nc, /showGroup\(lay\.notamGroup, have\.notams && LAY\.prefs\.notams && !LAY\.broken\.notams && !LAY\.hidden\)/);
+  assert.match(nc, /LAY\.prefs\[e\.dataset\.lyr\] && !LAY\.broken\[e\.dataset\.lyr\] && !LAY\.hidden\)/, "מקרא הצבעים נעלם יחד עם השכבות");
+  // כרטיס הלחיצה בודק אם הקבוצה על המפה — מוסתרת: אין כרטיס, והנקודה עדיין נבחרת
+  assert.match(fnSrc("showHits"), /m\.hasLayer\(lay\.zoneGroup\) \? LY\.hitZones/); assert.match(fnSrc("showHits"), /m\.hasLayer\(lay\.notamGroup\) \? LY\.hitNotams/);
+  const sh = fnSrc("setLayersHidden"), sy = fnSrc("syncHideBtn"), ct = fnSrc("hideLayersControl");
+  assert.match(sh, /LAY\.hidden = on/); assert.match(sh, /closeCard\(\)/); assert.match(sh, /refreshLayers\(\)/);
+  for (const [n, src] of [["setLayersHidden", sh], ["syncHideBtn", sy], ["hideLayersControl", ct]]) assert.doesNotMatch(src, /ls\.set|localStorage/, n + ": ההסתרה אינה נשמרת (רענון מחזיר את השכבות)");
+  assert.match(ct, /L\.DomUtil\.create\("div", "lyrHide nonprint"\)/, "לא מודפס"); assert.match(ct, /id="hideLyrBtn"/); assert.match(ct, /position: "topleft"/, "מתחת לכפתורי הזום (בצד השני של לוח מחיקת הקטע שבפינה הימנית העליונה — כדי שלא יסתיר לחיצות)");
+  assert.match(sy, /🙈 הסתר שכבות/); assert.match(sy, /👁 הצג שכבות/); assert.match(sy, /aria-pressed/); assert.match(sy, /הבדיקות כוללות את כולן/);
+  assert.match(fnSrc("initLayers"), /hideLayersControl\(m\)/); assert.match(fnSrc("run", ui), /setLayersHidden\(false\)/, "״הרץ את כל הבדיקות״ מחזירה את השכבות");
+  assert.match(nc, /השכבות מוסתרות על המסך בלבד — הבדיקות כוללות את כולן/);
+  // הפס המקדים והחישובים אינם תלויים בהסתרה
+  for (const f of ["updateSummary", "layerInputs", "layerPoint", "buildZones", "buildNotams"]) { const i = ui.indexOf("function " + f + "("); assert.ok(i >= 0, f); assert.doesNotMatch(fnSrc(f), /LAY\.hidden/, f + " לא תלוי בהסתרה"); }
+  for (const f of ["js/output.js", "js/docx.js", "js/mapimg.js", "js/recheck.js", "js/core.js", "js/sora.js", "js/maplayers.js"]) assert.doesNotMatch(rd(f), /LAY\.hidden|hideLyrBtn|setLayersHidden/, f + " אינו מושפע מההסתרה");
+  assert.match(html, /\.lyrHide button\.on\{background:#14301f/, "מצב ״לחוץ״ ירוק");
+});

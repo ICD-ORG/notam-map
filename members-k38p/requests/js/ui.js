@@ -1089,7 +1089,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
      ובמקביל נפתח כרטיס אחד עם כל האזורים והנוטמים שמתחת לנקודה (ReqLayers.hitZones/hitNotams) — במקום פופאפ נפרד לכל שכבה שהיה מכסה את הנקודה.
      (2) ציור על קנבס (L.canvas, קל לנייד) בשני panes שמתחת ל-overlayPane — טבעות הסגירה והסמן תמיד מעליהם. (3) טקסט נתונים (שמות אזורים, נוטמים) נכנס לכרטיס רק דרך ReqLayers.popupHtml (escaping מלא), והפס נבנה ב-textContent. */
   // broken: למה שכבה אינה זמינה ("" = תקינה). כשל בציור/בחישוב של התצוגה לעולם לא עוצר את הדף, את ההרצה או את הטעינה מחדש של הנתונים (כל נקודת כניסה כאן אינה זורקת) — השכבה מושבתת עם הסבר, ושום סטטוס/שער אינו נגע
-  const LAY = { prefs: LY ? LY.parsePrefs(ls.get(LY.KEY)) : { zones: true, notams: true }, timer: null, seq: 0, broken: { zones: "", notams: "" }, initFailed: false };
+  const LAY = { prefs: LY ? LY.parsePrefs(ls.get(LY.KEY)) : { zones: true, notams: true }, timer: null, seq: 0, broken: { zones: "", notams: "" }, initFailed: false, hidden: false };
   const layerHave = () => ({ zones: !!(S.data.zones && S.data.zones.zones && S.data.inpa && S.data.inpa.sites), notams: Array.isArray(S.data.notams) });
   const numVal = id => { const v = parseFloat($(id).value); return isFinite(v) ? v : NaN; };
   const logLayerErr = (what, e) => { try { console.error("[layers] " + what, e); } catch (e2) { /* ignore */ } };
@@ -1112,9 +1112,38 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     const lay = S.lf.lay = { zoneR: pane("icdZones", 340), notamR: pane("icdNotams", 360), zoneGroup: L.layerGroup(), notamGroup: L.layerGroup(), zoneLayers: [], notamLayers: [], shapes: [], notamItems: [], zonesKey: "", notamKey: "", sel: null, win: null,
       popup: L.popup({ className: "lpop", maxWidth: 300, minWidth: 190, maxHeight: 200, offset: [0, -34], autoPanPadding: [12, 12] }) };
     lay.visible = () => ({ zones: lay.zoneLayers.filter(l => m.hasLayer(l)).length, notams: lay.notamLayers.filter(l => m.hasLayer(l)).length });   // לבדיקות: כמה שכבות מוצגות כרגע במפה
-    lay.refresh = refreshLayers;
+    lay.refresh = refreshLayers; lay.setHidden = setLayersHidden;
+    try { hideLayersControl(m); } catch (e) { logLayerErr("hideLayersControl", e); }   // כשל בלחצן אינו עוצר את השכבות
   }
   const showGroup = (g, on) => { const m = S.lf.m; if (on) { if (!m.hasLayer(g)) g.addTo(m); } else if (m.hasLayer(g)) m.removeLayer(g); };
+  /* ---------- ״הסתר שכבות״: הסתרה זמנית של שכבות הרקע (איסורים, שמורות, נוטמים) לעבודה נוחה על המפה ----------
+     על המסך בלבד: LAY.hidden משפיע רק על מה שמצויר (showGroup ב-refreshLayers) ועל כרטיס הלחיצה. הפס שמתחת למפה, הבדיקות, הדוח, ה-Word והמייל מחושבים תמיד מכל השכבות.
+     לא נשמר: רענון הדף ו״הרץ את כל הבדיקות״ מחזירים את השכבות. הנתיב / הפוליגון / המעגל שסימנתם נשארים גלויים. */
+  function syncHideBtn() {
+    const b = $("hideLyrBtn"); if (!b) return;
+    b.textContent = LAY.hidden ? "👁 הצג שכבות" : "🙈 הסתר שכבות"; b.classList.toggle("on", LAY.hidden); b.setAttribute("aria-pressed", LAY.hidden ? "true" : "false");
+    b.title = LAY.hidden ? "מחזיר את שכבות הרקע למפה" : "מסתיר זמנית את שכבות הרקע (איסורים, שמורות, נוטמים) — רק על המסך; הבדיקות כוללות את כולן";
+  }
+  function setLayersHidden(on) {
+    on = !!on; if (LAY.hidden === on) return;
+    LAY.hidden = on;
+    try { closeCard(); } catch (e) { logLayerErr("hide.closeCard", e); }
+    try { refreshLayers(); } catch (e) { logLayerErr("hide.refreshLayers", e); }
+    syncHideBtn();
+  }
+  function hideLayersControl(m) {
+    const C0 = L.Control.extend({
+      options: { position: "topleft" },
+      onAdd() {
+        const d = L.DomUtil.create("div", "lyrHide nonprint"); d.dir = "rtl";
+        d.innerHTML = '<button type="button" id="hideLyrBtn" aria-pressed="false"></button>';
+        L.DomEvent.disableClickPropagation(d); L.DomEvent.disableScrollPropagation(d);
+        d.querySelector("#hideLyrBtn").onclick = () => setLayersHidden(!LAY.hidden);
+        return d;
+      }
+    });
+    new C0().addTo(m); syncHideBtn();
+  }
   // כל צורה בציור בתוך try/catch משלה (נספרת); אבל צורה שנכשלה אינה מדולגת בשקט — מפה שחסר בה אזור איסור ומוצגת כשלמה מטעה — ולכן הכשל של אפילו צורה אחת מסמן את כל השכבה כלא זמינה (ראו refreshLayers)
   function buildZones() {
     const lay = S.lf.lay, bad = [];
@@ -1182,8 +1211,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
         } catch (e) { layerFailed("notams", e); }
       }
       try {
-        showGroup(lay.zoneGroup, have.zones && LAY.prefs.zones && !LAY.broken.zones);
-        showGroup(lay.notamGroup, have.notams && LAY.prefs.notams && !LAY.broken.notams);
+        showGroup(lay.zoneGroup, have.zones && LAY.prefs.zones && !LAY.broken.zones && !LAY.hidden);
+        showGroup(lay.notamGroup, have.notams && LAY.prefs.notams && !LAY.broken.notams && !LAY.hidden);
       } catch (e) { logLayerErr("showGroup", e); }
     }
     try { syncLayerControls(have, sel, win); } catch (e) { logLayerErr("syncLayerControls", e); }
@@ -1194,7 +1223,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     cz.disabled = !hasMap || !have.zones || !!bz; cn.disabled = !hasMap || !have.notams || !!bn;
     // מתג מושבת מסביר למה: המפה לא נטענה / הנתונים עוד נטענים / הטעינה נכשלה / הנתונים אינם תקינים (broken)
     const why = (key, what) => LAY.initFailed ? "שכבות המפה אינן זמינות (תקלה בטעינה)." : !hasMap ? "המפה לא נטענה." : S.statuses[key] && !S.statuses[key].ok ? "נתוני " + what + " לא נטענו — רעננו את הדף." : "טוען נתוני " + what + "…";
-    $("lyrZonesNote").textContent = bz || (hasMap && have.zones ? "" : why("a17", "האזורים"));
+    $("lyrZonesNote").textContent = bz || (hasMap && have.zones ? (LAY.hidden ? "השכבות מוסתרות על המסך בלבד — הבדיקות כוללות את כולן. ״הצג שכבות״ על המפה מחזיר אותן." : "") : why("a17", "האזורים"));
     let nn = "";
     if (bn) nn = bn;
     else if (!hasMap || !have.notams) nn = why("notam", "הנוטמים");
@@ -1207,7 +1236,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       }
     }
     $("lyrNotamsNote").textContent = nn;
-    document.querySelectorAll("#lyrKey [data-lyr]").forEach(e => { e.hidden = !(hasMap && have[e.dataset.lyr] && LAY.prefs[e.dataset.lyr] && !LAY.broken[e.dataset.lyr]); });
+    document.querySelectorAll("#lyrKey [data-lyr]").forEach(e => { e.hidden = !(hasMap && have[e.dataset.lyr] && LAY.prefs[e.dataset.lyr] && !LAY.broken[e.dataset.lyr] && !LAY.hidden); });
+    syncHideBtn();
   }
   // פס הסיכום מתחת למפה: אותן פונקציות חישוב של הבדיקות המלאות (ReqLayers.preview), אך תצוגה בלבד — לא נכנס לדוח, לטופס, ל-Word או למייל
   function updateSummary() {
@@ -1456,6 +1486,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   async function run() {
     if (S.running) return;
     if (!window.ReqAuth.loggedIn()) { window.ReqAuth.show(); return; }
+    setLayersHidden(false);   // ״הסתר שכבות״ הוא למסך בלבד: ההרצה מחזירה את כל השכבות למפה
     $("e_run").textContent = ""; lastFail = null;
     const inp0 = readInputs();
     const errs = C.validateInput(Object.assign({}, inp0, { siteName: inp0.siteName || "-" }), S.cfg);

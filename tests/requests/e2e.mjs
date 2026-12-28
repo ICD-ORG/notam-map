@@ -5367,6 +5367,100 @@ try {
     }
   }
   /* NEWPART-END */
+  /* HIDELYR-BEGIN */
+  /* ===== ״🙈 הסתר שכבות״: הסתרה זמנית של שכבות הרקע על המסך בלבד — הפס והבדיקות מתייחסים תמיד לכל השכבות ===== */
+  {
+    const LYR = require(path.join(ROOT, "members-k38p/requests/js/maplayers.js"));
+    const J = p => JSON.parse(fs.readFileSync(path.join(ROOT, p), "utf8"));
+    const shapesH = LYR.zoneShapes(J("members-k38p/data/zones.json"), J("members-k38p/data/inpa-zones.json"));
+    const errs = [];
+    const { ctx, page } = await newPage(browser, { newPmt: true });
+    page.on("console", m => { if (m.type() === "error") errs.push(m.text()); });
+    await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+    await page.waitForFunction(() => { const l = window.__REQ && window.__REQ.S.lf.lay; return l && l.zoneLayers.length > 0 && l.sel; }, null, { timeout: 30000 });
+    const vis = () => page.evaluate(() => window.__REQ.S.lf.lay.visible());
+    const B = () => page.evaluate(() => { const b = document.getElementById("hideLyrBtn"); return b ? { t: b.textContent, on: b.classList.contains("on"), pr: b.getAttribute("aria-pressed"), shown: b.offsetParent !== null, np: !!b.closest(".nonprint"), title: b.title } : null; });
+    const strip = () => page.evaluate(() => document.getElementById("pointSummary").innerText);
+    const clickLL = async (lat, lon, zoom) => {
+      await page.evaluate(([la, lo, z]) => { window.__REQ.S.lf.m.setView([la, lo], z, { animate: false }); }, [lat, lon, zoom]);
+      await page.locator("#map").scrollIntoViewIfNeeded();
+      const xy = await page.evaluate(([la, lo]) => { const m = window.__REQ.S.lf.m, p = m.latLngToContainerPoint([la, lo]), r = m.getContainer().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; }, [lat, lon]);
+      await page.mouse.click(xy.x, xy.y); await page.waitForTimeout(500);
+    };
+    const keyHidden = () => page.evaluate(() => [...document.querySelectorAll("#lyrKey [data-lyr]")].map(e => e.offsetParent === null));
+    const v0 = await vis(), b0 = await B();
+    check("על המפה לחצן ״🙈 הסתר שכבות״ (nonprint), לא לחוץ, עם הסבר שהוא רק למסך", !!b0 && /הסתר שכבות/.test(b0.t) && !b0.on && b0.pr === "false" && b0.shown && b0.np && /רק על המסך|בלבד|זמנית/.test(b0.title) && /הבדיקות כוללות את כולן/.test(b0.title), JSON.stringify(b0));
+    check("לפני ההסתרה: כל האזורים והנוטמים מצוירים", v0.zones === shapesH.length && v0.notams > 0, JSON.stringify(v0) + " shapes=" + shapesH.length);
+    await page.fill("#radius", "100"); await page.fill("#height", "80");
+    await clickLL(32.099128, 34.816617, 15);   // הירקון: יש כרטיס לחיצה ופס עם LLU20
+    await page.waitForFunction(() => /LLU20/.test(document.getElementById("pointSummary").innerText), null, { timeout: 8000 }).catch(() => {});
+    const strip0 = await strip(), pop0 = await page.evaluate(() => !!document.querySelector(".leaflet-popup .lp"));
+    check("לפני ההסתרה: הפס מציג את LLU20 ונפתח כרטיס לחיצה", /LLU20/.test(strip0) && pop0, strip0.slice(0, 160));
+    const keyBefore = await keyHidden();
+    // --- הסתרה ---
+    await page.click("#hideLyrBtn"); await page.waitForTimeout(300);
+    const v1 = await vis(), b1 = await B();
+    check("הסתרה: אף אזור ואף נוטם אינם מצוירים, הכרטיס נסגר, והלחצן מציע ״👁 הצג שכבות״ (לחוץ, ירוק)", v1.zones === 0 && v1.notams === 0 && !(await page.evaluate(() => !!document.querySelector(".leaflet-popup"))) && /הצג שכבות/.test(b1.t) && b1.on && b1.pr === "true", JSON.stringify({ v1, b1 }));
+    check("הסתרה: הפס שמתחת למפה לא השתנה — עדיין מתייחס לכל השכבות (LLU20 וכל השורות)", (await strip()) === strip0, (await strip()).slice(0, 160));
+    check("הסתרה: מקרא הצבעים של השכבות נעלם, וההערה מסבירה שזה על המסך בלבד והבדיקות כוללות את כולן", (await keyHidden()).every(Boolean) && /מוסתרות על המסך בלבד — הבדיקות כוללות את כולן/.test(await page.textContent("#lyrZonesNote")), JSON.stringify(await keyHidden()));
+    check("הסתרה: עיגול הסגירה של הנקודה (הסימון שלכם) נשאר על המפה", await page.evaluate(() => { const L0 = window.__REQ.S.lf; return !!L0.green && L0.m.hasLayer(L0.green); }));
+    // --- לחיצה על המפה כשהשכבות מוסתרות: הנקודה נבחרת, אבל לא נפתח כרטיס ---
+    const c0 = await page.inputValue("#coord");
+    await clickLL(32.0985, 34.8180, 15);
+    check("לחיצה על המפה כשהשכבות מוסתרות: הנקודה נבחרת (נ״צ השתנה), לא נפתח כרטיס, והשכבות נשארות מוסתרות", (await page.inputValue("#coord")) !== c0 && !(await page.evaluate(() => !!document.querySelector(".leaflet-popup"))) && (await vis()).zones === 0, await page.inputValue("#coord"));
+    await clickLL(32.099128, 34.816617, 15);
+    check("הפס אחרי בחירה חוזרת עדיין כולל את כל השכבות (LLU20) גם כשהן מוסתרות", /LLU20/.test(await strip()), (await strip()).slice(0, 160));
+    // --- עדכונים תוך כדי הסתרה לא מחזירים את השכבות ---
+    await page.fill("#radius", "200"); await page.waitForTimeout(700);
+    await page.uncheck("#lyrZones"); await page.check("#lyrZones"); await page.waitForTimeout(300);
+    check("שינוי רדיוס / מתג תוך כדי הסתרה: השכבות נשארות מוסתרות", (await vis()).zones === 0 && (await vis()).notams === 0 && (await B()).on, JSON.stringify(await vis()));
+    // --- הצגה ---
+    await page.click("#hideLyrBtn"); await page.waitForTimeout(300);
+    const v2 = await vis(), b2 = await B();
+    check("״הצג שכבות״: כל האזורים והנוטמים חוזרים, הלחצן חוזר ל״הסתר שכבות״, המקרא והמקרא חוזרים", v2.zones === shapesH.length && v2.notams === v0.notams && /הסתר שכבות/.test(b2.t) && !b2.on && b2.pr === "false" && JSON.stringify(await keyHidden()) === JSON.stringify(keyBefore) && (await page.textContent("#lyrZonesNote")) === "", JSON.stringify({ v2, b2, key: await keyHidden(), keyBefore }));
+    // --- ״הרץ את כל הבדיקות״ מחזירה (גם כשההרצה נעצרת על שדות חסרים) ---
+    await page.click("#hideLyrBtn"); await page.waitForTimeout(250);
+    check("הסתרה שוב", (await vis()).zones === 0);
+    await page.click("#runBtn"); await page.waitForTimeout(600);
+    check("״הרץ את כל הבדיקות״ מחזירה את השכבות למפה (הסתרה היא למסך בלבד)", (await vis()).zones === shapesH.length && !(await B()).on, JSON.stringify(await vis()));
+    // --- נתיב ---
+    await page.click("#akRoute"); await page.waitForTimeout(300);
+    await page.evaluate(() => { window.__REQ.setRoute([[32.1, 34.80], [32.1, 34.84], [32.1, 34.88]], 50, true); });
+    await page.waitForTimeout(400);
+    await page.click("#hideLyrBtn"); await page.waitForTimeout(300);
+    check("בנתיב: הלחצן עובד — השכבות מוסתרות, הנתיב וטבעת הסגירה נשארים מצוירים", (await vis()).zones === 0 && await page.evaluate(() => { const R0 = window.__REQ.S.lf.route, m = window.__REQ.S.lf.m; return !!R0 && m.hasLayer(R0.line || R0.corr || R0.g) ; }), JSON.stringify(await vis()));
+    await page.click("#hideLyrBtn"); await page.waitForTimeout(250);
+    check("בנתיב: ״הצג שכבות״ מחזיר את השכבות", (await vis()).zones === shapesH.length);
+    // --- הדפסה ---
+    await page.click("#hideLyrBtn"); await page.waitForTimeout(200);
+    await page.emulateMedia({ media: "print" });
+    check("בהדפסה הלחצן אינו מוצג", !(await page.isVisible("#hideLyrBtn")), "");
+    await page.emulateMedia({ media: "screen" });
+    try { await page.locator("#map").scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(OUT, "hidelayers-hidden.png") }); } catch (e) { /* צילום אינו חובה */ }
+    // --- רענון: לא נשמר ---
+    const lsKeys0 = await page.evaluate(() => Object.keys(localStorage).sort().join("|"));
+    await page.reload(); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+    await page.waitForFunction(() => { const l = window.__REQ && window.__REQ.S.lf.lay; return l && l.zoneLayers.length > 0 && l.sel; }, null, { timeout: 30000 });
+    check("אחרי רענון הדף: השכבות מוצגות והלחצן במצב ״הסתר״ (ההסתרה אינה נשמרת)", (await vis()).zones === shapesH.length && !(await B()).on && !(await page.evaluate(() => Object.keys(localStorage).some(k => /hide/i.test(k)))), JSON.stringify(await vis()));
+    check("בלי שגיאות בקונסול בהסתרת שכבות (מחשב)", errs.length === 0, errs.join(" | ").slice(0, 300));
+    await ctx.close();
+    // --- טלפון: הלחצן בתוך המפה, בלי חפיפה עם כפתורי הזום ---
+    {
+      const { ctx: c2, page: pg } = await newPage(browser, { viewport: { width: 390, height: 844 }, touch: true });
+      const e2 = []; pg.on("console", m => { if (m.type() === "error") e2.push(m.text()); });
+      await pg.goto(APP); await pg.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(pg);
+      await pg.waitForFunction(() => { const l = window.__REQ && window.__REQ.S.lf.lay; return l && l.zoneLayers.length > 0; }, null, { timeout: 30000 });
+      await pg.locator("#map").scrollIntoViewIfNeeded();
+      const g = await pg.evaluate(() => { const r = e => document.querySelector(e).getBoundingClientRect(), b = r("#hideLyrBtn"), mp = r("#map"), z = r(".leaflet-control-zoom"); return { inMap: b.left >= mp.left - 1 && b.right <= mp.right + 1 && b.top >= mp.top - 1 && b.bottom <= mp.bottom + 1, noZoomOverlap: b.right <= z.left || b.left >= z.right || b.bottom <= z.top || b.top >= z.bottom, h: b.height, sc: document.documentElement.scrollWidth, vw: innerWidth }; });
+      check("טלפון: הלחצן בתוך המפה, לא מתנגש בכפתורי הזום, גובה נוח ללחיצה, ובלי גלילה לרוחב", g.inMap && g.noZoomOverlap && g.h >= 32 && g.sc <= g.vw, JSON.stringify(g));
+      await pg.tap("#hideLyrBtn"); await pg.waitForTimeout(300);
+      check("טלפון: הקשה מסתירה את השכבות", (await pg.evaluate(() => window.__REQ.S.lf.lay.visible())).zones === 0);
+      try { await pg.screenshot({ path: path.join(OUT, "hidelayers-phone.png") }); } catch (e) { /* צילום אינו חובה */ }
+      check("בלי שגיאות בקונסול בהסתרת שכבות (טלפון)", e2.length === 0, e2.join(" | ").slice(0, 300));
+      await c2.close();
+    }
+  }
+  /* HIDELYR-END */
   {
     const errs = [];
     const REC_SUFFIX = " — נתוני הבקשה.json";
