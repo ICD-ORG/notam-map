@@ -135,3 +135,34 @@ test("קובץ ה-Word: פוליגון וכביש עם מחיקה נבנים —
     const rc = O.recheckDocxModel(analyze(a), data, cfg, { banner: { text: "בדיקה חוזרת" }, dates: [], sections: [] }, { now }); assert.ok((await D.buildRecheck(rc)).length > 1000, "מסמך בדיקה חוזרת נבנה");
   }
 });
+
+/* ===== ״⤴ קטע חדש״ (ניתוק בלי חיבור) ומחיקת נקודה שמשמרת ניתוקים: C.routeBreakError, C.startsAfterRemove ===== */
+test("קטע חדש: routeBreakError — מותר רק כשבקטע האחרון שתי נקודות ויש מקום לעוד שתיים", () => {
+  const P = n => Array.from({ length: n }, (_, i) => [32.1, 34.8 + i * 0.01]);
+  assert.match(C.routeBreakError([], [], 20), /קודם סמנו לפחות שתי נקודות/); assert.match(C.routeBreakError(P(1), [], 20), /קודם סמנו לפחות שתי נקודות/);
+  assert.equal(C.routeBreakError(P(2), [], 20), ""); assert.equal(C.routeBreakError(P(5), [], 20), "");
+  assert.match(C.routeBreakError(P(4), [3], 20), /נקודה אחת בלבד/, "בקטע האחרון נקודה אחת");
+  assert.equal(C.routeBreakError(P(5), [3], 20), "", "בקטע האחרון שתי נקודות");
+  assert.equal(C.routeBreakError(P(18), [], 20), ""); assert.match(C.routeBreakError(P(19), [], 20), /אין מקום לקטע נוסף: מותר עד 20/); assert.match(C.routeBreakError(P(8), [], 9), /אין מקום/);
+  assert.equal(C.routeBreakError(P(6), "x", 20), "", "starts שאינו מערך מתעלמים ממנו"); assert.equal(C.routeBreakError(P(6), [3.5, -1, 99], 20), "", "אינדקסים לא תקינים נזרקים (startsOf)");
+  assert.equal(C.routeBreakError(P(3), [], undefined), "", "ברירת מחדל 20");
+});
+test("מחיקת נקודה: startsAfterRemove — הניתוקים נשארים ומוזזים, ניתוק שנשאר בלי נקודה נושר, בלי שינוי בקלט", () => {
+  const f = C.startsAfterRemove;
+  assert.deepEqual(f([3], 7, 6), [3], "מחיקת הנקודה האחרונה: הניתוק נשאר"); assert.deepEqual(f([3], 7, 0), [2], "נקודה לפני הניתוק: מוזז אחורה"); assert.deepEqual(f([3], 7, 2), [2]);
+  assert.deepEqual(f([3], 7, 3), [3], "הנקודה שפותחת את המקטע נמחקה: הבאה אחריה פותחת אותו"); assert.deepEqual(f([3], 7, 4), [3], "נקודה אחרי הניתוק: לא משפיעה");
+  assert.deepEqual(f([3], 4, 3), [], "הנקודה הבודדת של מקטע אחרון נמחקה: הניתוק נושר"); assert.deepEqual(f([1], 3, 0), [], "נקודה בודדת בתחילת הנתיב נמחקה");
+  assert.deepEqual(f([2, 3], 5, 2), [2], "מקטע של נקודה אחת נמחק: שני הניתוקים מתמזגים לאחד (בלי כפילות)");
+  assert.deepEqual(f([2, 5], 8, 4), [2, 4], "כמה ניתוקים: רק מה שאחרי הנקודה מוזז"); assert.deepEqual(f([], 5, 2), []); assert.deepEqual(f(undefined, 5, 2), []); assert.deepEqual(f([3], 7, 99), [3], "אינדקס מחוץ לטווח: בלי שינוי");
+  const inp = [2, 5]; f(inp, 8, 0); assert.deepEqual(inp, [2, 5], "הקלט לא משתנה");
+  // רציפות: אחרי כל מחיקה אפשרית בנתיב עם ניתוק תקין, הנקודות והניתוקים מסכימים (startsOf אינו זורק אף אחד)
+  const pts = Array.from({ length: 7 }, (_, i) => [32.1, 34.8 + i * 0.01]);
+  for (let i = 0; i < 7; i++) { const st = f([3], 7, i), rest = pts.filter((_, k) => k !== i); assert.deepEqual(C.startsOf(st, rest.length), st, "מחיקת " + i); }
+});
+test("אימות נתיב: מקטע של נקודה אחת — הודעה בעברית שמסבירה מה לעשות (הדף מציג אותה בעת סימון קטע חדש)", () => {
+  const cfg0 = JSON.parse(fs.readFileSync(path.join(ROOT, "members-k38p/requests/config.json"), "utf8"));
+  const pts = Array.from({ length: 4 }, (_, i) => [32.1, 34.8 + i * 0.02]);
+  const bad = C.validateRoute({ area: { kind: "route", pts, halfWidth: 50, starts: [3] } }, cfg0), ok = C.validateRoute({ area: { kind: "route", pts: pts.concat([[32.1, 34.9]]), halfWidth: 50, starts: [2] } }, cfg0);
+  assert.equal(bad.length, 1); assert.match(bad[0].msg, /בכל קטע בנתיב צריכות להיות לפחות שתי נקודות/);
+  assert.deepEqual(ok, [], "שני מקטעים: 2 + 3 נקודות");
+});

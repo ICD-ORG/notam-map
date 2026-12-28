@@ -125,6 +125,7 @@ button.primary:hover:not(:disabled){filter:brightness(1.08);color:#1a1204}
 button:disabled{opacity:.45;cursor:not-allowed}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 #map{height:min(420px,52vh);min-height:280px;border-radius:12px;border:1px solid var(--line);background:#060a12}
+@media (min-width:900px){#map{height:min(560px,70vh)}}   /* מחשב: מפה גבוהה יותר (בטלפון — כמו קודם) */
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12.5px;color:var(--muted);margin-top:8px}
 .legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:middle;margin-left:5px;border:1px solid #fff3}
 /* ===== שכבות איסורים ונוטמים על מפת הבקשות + פס סיכום לנקודה (js/maplayers.js; תצוגה מקדימה בלבד — לא חלק מהדוח, מהטופס או מההדפסה) ===== */
@@ -192,7 +193,23 @@ details{margin-top:8px}details summary{cursor:pointer;color:var(--amber);font-we
 #routeList{max-height:16.5rem;overflow-y:auto;padding:2px}
 .rtRow{align-items:center}
 .rtN{flex:none;min-width:30px;text-align:center;font-weight:900;color:var(--green)}
-#routeBar{margin-bottom:8px}
+.mapRow{display:flex;gap:10px;align-items:flex-start}
+.mapCol{flex:1 1 0;min-width:0}
+#routeBar{flex:0 0 232px;width:232px;margin:0;background:var(--panel-2);border:1px solid var(--line);border-radius:12px;padding:10px}   /* לוח כלי הנתיב: ליד המפה (במחשב) / מעליה (בטלפון) */
+#routeBar .rbTitle{font-weight:700;font-size:14px;margin-bottom:8px}
+#routeBar .npBtn{width:100%;min-height:42px;background:var(--amber);color:#1a1203;border:0;border-radius:9px;font-weight:700;font-size:15px;box-shadow:0 2px 0 #b9802a}
+#routeBar .npBtn.on{background:#14301f;color:#d9ffe6;border:2px solid #4ade80;box-shadow:none}
+#routeBar > .hw{display:flex;position:relative;margin-bottom:6px}
+#routeBar > .hw > .npBtn{flex:1;min-width:0}
+#routeBar .rbGrp{font-size:11.5px;color:var(--muted);margin:6px 0 4px}
+#routeBar .rbGrid{display:grid;grid-template-columns:1fr 1fr;gap:12px 8px}
+#routeBar .rbGrid > .hw{display:flex;position:relative;min-width:0}
+#routeBar .rbGrid button:not(.hbtn){flex:1;min-width:0;font-size:12px;padding:7px 4px;line-height:1.25;white-space:normal}
+#routeBar #rtUndo::before{content:"↶ "}#routeBar #erUndo::before{content:"↺ "}#routeBar #rtClear::before{content:"✕ "}#routeBar #rtClear{border-color:#8a3a3a;color:#ff9a9a}
+#routeBar .hw .hbtn{position:absolute;top:-9px;left:-5px;width:20px;height:20px;min-width:20px;font-size:11px;background:var(--panel-2)}
+#npBar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:#14301f;border:2px solid #4ade80;border-radius:9px;padding:7px 12px;font-size:13px;color:#d9ffe6;margin-bottom:8px}
+#npBar b{font-size:14px}#npBar button{margin-inline-start:auto;border:1px solid #4ade80;background:transparent;color:#d9ffe6;border-radius:7px;padding:3px 12px}
+@media (max-width:760px){.mapRow{flex-direction:column;align-items:stretch}#routeBar{flex:none;width:100%}}
 #rtInfo{margin-top:6px}
 #erBtn.on{background:#5b2a2a;border-color:#f87171;color:#fff}
 #erBtn:not(.on):not(:disabled){border-color:#ffd27a;color:#ffe9b8}
@@ -362,13 +379,21 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
       <span data-lyr="notams"><i style="background:#ffd400"></i>נוטמים</span>
     </div>
   </div>
+  <div class="mapRow">
   <div id="routeBar" class="nonprint" hidden>
-    <div class="row"><button type="button" id="rtUndo">מחק נקודה אחרונה</button><button type="button" id="rtClear">נקה הכול</button><button type="button" id="erBtn">✂ מחק קטע</button><button type="button" id="erUndo" disabled>בטל מחיקה אחרונה</button></div>
+    <div class="rbTitle">כלי נתיב</div>
+    <button type="button" id="npBtn" class="npBtn">⤴ קטע חדש</button>
+    <div class="rbGrp">מחיקה ותיקון</div>
+    <div class="rbGrid"><button type="button" id="rtUndo">מחק נקודה אחרונה</button><button type="button" id="erBtn">✂ מחק קטע</button><button type="button" id="erUndo" disabled>בטל מחיקה אחרונה</button><button type="button" id="rtClear">נקה הכול</button></div>
     <div class="hint" id="rtInfo" role="status" aria-live="polite"></div>
     <div id="erHint" hidden></div>
     <div id="rtMsg" role="status"></div>
   </div>
-  <div id="map"></div>
+  <div class="mapCol">
+    <div id="npBar" class="nonprint" hidden role="status" aria-live="polite"><b>⤴ קטע חדש — פעיל</b><span>לחצו על המפה במקום שבו הקטע הבא מתחיל — הוא לא יתחבר לקודם.</span><button type="button" id="npCancel">ביטול</button></div>
+    <div id="map"></div>
+  </div>
+  </div>
   <div id="pointSummary" class="psum nonprint" role="status" aria-live="polite" aria-label="סיכום מקדים לנקודה שנבחרה"></div>
   <div class="legend"><span><i style="background:#22c55e"></i><span id="lgGreen">רדיוס הסגירה</span></span><span><i style="background:#ff9500"></i><span id="lgOrange">עד פי 2 מהרדיוס</span></span>
     <span class="row" style="gap:6px"><button type="button" id="baseSat" style="min-height:30px;padding:3px 10px;font-size:12px">צילום אוויר</button><button type="button" id="baseOsm" style="min-height:30px;padding:3px 10px;font-size:12px">מפת רחובות</button></span></div>
@@ -554,7 +579,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="js/help.js?v=3"></script>
 <script src="js/auth.js?v=14"></script>
 <script src="js/sync.js?v=3"></script>
-<script src="js/core.js?v=12"></script>
+<script src="js/core.js?v=13"></script>
 <script src="js/maplayers.js?v=4"></script>
 <script src="js/output.js?v=16"></script>
 <script src="js/backup.js?v=4"></script>
@@ -570,7 +595,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="js/sora.js?v=9"></script>
 <script src="js/soraui.js?v=8"></script>
 <script src="js/routefile.js?v=1"></script>
-<script src="js/ui.js?v=30"></script>
+<script src="js/ui.js?v=31"></script>
 <script id="staleGuardJs">
 /* שער "סקריפט ישן" (נכשל סגור). ה-service worker של האתר (sw.js; נוצר מ-port.py ואין לערוך אותו כאן) מגיש קובץ מהמטמון לפי הנתיב בלבד (ignoreSearch), כשהרשת איטית (4 שניות) או מחזירה שגיאת שרת — ולכן אחרי עדכון
    דף חדש יכול לרוץ עם ui.js / recheckui.js / backup.js ישנים, שאינם מגבים קבצים בדרייב ואינם נכשלים (הורדה "בשקט" בלי גיבוי). הסקריפט הזה הוא חלק מה-HTML עצמו, ולכן אינו יכול להיות ישן ביחס לסימונים שהוא מצפה להם:

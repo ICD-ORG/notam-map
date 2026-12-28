@@ -41,7 +41,7 @@ test("index.html: גרסאות הסקריפטים הוקפצו (ui 18, recheck 3
 
 /* ============ ui.js: חיווט ============ */
 test("ui.js: מצב — S.areaKind (מעגל כברירת מחדל) ו-S.route.pts; readInputs מעגל נשאר האובייקט כמות שהוא, ונתיב מוחלף ב-routeShape; scanKeyOf עם שני ענפים ובו שורת המעגל כלשונה", () => {
-  assert.match(ui, /driveTry: -1, saved: null, areaKind: "circle", route: \{ pts: \[\], cuts: \[\], starts: \[\], pend: \[\], erase: false, eraseA: null, undo: \[\] \}, adv: \[\], advAck: \{\}, advKey: "" \};/);
+  assert.match(ui, /driveTry: -1, saved: null, areaKind: "circle", route: \{ pts: \[\], cuts: \[\], starts: \[\], pend: \[\], erase: false, eraseA: null, undo: \[\], newPart: false \}, adv: \[\], advAck: \{\}, advKey: "" \};/);
   const ri = fnSrc("readInputs");
   assert.ok(ri.includes('const inp = {\n      lat: c.lat, lon: c.lon, radius: parseFloat($("radius").value), heightM: parseFloat($("height").value),') && /\};\n    return routeMode\(\) \? routeShape\(inp\) : inp;/.test(ri), "מעגל: אותו אובייקט, בלי מפתח area (גם לא undefined)");
   const rs = fnSrc("routeShape");
@@ -83,7 +83,7 @@ test("ui.js: המפה — לחיצה מוסיפה נקודה אחרי בחירת
   for (const frag of ["S.areaKind = poly ? \"poly\" : route ? \"route\" : \"circle\"", '$("akRoute").checked = route', '$("akPoly").checked = poly', '["coordBox", "radiusBox"].forEach(id => { $(id).hidden = area; })', '["hwBox", "routeBox", "routeBar"].forEach(id => { $(id).hidden = !area; })', "m.doubleClickZoom.disable()", "m.doubleClickZoom.enable()", 'classList.toggle("routeMode", area)', "m.removeLayer(l)", "l.addTo(m)", "if (!area) drawCircles();", "if (!quiet) { closeCard(); onScanInputChange(); scheduleLayerUpdate(); }", "routeLim().maxPts"]) assert.ok(sk.includes(frag), "setAreaKind: " + frag);
   const dr = fnSrc("drawRoute");
   assert.ok(/draggable: true/.test(dr) && /mk\.on\("drag"/.test(dr) && /mk\.on\("dragend"/.test(dr) && /mk\.on\("contextmenu"/.test(dr) && !/dblclick/.test(dr.replace(/\/\/[^\n]*/g, "")), "גרירה חיה + שמירה בסיום; לחיצה כפולה לא מוחקת (היא נוחתת על הסמן שזה עתה נוסף)");
-  assert.ok(/C\.corridorRings\(a, 1\)\.map\(r => r\.ring\)/.test(dr) && /C\.corridorRings\(a, 2\)/.test(dr) && /g2 = r2\.every\(r => r\.simple\) \? r2\.map\(r => r\.ring\)/.test(dr), "אותו פוליגון כמו בשדה 8: ירוק (1) וכתום (2); הכתום מושמט כשהטבעת הכפולה אינה פשוטה");
+  assert.ok(/C\.corridorRings\(a, 1\)\.map\(r => r\.ring\)/.test(dr) && /C\.corridorRings\(a, 2\)/.test(dr) && /g2 = r2\.filter\(r => r\.i1 > r\.i0\)\.every\(r => r\.simple\) \? r2\.map\(r => r\.ring\)/.test(dr), "אותו פוליגון כמו בשדה 8: ירוק (1) וכתום (2); הכתום מושמט כשהטבעת הכפולה אינה פשוטה");
   assert.ok((ui.match(/interactive: false/g) || []).length >= 5, "שכבות הנתיב אינן בולעות לחיצה");
   assert.ok(/#22c55e/.test(dr + fnSrc("routeLayers")) && /#ff9500/.test(fnSrc("routeLayers")), "אותם צבעים כמו המעגלים");
   assert.match(fnSrc("drawRoute"), /try \{[\s\S]*catch \(e\) \{ try \{ console\.error\("\[route\] drawRoute", e\); \}/, "כשל בציור לא זורק ללחיצה");
@@ -423,4 +423,35 @@ test("ui.js: טעינת קובץ — הכול או כלום דרך ReqRouteFile.
   assert.ok(/const RUN_LOCK = \[[^\]]*"rtFileBtn"/.test(ui));
   assert.ok(/\n    rtFileBtn: "טוען מסלול מקובץ KML[^"]{60,}"/.test(ui) && /rtFileBtn: "טעינת מסלול מקובץ KML או GPX"/.test(ui), "הסבר ושם נגיש");
   assert.ok(!/ReqRouteFile[^;]*innerHTML|innerHTML[^;]*(r\.error|file\.name)/.test(f), "שם הקובץ וההודעות נכנסים כטקסט בלבד");
+});
+
+/* ============ ״⤴ קטע חדש״, לוח הכלים ליד המפה ושימור ניתוקים במחיקת נקודה (ההתנהגות בדפדפן — ב-e2e) ============ */
+test("index.html: לוח כלי הנתיב ליד המפה (mapRow), ״⤴ קטע חדש״ בלוח, פס ההמתנה מעל המפה, מפה גבוהה יותר במחשב בלבד", () => {
+  const iRow = html.indexOf('<div class="mapRow">'), iBar = html.indexOf('<div id="routeBar" class="nonprint" hidden>'), iCol = html.indexOf('<div class="mapCol">'), iNp = html.indexOf('id="npBar"'), iMap = html.indexOf('<div id="map">');
+  assert.ok(iRow > 0 && iRow < iBar && iBar < iCol && iCol < iNp && iNp < iMap, "mapRow ← routeBar ← mapCol ← npBar ← map");
+  const bar = html.slice(iBar, iCol);
+  for (const id of ["npBtn", "rtUndo", "erBtn", "erUndo", "rtClear", "rtInfo", "erHint", "rtMsg"]) assert.ok(bar.includes('id="' + id + '"'), id + " בלוח הכלים");
+  assert.ok(bar.indexOf('id="npBtn"') < bar.indexOf('id="rtUndo"'), "״קטע חדש״ מעל כפתורי המחיקה");
+  assert.match(html, /<div id="npBar" class="nonprint" hidden role="status" aria-live="polite">[^]*?id="npCancel"/, "פס המתנה מוסתר כברירת מחדל, עם ״ביטול״");
+  assert.match(html, /@media \(min-width:900px\)\{#map\{height:min\(560px,70vh\)\}\}/, "מפה גבוהה יותר במחשב בלבד");
+  assert.match(html, /#map\{height:min\(420px,52vh\);min-height:280px/, "בטלפון הגובה כמו קודם");
+  assert.match(html, /@media \(max-width:760px\)\{\.mapRow\{flex-direction:column;align-items:stretch\}#routeBar\{flex:none;width:100%\}\}/, "בטלפון הלוח מעל המפה, ברוחב מלא");
+  assert.doesNotMatch(html, /\\u[0-9a-fA-F]{4}/, "בלי רצפי \\uXXXX ב-index.html");
+});
+test("ui.js: ״קטע חדש״ — חיבור, נעילת הרצה, עזרה, ביטול בכל איפוס, ובלי מחיקת כל הניתוקים במחיקת נקודה", () => {
+  const nc = noComments(ui);
+  assert.match(nc, /route: \{ pts: \[\], cuts: \[\], starts: \[\], pend: \[\], erase: false, eraseA: null, undo: \[\], newPart: false \}/);
+  assert.match(nc, /function cancelErase\(\) \{[^}]*S\.route\.newPart = false;/, "כל איפוס / עריכה מבטלים ״קטע חדש״ שממתין");
+  assert.match(nc, /\$\("npBtn"\)\.onclick = toggleNewPart/); assert.match(nc, /\$\("npCancel"\)\.onclick = toggleNewPart/);
+  const rl = /const RUN_LOCK = \[([^\]]*)\]/.exec(nc)[1]; assert.ok(rl.includes('"npBtn"') && rl.includes('"npCancel"'), "נעולים בזמן הרצה");
+  assert.match(ui, /\n    npBtn: "[^"]+",/, "הסבר ״!״"); assert.match(ui, /npBtn: "קטע חדש בנתיב, בלי חיבור לקודם"/);
+  const add = fnSrc("addRoutePoint"), rm = fnSrc("removeRoutePoint"), tg = fnSrc("toggleNewPart"), ek = fnSrc("eraseClick");
+  assert.match(add, /S\.route\.newPart && !polyMode\(\) && !C\.routeBreakError\(pts, S\.route\.starts, lim\.maxPts\)/); assert.match(add, /if \(brk\) S\.route\.starts\.push\(pts\.length\);/);
+  assert.ok(add.indexOf("S.route.starts.push(pts.length)") < add.indexOf("pts.push(q)"), "האינדקס נרשם לפני הוספת הנקודה");
+  assert.match(rm, /C\.startsAfterRemove\(S\.route\.starts, S\.route\.pts\.length, i\)/); assert.doesNotMatch(rm, /S\.route\.starts = \[\]/, "מחיקת נקודה לא מאפסת את כל הניתוקים");
+  assert.match(tg, /C\.routeBreakError\(S\.route\.pts, S\.route\.starts, routeLim\(\)\.maxPts\)/); assert.match(tg, /S\.areaKind !== "route"/, "בפוליגון אין ״קטע חדש״");
+  assert.match(ek, /eraseTol\(q, W\)/); assert.match(fnSrc("eraseTol"), /Math\.max\(150, isFinite\(W\) \? W : 0\)[^]*Math\.min\(800, 30 \* mpp\)/, "טווח: לפחות 150 מ׳ או הרוחב, ועד 30 פיקסלים (תקרה 800 מ׳)");
+  assert.match(fnSrc("setAreaKind"), /m\.invalidateSize\(\{ animate: false \}\)/, "גודל המפה מתעדכן כשהלוח נפתח / נסגר");
+  assert.match(nc, /S\.route\.starts\.length === 1 \? "קטע אחד ללא טיסה\)"/, "שורת המידע: ״קטע אחד ללא טיסה״");
+  assert.ok(ui.split("\n")[0].startsWith("window.ReqUIBackupGate = 1;"), "שורה 1 של ui.js נשארת");
 });

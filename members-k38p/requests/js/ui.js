@@ -10,7 +10,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   // pkg / driveTryPkg: אסימון נוהל הסיכונים (soraui pkgToken; ריק = לא בחבילה) כפי שדווח לאחרונה, וכפי שהיה בניסיון השמירה האחרון: אישור / הסרת סימון של הנוהל אינם משנים את S.rev, אבל משנים את החבילה בדרייב ובמייל — saved.pkg נבדק לפני כל שליחה
   // cap (ב-saved): האם טופס התיאומים נכנס לתיקיית הבקשה (השרת מדווח mailSkipsCoord) — שינוי ביכולת השרת מחייב שמירה מחדש
   // adv / advAck / advKey: הודעות ותזכורות לידיעת המבקש (features.advisories; ReqAdvisory): הרשימה מהניתוח האחרון, האישורים האופציונליים {id:true}, ומפתח הבקשה שאליה שייכים האישורים. מידע בלבד — אף אחד מהם אינו שער (S.ready) ואינו חלק מההצהרה
-  const S = { cfg: null, data: {}, res: null, statuses: {}, imgs: {}, imgSite: null, manual: [], manualKey: "", reviewAt: null, pick: false, scanKey: null, stale: false, running: false, center: null, autoSite: "", lf: {}, report: null, sending: false, rid: "", rev: 0, buildSeq: 0, building: false, pending: false, uk: "", lastUser: "", pkg: "", driveTryPkg: "", driveTry: -1, saved: null, areaKind: "circle", route: { pts: [], cuts: [], starts: [], pend: [], erase: false, eraseA: null, undo: [] }, adv: [], advAck: {}, advKey: "" };
+  const S = { cfg: null, data: {}, res: null, statuses: {}, imgs: {}, imgSite: null, manual: [], manualKey: "", reviewAt: null, pick: false, scanKey: null, stale: false, running: false, center: null, autoSite: "", lf: {}, report: null, sending: false, rid: "", rev: 0, buildSeq: 0, building: false, pending: false, uk: "", lastUser: "", pkg: "", driveTryPkg: "", driveTry: -1, saved: null, areaKind: "circle", route: { pts: [], cuts: [], starts: [], pend: [], erase: false, eraseA: null, undo: [], newPart: false }, adv: [], advAck: {}, advKey: "" };
   let rebuildTimer = null;   // טיימר העריכה הרכה (null = אין עדכון ממתין)
   let autoTimer = null, autoFor = -1;   // טיימר השמירה האוטומטית בדרייב (null = אין) והגרסה (S.rev) שהוא מתוזמן אליה
   // מפתחות הבסיס של הנתונים השמורים בדפדפן. כולם שייכים למשתמש: הנשמר בפועל הוא <בסיס>:<גיבוב שם המשתמש> (ukey), כך שמשתמש אחר באותו דפדפן לא רואה ולא יורש אותם. מתגי השכבות (icd_req_layers_v1) נשארים גלובליים — אינם נתוני משתמש
@@ -190,6 +190,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     rtClear: "מוחק את כל נקודות הנתיב כדי להתחיל מחדש. הרוחב שנבחר נשאר, ואין דרך לשחזר את הנקודות שנמחקו.",
     erBtn: "מוחק קטע מתוך האזור שכבר סימנתם — באזור שנמחק אין טיסה ולכן הוא אינו נסגר. בנתיב: לוחצים על הכביש היכן שהקטע מתחיל ואז היכן שהוא נגמר. בפוליגון: לוחצים 3 עד 5 פינות של הקטע שבתוכו, ואז על הכפתור שוב לסיום. אפשר למחוק עד 5 קטעים. הבדיקות ממשיכות להתייחס לשטח שנשאר ולמה שנמצא בקרבתו.",
     erUndo: "מחזיר את המצב שלפני המחיקה האחרונה (קטע שנמחק חוזר להיות חלק מהאזור).",
+    npBtn: "ממשיכים לסמן את הנתיב בלי חיבור לקטע הקודם — כשיש חלק של הכביש שלא טסים בו. סמנו לפחות שתי נקודות בקטע הנוכחי, לחצו כאן, ואז לחצו על המפה במקום שבו הקטע הבא מתחיל. בין הקטעים יוצג קו מקווקו (אין טיסה ואין סגירה). בכל קטע צריכות להיות שתי נקודות לפחות.",
     rtApply: "טוען את הנקודות שהודבקו בתיבה — נקודה בכל שורה, ״קו רוחב, קו אורך״, לפי סדר הנתיב — במקום הנתיב הנוכחי, ומקרב אליו את המפה. אם שורה אינה נ״צ תקין, או שיש יותר מדי נקודות, לא נטען דבר. מתאים להדבקה מ-Google Maps או מקובץ.",
     rtFileBtn: "טוען מסלול מקובץ KML (למשל מ-Google Earth) או GPX (ממכשיר ניווט או מאפליקציית מסלולים), במקום הנתיב הנוכחי, ומקרב אליו את המפה. בקובץ צריך להיות קו (מסלול), לא שטח. קו מפורט מפושט למספר הנקודות המותר בנתיב, והסטייה המרבית מהקו שבקובץ מדווחת; אם הסטייה גדולה מחמישית מהרוחב שנבחר, לא נטען דבר וההודעה מסבירה מה לשנות. קודם קובעים את הרוחב ואז טוענים.",
     stRun: "מריץ מחדש את הבדיקה העצמית: מחשב את נקודת הירקון מנתוני אמת שנשמרו מראש ומשווה לתוצאות שחושבו בנפרד. הבדיקה רצה גם אוטומטית בכל טעינת דף; אם נכשלה — הבקשה אינה מסומנת כמוכנה לשליחה."
@@ -202,7 +203,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   const HELP_NAME = {
     qBtn: "חיפוש לפי שם או כתובת", baseSat: "רקע צילום אוויר", baseOsm: "רקע מפת רחובות", runBtn: "הרצת הבדיקות", mPick: "בחירת מיקום מהמפה", mAdd: "הוספה לבקשה", btnZip: "שמירת כל הקבצים במחשב", btnPrint: "הדפסה או PDF", btnDocx: "הורדת Word",
     incChecks: "כולל דף בדיקות", btnKml: "הורדת KML", btnAerial: "הורדת תצ״א תקריב", btnStreet: "הורדת מפת רחובות תקריב", btnOverview: "הורדת הדמיה במבט כללי", btnRegion: "הורדת מפת אזור", btnDraft: "הכנת טיוטת מייל", btnCopy: "העתקת טקסט מייל",
-    btnMore: "אפשרויות נוספות", akTitle: "סוג אזור הפעילות", rtUndo: "מחיקת נקודה אחרונה בנתיב", rtClear: "ניקוי הכול", erBtn: "מחיקת קטע מהאזור", erUndo: "ביטול מחיקה אחרונה", rtApply: "טעינת נקודות נתיב מטקסט", rtFileBtn: "טעינת מסלול מקובץ KML או GPX", btnDrive: "שמירה בדרייב", btnSend: "שליחה למשרד נוטאם", btnMail: "פתיחת מייל", acAdd: "הוספת כלי טיס", puAdd: "הוספת מהות פעילות", addContact: "הוספת איש קשר", addPart: "הוספת משתתף", wipePerson: "מחיקת פרטים מהמכשיר", stRun: "בדיקה עצמית",
+    btnMore: "אפשרויות נוספות", akTitle: "סוג אזור הפעילות", rtUndo: "מחיקת נקודה אחרונה בנתיב", rtClear: "ניקוי הכול", erBtn: "מחיקת קטע מהאזור", erUndo: "ביטול מחיקה אחרונה", npBtn: "קטע חדש בנתיב, בלי חיבור לקודם", rtApply: "טעינת נקודות נתיב מטקסט", rtFileBtn: "טעינת מסלול מקובץ KML או GPX", btnDrive: "שמירה בדרייב", btnSend: "שליחה למשרד נוטאם", btnMail: "פתיחת מייל", acAdd: "הוספת כלי טיס", puAdd: "הוספת מהות פעילות", addContact: "הוספת איש קשר", addPart: "הוספת משתתף", wipePerson: "מחיקת פרטים מהמכשיר", stRun: "בדיקה עצמית",
     knownObs: "מכשולים שידועים למבקש", visitNotes: "הערות המבקש"
   };
   const HELP_FIELD = {
@@ -746,7 +747,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       const put = (l, yes) => { if (yes && !m.hasLayer(l)) l.addTo(m); else if (!yes && m.hasLayer(l)) m.removeLayer(l); };
       const multi = rings => (rings.length === 1 ? rings[0].slice(0, -1) : rings.map(r => [r.slice(0, -1)]));   // טבעת אחת: כמו תמיד; כמה חלקים (מחיקות בכביש): multi-polygon
       let g1 = null, g2 = null;
-      if (ok2 && w) { const a = Object.assign(readArea(), { halfWidth: w }), r2 = C.corridorRings(a, 2); g1 = C.corridorRings(a, 1).map(r => r.ring).filter(r => r.length); g2 = r2.every(r => r.simple) ? r2.map(r => r.ring).filter(r => r.length) : null; }   // הפס הכתום (פי 2) מצויר רק כשהטבעת הכפולה פשוטה ומכילה את הקפסולה; אחרת מושמט, וה-#rtInfo מסביר (orangeCut)
+      if (ok2 && w) { const a = Object.assign(readArea(), { halfWidth: w }), r2 = C.corridorRings(a, 2); g1 = C.corridorRings(a, 1).map(r => r.ring).filter(r => r.length); g2 = r2.filter(r => r.i1 > r.i0).every(r => r.simple) ? r2.map(r => r.ring).filter(r => r.length) : null; }   // הפס הכתום (פי 2) מצויר רק כשהטבעת הכפולה פשוטה ומכילה את הקפסולה; אחרת מושמט, וה-#rtInfo מסביר (orangeCut)
       put(R.outer, !!(g2 && g2.length)); put(R.corr, !!(g1 && g1.length)); put(R.casing, ok2); put(R.line, ok2);
       if (g2 && g2.length) R.outer.setLatLngs(multi(g2));
       if (g1 && g1.length) R.corr.setLatLngs(multi(g1));
@@ -759,7 +760,8 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       const pend = S.route.erase ? S.route.pend : [];
       if (poly) { put(R.pend, pend.length > 1); if (pend.length > 1) R.pend.setLatLngs(pend); } else put(R.pend, false);
       if (R.pendDots.length !== pend.length || !live) { R.pendDots.forEach(d => m.removeLayer(d)); R.pendDots = pend.map((q, i) => L.circleMarker(q, { radius: i === 0 && poly && pend.length >= 3 ? 10 : 6, color: i === 0 && poly && pend.length >= 3 ? "#ffffff" : "#f87171", fillColor: "#f87171", fillOpacity: 1, weight: 2, interactive: false }).addTo(m)); }
-      if (on && pts.length === 1 && w) { if (!R.dot) R.dot = L.circle(pts[0], { radius: w, color: "#22c55e", weight: 3, fillColor: "#22c55e", fillOpacity: 0.22, interactive: false }); else R.dot.setLatLng(pts[0]).setRadius(w); put(R.dot, true); } else if (R.dot) put(R.dot, false);
+      const lone = on && !poly ? (pts.length === 1 ? pts[0] : (S.route.starts.length && C.startsOf(S.route.starts, pts.length).slice(-1)[0] === pts.length - 1 ? pts[pts.length - 1] : null)) : (on && pts.length === 1 ? pts[0] : null);   // נקודה בודדת (או תחילת קטע חדש שעדיין בלי שנייה): עיגול הרוחב סביבה
+      if (lone && w) { if (!R.dot) R.dot = L.circle(lone, { radius: w, color: "#22c55e", weight: 3, fillColor: "#22c55e", fillOpacity: 0.22, interactive: false }); else R.dot.setLatLng(lone).setRadius(w); put(R.dot, true); } else if (R.dot) put(R.dot, false);
       if (live) return;
       const want = on ? pts : [];   // הסמנים: מספר שונה ← בונים מחדש את כולם (המספור משתנה); אחרת רק מיקום
       if (R.marks.length !== want.length) {
@@ -796,7 +798,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       if (isFinite(W)) t += " · מרווח " + C.fmtInt(W) + " מ׳ מסביב";
     } else {
       t = pts.length + (pts.length === 1 ? " נקודה" : " נקודות") + " מתוך " + lim.maxPts;
-      if (pts.length > 1) { const ri = C.routeInfo(pts, S.route.starts); t += " · אורך " + (ri.lengthM / 1000).toFixed(2) + " ק״מ" + (S.route.starts.length ? " (טסים " + (ri.lengthM / 1000).toFixed(2) + " מתוך " + (ri.spanM / 1000).toFixed(2) + " ק״מ; " + (S.route.starts.length === 1 ? "נמחק קטע אחד)" : "נמחקו " + S.route.starts.length + " קטעים)") : ""); }
+      if (pts.length > 1) { const ri = C.routeInfo(pts, S.route.starts); t += " · אורך " + (ri.lengthM / 1000).toFixed(2) + " ק״מ" + (S.route.starts.length ? " (טסים " + (ri.lengthM / 1000).toFixed(2) + " מתוך " + (ri.spanM / 1000).toFixed(2) + " ק״מ; " + (S.route.starts.length === 1 ? "קטע אחד ללא טיסה)" : S.route.starts.length + " קטעים ללא טיסה)") : ""); }
       if (isFinite(W)) t += " · רוחב כולל " + C.fmtInt(2 * W) + " מ׳ (" + C.fmtInt(W) + " מ׳ מכל צד)";
     }
     const a = readArea(), errs = pts.length >= ptMin() ? locateRouteErrs(C.validateArea({ area: a }, S.cfg), a) : [], cut = orangeCut(pts, W);
@@ -804,7 +806,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     e.textContent = t + (errs.length ? " — " + errs[0].msg : "") + (thin ? " · הסטייה מהקו שבקובץ (עד " + Math.max(1, Math.round(routeDev)) + " מ׳) גדולה מחמישית מהרוחב — הגדילו את הרוחב או טענו את הקובץ מחדש" : "") + (cut ? " · הפס הכתום (עד פי 2) אינו מצויר בצורת נתיב זו — המרחקים והרשימות אינם מושפעים" : ""); e.classList.toggle("warnTxt", errs.length > 0 || cut || thin);
   }
   // הפס הכתום (טבעת הרוחב הכפול) מושמט מהמפה כשהיא אינה פשוטה / אינה מכילה את הקפסולה (C.corridorRing(...).simple === false): פינות פנימיות חולפות על פני קטעים קצרים ביחס לפי 2 מהרוחב
-  const orangeCut = (pts, W) => { try { return pts.length >= ptMin() && isFinite(W) && W > 0 && !C.corridorRings(Object.assign(readArea(), { pts, halfWidth: Math.min(W, routeLim().maxW) }), 2).every(r => r.simple); } catch (e) { return false; } };
+  const orangeCut = (pts, W) => { try { return pts.length >= ptMin() && isFinite(W) && W > 0 && !C.corridorRings(Object.assign(readArea(), { pts, halfWidth: Math.min(W, routeLim().maxW) }), 2).filter(r => r.i1 > r.i0).every(r => r.simple); } catch (e) { return false; } };
   // איתור הנקודה הפגומה לשגיאת אימות נתיב (C.validateRoute אינו מציין נקודה): אותו סדר בדיקות כמו שם. מחזיר {rows: אינדקסים מ-0, txt} או null (שגיאה כללית — מספר נקודות, אורך, רוחב — או נתיב תקין)
   function routeWhere(a) {
     const pts = Array.isArray(a.pts) ? a.pts : [], lim = routeLim(), P = i => "P" + (i + 1), n = pts.length;
@@ -834,7 +836,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     return errs;
   }
   // בזמן הרצה (S.running) סוג האזור ועריכת הנתיב נעולים: מעבר סוג או שינוי נקודות באמצע הרצה היו מזרימים אזור אחר לניתוח (ראו run)
-  const RUN_LOCK = ["akCircle", "akRoute", "akPoly", "halfWidth", "rtUndo", "rtClear", "rtApply", "rtText", "rtFileBtn", "erBtn", "erUndo"];
+  const RUN_LOCK = ["akCircle", "akRoute", "akPoly", "halfWidth", "rtUndo", "rtClear", "rtApply", "rtText", "rtFileBtn", "erBtn", "erUndo", "npBtn", "npCancel"];
   function syncRunLock() {
     const on = !!S.running;
     RUN_LOCK.forEach(id => { const e = $(id); if (e) e.disabled = on; });
@@ -858,7 +860,10 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (pts.length >= ptLimit()) { routeMsg(polyMode() ? "הפוליגון מוגבל ל-" + ptLimit() + " פינות — מחקו פינה כדי להוסיף." : "הנתיב מוגבל ל-" + lim.maxPts + " נקודות — מחקו נקודה כדי להוסיף."); return false; }
     if (tp && isDupTap(lastRouteAdd, tp.t, tp.x, tp.y)) return false;   // החצי השני של לחיצה כפולה / הקשה כפולה: בשקט (הנקודה כבר נוספה בלחיצה הראשונה)
     if (pts.length && C.routeInfo([pts[pts.length - 1], q]).lengthM < 1) { routeMsg("הנקודה קרובה פחות ממטר לנקודה הקודמת — לא נוספה."); return false; }   // לחיצה כפולה לא מוסיפה שתי נקודות
-    pts.push(q); if (tp) lastRouteAdd = tp; routeMsg(""); routeChanged(); return true;
+    const brk = S.route.newPart && !polyMode() && !C.routeBreakError(pts, S.route.starts, lim.maxPts);   // ״קטע חדש״: הנקודה הזו פותחת מקטע חדש — בין הנקודה הקודמת אליה אין טיסה ואין סגירה (מצוייר כקו מקווקו)
+    if (brk) S.route.starts.push(pts.length);
+    S.route.newPart = false;
+    pts.push(q); if (tp) lastRouteAdd = tp; routeMsg(brk ? "קטע חדש התחיל — סמנו בו עוד נקודה אחת לפחות." : ""); routeChanged(); return true;
   }
   // fit: עריכה מהרשימה — המפה מתקרבת לנתיב כשהנקודה שנערכה מחוץ לתצוגה או כשהתצוגה רחוקה בהרבה מהנתיב (למשל אחרי תיקון טעות הקלדה שהרחיקה את המפה); גרירה על המפה אינה מקרבת
   function movePoint(i, lat, lon, fit) {
@@ -874,8 +879,9 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   }
   function removeRoutePoint(i) {
     if (!S.route.pts[i] || routeBusy()) return;
-    const had = S.route.starts.length > 0; S.route.pts.splice(i, 1); S.route.starts = []; S.route.undo = []; cancelErase();   // מספר הנקודות השתנה: המחיקות שבכביש מתבטלות (האינדקסים שלהן כבר אינם נכונים)
-    routeMsg(had ? "המחיקות שבכביש בוטלו כי השתנה מספר הנקודות — סמנו אותן מחדש." : ""); routeChanged();
+    S.route.starts = polyMode() ? [] : C.startsAfterRemove(S.route.starts, S.route.pts.length, i);   // הניתוקים שבנתיב נשארים (האינדקסים מוזזים בהתאם); רק ניתוק שלא נשארה לו נקודה נושר
+    S.route.pts.splice(i, 1); S.route.undo = []; cancelErase();   // ״בטל מחיקה אחרונה״ מתאפס: ההיסטוריה שלו שייכת למספור הנקודות הקודם
+    routeMsg(""); routeChanged();
   }
   const undoRoutePoint = () => { if (S.route.pts.length) removeRoutePoint(S.route.pts.length - 1); };
   // ״נקה נתיב״ = התחלה מחדש: התוספות הידניות של הבקשה הקודמת יימחקו בהרצה הבאה (מפתח התוספות מתאפס; עריכת קודקודים בלבד אינה מוחקת אותן)
@@ -959,6 +965,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if ($("rtFileBtn")) $("rtFileBtn").hidden = poly;
     if (m) {
       m.getContainer().classList.toggle("routeMode", area);
+      try { if (typeof m.invalidateSize === "function") m.invalidateSize({ animate: false }); } catch (e) { /* תצוגה בלבד */ }   // לוח הכלים נפתח / נסגר ליד המפה — רוחבה משתנה
       if (area) m.doubleClickZoom.disable(); else m.doubleClickZoom.enable();   // לחיצה כפולה לא תקרב ולא תוסיף שתי נקודות
       [S.lf.orange, S.lf.green, S.lf.marker].forEach(l => { if (!l) return; if (area) { if (m.hasLayer(l)) m.removeLayer(l); } else if (!m.hasLayer(l)) l.addTo(m); });
       if (!area) drawCircles();
@@ -970,7 +977,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
      נתיב: לוחצים על הכביש תחילת קטע ואז סופו (שתי לחיצות; C.routeCut מצמיד אותן לקו ומשאיר "דילוג" בין שתי הנקודות). פוליגון: לוחצים 3 עד 5 פינות של הקטע בתוך הפוליגון ואז ״סיים מחיקת קטע״ (S.route.cuts).
      ״בטל מחיקה אחרונה״ מחזיר את המצב שלפניה (S.route.undo — עותקים של הנקודות, המחיקות והקטעים). הכול בזיכרון. */
   const eraseSnap = () => ({ pts: S.route.pts.map(q => q.slice()), starts: S.route.starts.slice(), cuts: S.route.cuts.map(c => c.map(q => q.slice())) });
-  function cancelErase() { S.route.erase = false; S.route.pend = []; S.route.eraseA = null; }
+  function cancelErase() { S.route.erase = false; S.route.pend = []; S.route.eraseA = null; S.route.newPart = false; }   // גם ״קטע חדש״ שממתין ללחיצה מתבטל: כל איפוס / עריכה / מחיקה מבטלים אותו
   // לוח הוראות על המפה (בזמן מחיקה): מה לעשות עכשיו + ״סיום״ ו״ביטול״ — בעין, ליד מה שלוחצים עליו (הכפתור שמעל המפה יכול להיות מחוץ למסך)
   function erasePanel() {
     const m = S.lf.m; if (!m || typeof L === "undefined") return null;
@@ -993,7 +1000,26 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (polyMode()) return n === 0 ? "לחצו על המפה, בתוך הפוליגון, בפינות של הקטע שלא טסים בו (3 עד " + polyLim().maxCutPts + " פינות)." : n < 3 ? "יש " + n + (n === 1 ? " פינה" : " פינות") + " — לחצו עוד " + (3 - n) + " לפחות." : "יש " + n + " פינות. אפשר ללחוץ עוד פינה, ואז ״סיום״ (או על הנקודה הראשונה, המסומנת בלבן).";
     return S.route.eraseA ? "עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו." : "לחצו על הכביש בתחילת הקטע שלא טסים בו.";
   }
+  /* ---------- ״⤴ קטע חדש״: ממשיכים לסמן נתיב בלי חיבור לקטע הקודם (ניתוק בין שני חלקי כביש) ----------
+     הלחיצה על הכפתור רק מכינה (S.route.newPart); הנקודה הבאה על המפה פותחת מקטע חדש ואינה מתחברת לקודמת (addRoutePoint מוסיף את אינדקסה ל-S.route.starts — אותו ייצוג כמו ״מחק קטע״). מותר רק כשבקטע האחרון שתי נקודות לפחות (C.routeBreakError). */
+  const setShown = (el, on) => { if (!el) return; const w = el.closest ? el.closest(".hw") : null; el.hidden = !on; if (w) w.hidden = !on; };
+  function syncNewPartUi() {
+    const kind = S.areaKind === "route", on = kind && !!S.route.newPart, b = $("npBtn"), bar = $("npBar");
+    setShown(b, kind);
+    if (b) { b.textContent = on ? "✕ ביטול קטע חדש" : "⤴ קטע חדש"; b.classList.toggle("on", on); }
+    if (bar) bar.hidden = !on;
+  }
+  function toggleNewPart() {
+    if (routeBusy() || S.areaKind !== "route") return;
+    if (S.route.newPart) { S.route.newPart = false; routeMsg(""); syncEraseUi(); return; }
+    const err = C.routeBreakError(S.route.pts, S.route.starts, routeLim().maxPts);
+    if (err) { routeMsg(err); return; }
+    cancelErase(); S.route.newPart = true; drawRoute();
+    routeMsg("קטע חדש: לחצו על המפה במקום שבו הקטע הבא מתחיל — הוא לא יתחבר לקטע הקודם.");
+    syncEraseUi();
+  }
   function syncEraseUi() {
+    syncNewPartUi();
     const b = $("erBtn"), u = $("erUndo"); if (!b || !u) return;
     const poly = polyMode(), n = S.route.pend.length, on = !!S.route.erase && !S.running;
     b.textContent = !S.route.erase ? "✂ מחק קטע" : poly ? (n >= 3 ? "✔ סיים מחיקת קטע (" + n + " פינות)" : "ביטול מחיקה") : "ביטול מחיקה";
@@ -1012,7 +1038,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     const poly = polyMode();
     if (!S.route.erase) {
       if (S.route.pts.length < ptMin()) { routeMsg(poly ? "קודם סמנו את הפוליגון (3 פינות לפחות), ואז את הקטע שלא טסים בו." : "קודם סמנו את הכביש (2 נקודות לפחות), ואז את הקטע שלא טסים בו."); return; }
-      S.route.erase = true; S.route.pend = []; S.route.eraseA = null;
+      S.route.erase = true; S.route.pend = []; S.route.eraseA = null; S.route.newPart = false;
       routeMsg(poly ? "מצב מחיקה: לחצו על המפה 3 עד " + polyLim().maxCutPts + " פינות של הקטע שבתוך הפוליגון, ואז ״סיים מחיקת קטע״." : "מצב מחיקה: לחצו על הכביש בתחילת הקטע שלא טסים בו, ואז בסופו.");
     } else if (poly && S.route.pend.length >= 3) { finishCut(); return; }
     else { cancelErase(); routeMsg(""); }
@@ -1025,6 +1051,12 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     if (errs.length) { cancelErase(); routeMsg("לא נמחק: " + errs[0].msg); }
     else { S.route.undo.push(eraseSnap()); S.route.cuts = cand; cancelErase(); routeMsg("הקטע נמחק — לא נסגר ולא נבדק."); }
     drawRoute(); routeInfoLine(); syncEraseUi(); routeChanged();
+  }
+  // טווח הלחיצה ליד הקו (״מחק קטע״ בכביש): לפחות 150 מ׳ או הרוחב; ובמפה מרוחקת — כ-30 פיקסלים (עד 800 מ׳), כדי שלא יידרש דיוק של פיקסלים בזום נמוך
+  function eraseTol(q, W) {
+    let t = Math.max(150, isFinite(W) ? W : 0);
+    try { const m = S.lf.m; if (m && typeof m.getZoom === "function") { const mpp = 156543.03392 * Math.cos(q[0] * Math.PI / 180) / Math.pow(2, m.getZoom()); if (isFinite(mpp) && mpp > 0) t = Math.max(t, Math.min(800, 30 * mpp)); } } catch (e) { /* בלי מפה: הטווח הרגיל */ }
+    return t;
   }
   function eraseClick(lat, lon, tap) {
     const q = [round6(lat), round6(lon)], tp = tap && tap.containerPoint ? { t: Date.now(), x: tap.containerPoint.x, y: tap.containerPoint.y } : null;
@@ -1039,7 +1071,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       drawRoute(); syncEraseUi(); return true;
     }
     if (!S.route.eraseA) { S.route.eraseA = q; S.route.pend = [q]; routeMsg("עכשיו לחצו על הכביש בסוף הקטע שלא טסים בו."); drawRoute(); syncEraseUi(); return true; }
-    const W = widthVal(), r = C.routeCut(S.route.pts, S.route.starts, S.route.eraseA, q, routeLim().maxPts, Math.max(150, isFinite(W) ? W : 0));
+    const W = widthVal(), r = C.routeCut(S.route.pts, S.route.starts, S.route.eraseA, q, routeLim().maxPts, eraseTol(q, W));
     cancelErase();
     if (r.error) { routeMsg("לא נמחק: " + r.error); drawRoute(); syncEraseUi(); return false; }
     S.route.undo.push(eraseSnap()); S.route.pts = r.pts; S.route.starts = r.starts; routeMsg("הקטע נמחק — לא טסים בו, לא נסגר ולא נבדק."); routeChanged(); syncEraseUi(); return true;
@@ -2639,6 +2671,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     // נתיב: סוג האזור, הרוחב, כפתורי ״מחק אחרונה״ ו״נקה״, הדבקת רשימה, ועריכה / הסרה של נקודה בשורה (ייצוג אחד, delegation); עריכת שורה ב-change (לא input) — הקלדה חלקית לא מזיזה את הנתיב
     ["akCircle", "akRoute", "akPoly"].forEach(id => $(id).addEventListener("change", () => { if ($(id).checked) setAreaKind(id === "akRoute" ? "route" : id === "akPoly" ? "poly" : "circle"); }));
     $("erBtn").onclick = toggleErase; $("erUndo").onclick = undoErase;
+    if ($("npBtn")) $("npBtn").onclick = toggleNewPart; if ($("npCancel")) $("npCancel").onclick = toggleNewPart;   // ״קטע חדש״ (הכפתור בלוח הכלים; ״ביטול״ בפס הירוק שמעל המפה)
     $("halfWidth").addEventListener("input", () => { drawRoute(); routeInfoLine(); onScanInputChange(); });
     $("rtUndo").onclick = undoRoutePoint; $("rtClear").onclick = clearRoute; $("rtApply").onclick = applyRouteText;
     $("rtFileBtn").onclick = () => { if (!routeBusy()) $("rtFile").click(); };
