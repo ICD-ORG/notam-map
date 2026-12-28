@@ -468,7 +468,7 @@ test("הסתר שכבות: LAY.hidden משפיע רק על הציור וכרטי
   const sh = fnSrc("setLayersHidden"), sy = fnSrc("syncHideBtn"), ct = fnSrc("hideLayersControl");
   assert.match(sh, /LAY\.hidden = on/); assert.match(sh, /closeCard\(\)/); assert.match(sh, /refreshLayers\(\)/);
   for (const [n, src] of [["setLayersHidden", sh], ["syncHideBtn", sy], ["hideLayersControl", ct]]) assert.doesNotMatch(src, /ls\.set|localStorage/, n + ": ההסתרה אינה נשמרת (רענון מחזיר את השכבות)");
-  assert.match(ct, /L\.DomUtil\.create\("div", "lyrHide nonprint"\)/, "לא מודפס"); assert.match(ct, /id="hideLyrBtn"/); assert.match(ct, /position: "topright"/);
+  assert.match(ct, /L\.DomUtil\.create\("div", "lyrHide nonprint"\)/, "לא מודפס"); assert.match(ct, /id="hideLyrBtn"/); assert.match(ct, /position: "topleft"/, "מתחת לכפתורי הזום (בצד השני של לוח מחיקת הקטע שבפינה הימנית העליונה — כדי שלא יסתיר לחיצות)");
   assert.match(sy, /🙈 הסתר שכבות/); assert.match(sy, /👁 הצג שכבות/); assert.match(sy, /aria-pressed/); assert.match(sy, /הבדיקות כוללות את כולן/);
   assert.match(fnSrc("initLayers"), /hideLayersControl\(m\)/); assert.match(fnSrc("run", ui), /setLayersHidden\(false\)/, "״הרץ את כל הבדיקות״ מחזירה את השכבות");
   assert.match(nc, /השכבות מוסתרות על המסך בלבד — הבדיקות כוללות את כולן/);

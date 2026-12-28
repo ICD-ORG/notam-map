@@ -1133,7 +1133,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
   }
   function hideLayersControl(m) {
     const C0 = L.Control.extend({
-      options: { position: "topright" },
+      options: { position: "topleft" },
       onAdd() {
         const d = L.DomUtil.create("div", "lyrHide nonprint"); d.dir = "rtl";
         d.innerHTML = '<button type="button" id="hideLyrBtn" aria-pressed="false"></button>';
