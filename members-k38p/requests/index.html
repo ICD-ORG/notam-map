@@ -220,6 +220,10 @@ details{margin-top:8px}details summary{cursor:pointer;color:var(--amber);font-we
 .erPanel button{min-height:34px;padding:4px 12px;font-size:13px}
 .erPanel #erDone{background:#14532d;border-color:#22c55e;color:#fff}
 .erPanel #erDone:disabled{opacity:.45}
+.lyrHide button{min-height:34px;padding:6px 12px;font-size:13px;background:#fff;color:#1a1a1a;border:2px solid var(--amber);border-radius:8px;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.lyrHide button:hover:not(:disabled){background:#fff3dc;color:#1a1a1a;border-color:var(--amber)}
+.lyrHide button.on{background:#14301f;color:#d9ffe6;border-color:#4ade80}
+.lyrHide button.on:hover:not(:disabled){background:#1a3d29;color:#d9ffe6;border-color:#4ade80}
 .warnTxt{color:#ffd27a}
 #rtMsg{color:#ffd27a;font-size:12.5px;line-height:1.6;margin-top:2px}
 #rtMsg:empty{display:none}
@@ -595,7 +599,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="js/sora.js?v=9"></script>
 <script src="js/soraui.js?v=8"></script>
 <script src="js/routefile.js?v=1"></script>
-<script src="js/ui.js?v=31"></script>
+<script src="js/ui.js?v=32"></script>
 <script id="staleGuardJs">
 /* שער "סקריפט ישן" (נכשל סגור). ה-service worker של האתר (sw.js; נוצר מ-port.py ואין לערוך אותו כאן) מגיש קובץ מהמטמון לפי הנתיב בלבד (ignoreSearch), כשהרשת איטית (4 שניות) או מחזירה שגיאת שרת — ולכן אחרי עדכון
    דף חדש יכול לרוץ עם ui.js / recheckui.js / backup.js ישנים, שאינם מגבים קבצים בדרייב ואינם נכשלים (הורדה "בשקט" בלי גיבוי). הסקריפט הזה הוא חלק מה-HTML עצמו, ולכן אינו יכול להיות ישן ביחס לסימונים שהוא מצפה להם:
