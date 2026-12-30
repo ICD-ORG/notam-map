@@ -14,7 +14,9 @@
     bad_user: "שם משתמש לא תקין (3–40 תווים: אותיות, ספרות, נקודה, מקף).", exists: "המשתמש כבר קיים.", no_user: "המשתמש לא נמצא.", self: "לא ניתן לבצע פעולה זו על המשתמש שלך.",
     forbidden: "הפעולה מותרת למנהל בלבד.", bad_code: "הקוד שגוי או שפג תוקפו.", no_setup: "המערכת אינה במצב הקמה.", busy: "השרת עסוק, נסו שוב.", bad_folder: "התיקייה בדרייב אינה תקפה.",
     bad_file: "הקובץ גדול מדי או ריק.", already_sent: "הבקשה כבר נשלחה.", missing_files: "חסר קובץ Word או תמונת מפה/תצ״א בתיקייה — יש לשמור שוב בדרייב.", rate: "יותר מדי שליחות בשעה האחרונה — נסו שוב מאוחר יותר.", mail_quota: "מכסת המיילים היומית של המערכת הסתיימה — נסו שוב מחר, או פנו לתמיכה.", bad_mail: "נושא או גוף המייל ריקים.", no_owner: "לא ניתן לזהות את כתובת הארגון או את כתובת הבעלים של המערכת (נדרשת לכל שליחה, כי כתובת הארגון מקבלת עותק).", too_big: "הקבצים גדולים מדי לשליחה במייל (מעל 24MB).", sub_expired: "המנוי הסתיים. לחידוש יש לרכוש כרטיס חדש ואז ללחוץ כאן על ״הרשמה / חידוש מנוי״.", bad_email: "כתובת המייל אינה תקינה.", no_ticket: "לא נמצא כרטיס ששולם עבור הכתובת הזו (או שכבר נוצל).", need_credentials: "יש לבחור שם משתמש וסיסמה.",
-    ticket_expired: "הכרטיס ישן מדי (מעבר לתקופת המנוי) — יש לרכוש כרטיס חדש.", not_configured: "ההרשמה עדיין לא הופעלה במערכת. יש לפנות למשרד הארגון.", wix_down: "לא ניתן לאמת כרגע את הכרטיס מול האתר — נסו שוב בעוד כמה דקות.", bad_date: "תאריך לא תקין (YYYY-MM-DD).", bad_name: "שם התיקייה אינו תקין.", bad_rid: "מזהה הבקשה אינו תקין — רעננו את הדף.", not_ready: "הבקשה לא נשמרה בשרת כמוכנה לשליחה — יש להשלים את הבדיקות ולשמור שוב בדרייב.", mode_changed: "מצב השליחה בשרת השתנה.", server: "שגיאת שרת.", bad_request: "בקשה לא תקינה.", bad_org: "סוג החשבון אינו תקין.", is_admin: "חשבון מנהל הוא תמיד חשבון ארגוני — לא ניתן לשנות את הסוג שלו.", bad_adv: "ערך התצוגה המתקדמת אינו תקין.", is_admin_adv: "חשבון מנהל תמיד רואה את התצוגה המתקדמת — לא ניתן לשנות אותה.", bad_action: "פעולה לא מוכרת."
+    ticket_expired: "הכרטיס ישן מדי (מעבר לתקופת המנוי) — יש לרכוש כרטיס חדש.", not_configured: "ההרשמה עדיין לא הופעלה במערכת. יש לפנות למשרד הארגון.", wix_down: "לא ניתן לאמת כרגע את הכרטיס מול האתר — נסו שוב בעוד כמה דקות.", bad_date: "תאריך לא תקין (YYYY-MM-DD).", bad_name: "שם התיקייה אינו תקין.", bad_rid: "מזהה הבקשה אינו תקין — רעננו את הדף.", not_ready: "הבקשה לא נשמרה בשרת כמוכנה לשליחה — יש להשלים את הבדיקות ולשמור שוב בדרייב.", mode_changed: "מצב השליחה בשרת השתנה.", server: "שגיאת שרת.", bad_request: "בקשה לא תקינה.", bad_org: "סוג החשבון אינו תקין.", is_admin: "חשבון מנהל הוא תמיד חשבון ארגוני — לא ניתן לשנות את הסוג שלו.", bad_adv: "ערך התצוגה המתקדמת אינו תקין.", is_admin_adv: "חשבון מנהל תמיד רואה את התצוגה המתקדמת — לא ניתן לשנות אותה.", bad_action: "פעולה לא מוכרת.",
+    service_off: "השירות הופסק על ידי הארגון. לפרטים פנו לתמיכה.", no_requests_access: "לחשבון הזה אין גישה למערכת בקשות הטיסה.", bad_service: "שירות לא מוכר.", bad_on: "פעולה לא תקינה.",
+    need_date: "יש לבחור תאריך סיום.", trial_needs_date: "מטיס בניסיון חייב תאריך סיום.", bad_email: "כתובת מייל לא תקינה.", email_exists: "כתובת המייל כבר שייכת לחשבון אחר.", bad_phone: "מספר טלפון לא תקין.",
   };
   // הודעות שמפנות לפעולה של מנהל (שמירה בדרייב, README, שרת) מוצגות רק למנהל; למטיס רגיל — ניסוח ניטרלי שמפנה לתמיכה
   const ERR_PILOT = {
@@ -51,7 +53,7 @@
   // org (boolean) = סוג החשבון מהשרת (ארגוני / מטיס עצמאי); orgKnown = השרת דיווח org. שרת ישן לא מדווח — A.isOrg() נגזר אז מהתפקיד (מנהל = ארגוני)
   // adv (boolean) = התצוגה המתקדמת בפועל של המשתמש (הכרעת המנהל, ובלעדיה ברירת המחדל לפי הסוג); advKnown = השרת דיווח adv. שרת ישן לא מדווח — A.isAdv() נגזר אז מהתפקיד והסוג
   function applyMail(r, full) {
-    if (full) { A.mailMode = "test"; A.mailTo = []; A.email = ""; A.copyTo = ""; A.copyToIsOwner = false; A.features = []; A.org = false; A.orgKnown = false; A.adv = false; A.advKnown = false; }
+    if (full) { A.mailMode = "test"; A.mailTo = []; A.email = ""; A.copyTo = ""; A.copyToIsOwner = false; A.features = []; A.org = false; A.orgKnown = false; A.adv = false; A.advKnown = false; A.access = null; }
     if (r.org === true || r.org === false) { A.org = r.org; A.orgKnown = true; }
     if (r.adv === true || r.adv === false) { A.adv = r.adv; A.advKnown = true; }
     if (r.mailMode) A.mailMode = r.mailMode === "live" ? "live" : "test";
@@ -60,6 +62,8 @@
     if (typeof r.copyTo === "string") A.copyTo = r.copyTo;
     if (r.copyToIsOwner === true || r.copyToIsOwner === false) A.copyToIsOwner = r.copyToIsOwner;
     if (Array.isArray(r.features)) A.features = r.features.filter(x => typeof x === "string");
+    // גישה לפי שירות (שרת חדש): requests = מערכת בקשות הטיסה, notice = הודעה על טיסה. שרת ישן לא מדווח — אז הכול כמו תמיד (null)
+    if (r.access && typeof r.access === "object") A.access = { requests: r.access.requests !== false, notice: r.access.notice === true };
   }
 
   /* ---------- הסברים ללחצני "!" (js/help.js): כל טקסט מתאר את מה שהפעולה עושה בפועל בקוד (Code.gs ובקובץ הזה) ---------- */
@@ -101,7 +105,7 @@
   // קריאה מאומתת: אסימון נשלח אוטומטית; אסימון פסול/פג/חסום מחזיר למסך הכניסה
   async function call(action, payload) {
     const res = await post(Object.assign({ action, token: A.token }, payload || {}));
-    if (!res.ok && (res.error === "auth" || res.error === "expired" || res.error === "blocked" || res.error === "sub_expired")) logout(msg(res));
+    if (!res.ok && (res.error === "auth" || res.error === "expired" || res.error === "blocked" || res.error === "sub_expired" || res.error === "service_off")) logout(msg(res));
     return res;
   }
   // התנתקות (יזומה, פקיעת אסימון, חסימה או שגיאת auth) = איפוס מיידי ומלא: מנקים את הסשן, נועלים את הדף באמת (inert, לא רק CSS), ומודיעים ל-ui.js (req-logout) שמוחק את כל מצב הבקשה והדף וטוען את הדף מחדש.
@@ -154,7 +158,7 @@
         const r = await post(body);
         if (!r.ok) { if (r.error === "sub_expired") expiredNote(r); else $("auErr").textContent = msg(r); btn.disabled = false; return; }
         A.token = r.token; A.user = r.user; A.role = r.role; A.exp = r.exp; A.until = r.until || null; applyMail(r, true); save();
-        hideCover(); renderBar();
+        if (!reqGate()) hideCover(); renderBar();
         document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } }));
       } catch (e) { $("auErr").textContent = "אין חיבור לשרת ההתחברות. נסו שוב."; btn.disabled = false; }
     };
@@ -225,7 +229,7 @@
         if (!r.ok) { $("rgErr").textContent = msg(r); return; }
         if (r.renewed) { showCover("המנוי חודש עד " + fmtD(r.until) + ". אפשר להיכנס."); return; }
         A.token = r.token; A.user = r.user; A.role = r.role; A.exp = r.exp; A.until = r.until || null; applyMail(r, true); save();
-        hideCover(); renderBar();
+        if (!reqGate()) hideCover(); renderBar();
         document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } }));
       } catch (e) { $("rgErr").textContent = "אין חיבור לשרת. נסו שוב."; } finally { btn.disabled = false; }
     };
@@ -246,6 +250,20 @@
   }
   // ״הבקשות שלי״ (js/myreq.js): לכל משתמש מחובר, רק כשהשרת מדווח myRequests והדגל features.myreq לא כבוי; שרת ישן — בלי כפתור (נכשל סגור)
   const myReqOn = () => !!(window.ReqMyReq && window.ReqMyReq.available && window.ReqMyReq.available(A.cfg, A.features));
+  const hasReq = () => !A.access || A.access.requests !== false;
+  const noticeOn = () => !!(A.access && A.access.notice && A.hasFeature("notice"));
+  const noticeBtn = () => noticeOn() ? '<button type="button" id="ubNotice" class="ubBig">✈ הודעה על טיסה</button> ' : "";
+  // חשבון בלי גישה למערכת בקשות הטיסה (הודעה על טיסה בלבד, או שהמנהל הפסיק אותה): הדף נשאר נעול, ומוצג כיסוי עם הדרך לשירות שכן פתוח
+  function reqGate() {
+    if (hasReq()) return false;
+    setLocked(true); const c = cover();
+    c.innerHTML = '<div class="authBox"><h2>בקשות טיסה</h2><p>' + (A.access.notice ? "החשבון שלך כולל גישה להודעה על טיסה בלבד, ולא למערכת בקשות הטיסה." : "הגישה למערכת בקשות הטיסה אינה פעילה בחשבון הזה.") + '</p>' +
+      (noticeOn() ? '<button class="primary" id="gtNotice" type="button">✈ הודעה על טיסה</button>' : "") + '<button type="button" class="linkBtn" id="gtOut">התנתקות</button>' + supportLine() + BACK_MAP + '</div>';
+    if ($("gtNotice")) $("gtNotice").onclick = openNotice;
+    $("gtOut").onclick = () => logout();
+    return true;
+  }
+  function openNotice() { try { window.ReqNoticeUI.open(); } catch (e) { /* תוספת: כשל בה לא פוגע בשאר הדף */ } }
   const myReqBtn = () => myReqOn() ? withHelp('<button type="button" id="ubMyReq" class="ubBig">📂 הבקשות שלי<span class="ubN" id="ubMyReqN" hidden></span></button>', HELP.myreq, "הבקשות שלי") + " " : "";
   function renderBar() {
     let bar = $("userBar");
@@ -254,8 +272,9 @@
     const daysLeft = A.until ? Math.ceil((A.until - Date.now()) / 86400000) : null;
     bar.innerHTML = '<span>מחובר: <b>' + esc(A.user) + '</b>' + (A.role === "admin" ? " (מנהל)" : isOrg() ? " (חשבון ארגוני)" : "") + '</span> ' + (preview ? '<b class="prevTag" id="ubPrevTag">תצוגת נרשם רגיל — לצפייה בלבד</b> ' : "") +
       (A.until ? '<span id="ubSub">מנוי עד ' + esc(fmtD(A.until)) + (daysLeft <= 30 ? ' — <b>מסתיים בעוד ' + daysLeft + ' ימים</b>' + renewLink() : "") + '</span> ' : "") +
-      myReqBtn() + withHelp('<button type="button" id="ubPass">החלפת סיסמה</button>', HELP.pass, "החלפת סיסמה") + (A.role === "admin" ? " " + withHelp('<button type="button" id="ubPrev"' + (preview ? ' class="primary"' : "") + '>' + (preview ? "חזרה לתצוגת מנהל" : "הצג כנרשם רגיל") + '</button>', HELP.prev, "הצג כנרשם רגיל") + " " + withHelp('<button type="button" id="ubAdmin">ניהול משתמשים</button>', HELP.admin, "ניהול משתמשים") : "") + " " + withHelp('<button type="button" id="ubOut">התנתק</button>', HELP.out, "התנתקות");
+      noticeBtn() + myReqBtn() + withHelp('<button type="button" id="ubPass">החלפת סיסמה</button>', HELP.pass, "החלפת סיסמה") + (A.role === "admin" ? " " + withHelp('<button type="button" id="ubPrev"' + (preview ? ' class="primary"' : "") + '>' + (preview ? "חזרה לתצוגת מנהל" : "הצג כנרשם רגיל") + '</button>', HELP.prev, "הצג כנרשם רגיל") + " " + withHelp('<button type="button" id="ubAdmin">ניהול משתמשים</button>', HELP.admin, "ניהול משתמשים") : "") + " " + withHelp('<button type="button" id="ubOut">התנתק</button>', HELP.out, "התנתקות");
     $("ubPass").onclick = openPassword; $("ubOut").onclick = () => logout();
+    if ($("ubNotice")) $("ubNotice").onclick = openNotice;
     if ($("ubMyReq")) { $("ubMyReq").onclick = () => { try { window.ReqMyReq.open(); } catch (e) { /* תוספת: כשל בה לא פוגע בשאר הדף */ } }; try { window.ReqMyReq.paintBadge(); } catch (e) { /* מספר הבקשות: תוספת בלבד */ } }
     if (A.role === "admin") { $("ubAdmin").onclick = openAdmin; $("ubPrev").onclick = () => { togglePreview(); }; }
   }
@@ -343,6 +362,20 @@
       };
       // מכסת המייל היומית של המערכת (Google): נותרו N נמענים; אזהרה כשנמוך מ-30. השרת מחזיר מספר או null (לא ידוע) — ללא שורה כשאינו מספר
       const ql = r.mailQuotaLeft, quotaHtml = (typeof ql === "number" && isFinite(ql)) ? '<div class="small' + (ql < 30 ? ' err' : '') + '" id="admQuota" role="status">' + (ql < 30 ? '⚠ ' : '') + (Math.floor(ql) === 1 ? 'נותר נמען אחד' : 'נותרו ' + esc(String(Math.max(0, Math.floor(ql)))) + ' נמענים') + ' במכסת המייל היומית' + (ql < 30 ? ' — המכסה עומדת להיגמר; אחרי שתיגמר לא יישלחו מיילים (לא בקשות ולא קודי הרשמה) עד מחר' : '') + '.</div>' : '';
+      // שירותים בנפרד לכל מטיס: מערכת בקשות הטיסה והודעה על טיסה. הפסקה אינה חסימה — המטיס נשאר רשום והשירות השני ממשיך. מפת הנוט״מים נשלטת באתר (Wix), לא כאן.
+      // מוצג רק כששרת מדווח את השדות (שרת ישן — בלי הקטע)
+      const hasSvc = r.users.some(u => "requests" in u);
+      const svcState = (u, k) => k === "requests"
+        ? (u.noReq && !u.reqOff ? "none" : u.reqOff ? "off" : u.requests ? "on" : "expired")
+        : (u.noticeOff ? "off" : u.notice ? "on" : u.noticeUntil ? "expired" : "none");
+      const svcCell = (u, k) => {
+        const st = svcState(u, k), q = esc(u.user), until = k === "requests" ? u.until : u.noticeUntil;
+        const lbl = { on: '<b class="uadv on">פעיל</b>' + (until ? " עד " + esc(fmtD(until)) : " (ללא הגבלה)"), off: '<b class="err">הופסק</b>', expired: '<b class="err">הסתיים</b>' + (until ? " " + esc(fmtD(until)) : ""), none: '<span class="small">אין</span>' }[st];
+        const btn = st === "on"
+          ? '<button type="button" data-svc="' + k + '" data-u="' + q + '" data-on="0">הפסק</button>'
+          : '<button type="button" data-svc="' + k + '" data-u="' + q + '" data-on="1" data-need="' + (st === "off" && until && until > Date.now() ? 0 : 1) + '">' + (st === "off" ? "הפעל מחדש" : "הפעל") + "</button>";
+        return lbl + " " + btn;
+      };
       // ארבעת כפתורי הפעולה בשורת משתמש, כל אחד עם ״!״ משלו. בחסימה/פתיחה ההסבר נבחר לפי u.blocked (הכפתור משנה תווית): HELP.block מול HELP.unblock, כפי ש-setBlocked בשרת מתנהג בכל כיוון
       const actCell = u => {
         const un = u.blocked, q = esc(u.user);
@@ -359,6 +392,11 @@
         '<table class="admTbl"><tr><th>משתמש</th><th>תפקיד</th>' + (split ? "<th>סוג</th>" : "") + '<th>מצב</th><th>מייל</th><th>תוקף מנוי</th><th>בקשות שנשמרו</th><th>נשלחו למשרד נוטאם</th><th>בקשה אחרונה</th><th>כניסה אחרונה</th>' + (advCol ? "<th>תצוגה מתקדמת</th>" : "") + '<th>פעולות</th></tr>' +
         r.users.map(u => '<tr' + (u.blocked ? ' class="blocked"' : "") + '><td dir="ltr"><a href="#" data-flt="' + esc(u.user) + '">' + esc(u.user) + '</a></td><td>' + (u.role === "admin" ? "מנהל" : "משתמש") + '</td>' + (split ? "<td>" + typeCell(u) + "</td>" : "") + '<td>' + (u.blocked ? '<b class="err">חסום מבקשות</b>' + (u.blockedWhy ? ' <span class="small">(' + esc(u.blockedWhy) + ')</span>' : "") : "פעיל") + '</td><td dir="ltr">' + esc(u.email || "—") + '</td><td>' + (u.until ? (u.until < Date.now() ? '<b class="err">' + esc(fmtD(u.until)) + ' (הסתיים)</b>' : esc(fmtD(u.until))) : "ללא הגבלה") + '</td><td>' + u.requests + '</td><td>' + u.sent + '</td><td>' + esc(fmt(u.lastRequest)) + '</td><td>' + esc(fmt(u.lastLogin)) + '</td>' + (advCol ? "<td>" + advCell(u) + "</td>" : "") + '<td class="acts">' +
           (u.user === A.user ? "—" : actCell(u)) + '</td></tr>').join("") + "</table>" +
+        (hasSvc ? '<h3 style="margin:14px 0 6px">שירותים לכל מטיס</h3><div class="small">כל שירות נשלט בנפרד. הפסקה אינה חסימה: המטיס נשאר רשום והשירות השני שלו ממשיך. הפעלה אחרי הפסקה מחזירה את השירות. מפת הנוט״מים נשלטת באתר הארגון (Wix).</div>' +
+          '<table class="admTbl" id="svcTbl"><tr><th>משתמש</th><th>בקשות טיסה</th><th>הודעה על טיסה</th></tr>' +
+          r.users.filter(u => u.role !== "admin").map(u => '<tr><td dir="ltr">' + esc(u.user) + '</td><td>' + svcCell(u, "requests") + '</td><td>' + svcCell(u, "notice") + '</td></tr>').join("") + "</table>" +
+          '<h3 style="margin:14px 0 6px">הוספת מטיס בניסיון</h3><div class="small">גישה להודעה על טיסה בלבד, עד התאריך שתבחרו. אחרי התאריך הגישה נסגרת ונשלחת הודעת סיום עם קישור לחידוש.</div>' +
+          '<form id="trialForm" class="row"><input id="trU" type="text" placeholder="שם משתמש (באנגלית)" dir="ltr" autocomplete="off" style="flex:1 1 150px"><input id="trP" type="password" placeholder="סיסמה (10+ תווים)" dir="ltr" autocomplete="new-password" style="flex:1 1 150px"><input id="trN" type="text" placeholder="שם לברכה" autocomplete="off" style="flex:1 1 120px"><input id="trE" type="email" placeholder="מייל" dir="ltr" autocomplete="off" style="flex:1 1 180px"><input id="trT" type="tel" placeholder="טלפון לוואטסאפ" dir="ltr" autocomplete="off" style="flex:1 1 140px"><label class="small">עד תאריך <input id="trD" type="date" dir="ltr"></label><button type="submit">הוסף לניסיון</button></form><div id="trErr" class="err small" role="alert"></div>' : "") +
         '<h3 style="margin:14px 0 6px">יומן בקשות' + (filter ? ' של <span dir="ltr">' + esc(filter) + '</span> <a href="#" id="admAll">(הצג את כולם)</a>' : " — כל המשתמשים") + '</h3>' +
         (split ? '<div class="row admKind"><label class="small">סוג: <select id="admKind" autocomplete="off"><option value="">הכול</option><option value="org">הארגון</option><option value="pilot">מטיסים</option></select></label></div>' : "") +
         (reqRows.length ? '<table class="admTbl"><tr><th>נשמרה</th><th>משתמש</th>' + (split ? "<th>סוג</th>" : "") + '<th>בקשה</th><th>סטטוס</th><th>תיקייה</th></tr>' +
@@ -385,6 +423,18 @@
       });
       if ($("adA")) $("adA").onchange = () => { const a = $("adA").checked, o = $("adO"); if (o) { if (a) o.checked = true; o.disabled = a; } };   // מנהל הוא תמיד ארגוני (נאכף בשרת)
       body.querySelectorAll("[data-blk]").forEach(b => b.onclick = async () => { const rr = await call("setBlocked", { target: b.dataset.blk, blocked: b.dataset.to === "1" }); rr.ok ? draw() : fail(rr); });
+      body.querySelectorAll("[data-svc]").forEach(b => b.onclick = async () => {
+        const k = b.dataset.svc, who = b.dataset.u, on = b.dataset.on === "1", name = k === "requests" ? "מערכת בקשות הטיסה" : "הודעה על טיסה";
+        let until = "";
+        if (!on) { if (!confirm("להפסיק את " + name + " ל-" + who + "? המטיס לא נחסם, והשירות השני שלו ממשיך. אפשר להחזיר בכל רגע.")) return; }
+        else if (b.dataset.need !== "0") { const v = prompt("עד איזה תאריך להפעיל את " + name + " ל-" + who + "? (YYYY-MM-DD)", ""); if (v === null) return; until = v.trim(); }
+        const rr = await call("setService", Object.assign({ target: who, service: k, on: on }, until ? { until: until } : {})); rr.ok ? draw() : fail(rr);
+      });
+      if ($("trialForm")) $("trialForm").onsubmit = async ev => {
+        ev.preventDefault(); $("trErr").textContent = "";
+        const rr = await call("addUser", { newUser: $("trU").value.trim(), newPass: $("trP").value, role: "user", org: false, trial: true, until: $("trD").value, email: $("trE").value.trim(), phone: $("trT").value.trim(), displayName: $("trN").value.trim() });
+        rr.ok ? draw() : fail(rr, "trErr");
+      };
       body.querySelectorAll("[data-exp]").forEach(b => b.onclick = async () => {
         const v = prompt("תאריך סיום המנוי של " + b.dataset.exp + " (YYYY-MM-DD). ריק = ללא הגבלה:", ""); if (v === null) return;
         const rr = await call("setExpiry", { target: b.dataset.exp, until: v.trim() }); rr.ok ? draw() : fail(rr);
@@ -429,7 +479,7 @@
     if (A.cfg.api_url && restore()) {
       try {
         const r = await post({ action: "me", token: A.token });
-        if (r.ok) { A.user = r.user; A.role = r.role; A.until = r.until || null; applyMail(r, true); hideCover(); renderBar(); document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } })); return; }
+        if (r.ok) { A.user = r.user; A.role = r.role; A.until = r.until || null; applyMail(r, true); if (!reqGate()) hideCover(); renderBar(); document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } })); return; }
       } catch (e) { /* אין רשת — מציגים כניסה */ }
       clear();
     }
@@ -449,6 +499,8 @@
   A.getCopyToIsOwner = () => A.copyToIsOwner;  // true = אין כתובת רשומה בחשבון, והעותק יישלח לבעל המערכת
   A.getFeatures = () => A.features.slice();
   A.hasFeature = f => A.features.indexOf(f) >= 0;
+  A.hasRequests = hasReq;                      // יש גישה למערכת בקשות הטיסה? (שרת ישן / בלי דיווח — כן)
+  A.canNotice = () => noticeOn();             // יש גישה להודעה על טיסה, והשירות פעיל באתר?
   A.setMailModeValue = m => { A.mailMode = m === "live" ? "live" : "test"; };
   A.setBusy = b => { A.busy = !!b; };
   // מרענן מהשרת את מצב השליחה והנמענים (ואת תקפות ההתחברות); נכשל סגור — בלי תשובה תקינה אין שליחה
