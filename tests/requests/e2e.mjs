@@ -7997,7 +7997,7 @@ try {
       const { ctx, page } = await newPage(browser, { env });
       await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
       await page.waitForSelector("#authForm", { timeout: 20000 }); await page.fill("#auUser", "trial.off"); await page.fill("#auPass", "trial-pass-12345"); await page.click("#auGo");
-      await page.waitForSelector("#authCover .authBox h2", { timeout: 20000 });
+      await page.waitForSelector("#gtOut", { timeout: 20000 });
       const t = await page.textContent("#authCover");
       ck("שירות כבוי בשרת: אין כפתור הודעה על טיסה, ומוצגת הודעה שאין גישה", !(await page.$("#gtNotice")) && /אינה פעילה/.test(t) && !/כולל גישה להודעה על טיסה/.test(t) && (await page.evaluate(() => window.ReqAuth.canNotice())) === false, t.slice(0, 120));
       await ctx.close();
