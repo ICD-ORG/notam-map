@@ -1,8 +1,32 @@
 {
- "fetched_at": "30/12/2026 07:58 UTC",
- "fetched_iso": "2026-12-30T07:58:14Z",
+ "fetched_at": "30/12/2026 12:14 UTC",
+ "fetched_iso": "2026-12-30T12:14:21Z",
  "count": 26,
  "notams": [
+  {
+   "id": "C2782/26",
+   "loc": "LLGV",
+   "name": "C2782/26",
+   "heb": "CTR AVBL FOR UAS/UAV OR טיסות ריסוס חקלאיות ONLY.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2782/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/015/3113N03428E002\nA) LLGV B) 2701010001 C) 2702282159\nE) CTR AVBL FOR UAS/UAV OR AGRICULTURE FLT ONLY.)",
+   "first_seen": "2026-12-30T12:14:21Z"
+  },
+  {
+   "id": "C2777/26",
+   "loc": "LLLL",
+   "name": "C2777/26",
+   "heb": "אזור מ SYRIA BOUNDRAY TO 6KM WB סגור TO ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות OR UAS/UAV טיסות FOR EMERG, SECURITY, MEDEVAC PURPOSES ONLY. ALL EMERG APPROVED טיסות SHALL COORD WITH ATC AND MABBAH.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2777/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3302N03547E018\nA) LLLL B) 2701010001 C) 2702282159\nE) AN AREA FM SYRIA BOUNDRAY TO 6KM WB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)",
+   "first_seen": "2026-12-30T12:14:21Z"
+  },
+  {
+   "id": "C2776/26",
+   "loc": "LLLL",
+   "name": "C2776/26",
+   "heb": "אזור מ LEBANON BOUNDRAY TO 8KM SB סגור TO ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות OR UAS/UAV טיסות FOR EMERG, SECURITY, MEDEVAC PURPOSES ONLY. ALL EMERG APPROVED טיסות SHALL COORD WITH ATC AND MABBAH.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2776/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/999/3308N03526E019\nA) LLLL B) 2701010001 C) 2702282159\nE) AN AREA FM LEBANON BOUNDRAY TO 8KM SB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)",
+   "first_seen": "2026-12-30T12:14:21Z"
+  },
   {
    "id": "C2757/26",
    "loc": "LLLL",
@@ -140,30 +164,6 @@
    "first_seen": "2026-12-16T09:37:43Z"
   },
   {
-   "id": "C2308/26",
-   "loc": "LLGV",
-   "name": "C2308/26",
-   "heb": "CTR AVBL FOR UAS/UAV OR טיסות ריסוס חקלאיות ONLY.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2308/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/015/3113N03428E002\nA) LLGV B) 2611010001 C) 2612312159\nE) CTR AVBL FOR UAS/UAV OR AGRICULTURE FLT ONLY.)",
-   "first_seen": "2026-11-02T11:31:19Z"
-  },
-  {
-   "id": "C2301/26",
-   "loc": "LLLL",
-   "name": "C2301/26",
-   "heb": "אזור מ SYRIA BOUNDRAY TO 6KM WB סגור TO ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות OR UAS/UAV טיסות FOR EMERG, SECURITY, MEDEVAC PURPOSES ONLY. ALL EMERG APPROVED טיסות SHALL COORD WITH ATC AND MABBAH.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2301/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3302N03547E018\nA) LLLL B) 2611010001 C) 2612312159\nE) AN AREA FM SYRIA BOUNDRAY TO 6KM WB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)",
-   "first_seen": "2026-11-02T11:31:19Z"
-  },
-  {
-   "id": "C2300/26",
-   "loc": "LLLL",
-   "name": "C2300/26",
-   "heb": "אזור מ LEBANON BOUNDRAY TO 8KM SB סגור TO ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות OR UAS/UAV טיסות FOR EMERG, SECURITY, MEDEVAC PURPOSES ONLY. ALL EMERG APPROVED טיסות SHALL COORD WITH ATC AND MABBAH.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2300/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/999/3308N03526E019\nA) LLLL B) 2611010001 C) 2612312159\nE) AN AREA FM LEBANON BOUNDRAY TO 8KM SB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)",
-   "first_seen": "2026-11-02T11:31:19Z"
-  },
-  {
    "id": "C2250/26",
    "loc": "LLLL",
    "name": "C2250/26",
@@ -209,73 +209,109 @@
   }
  ],
  "seen": {
+  "C2782/26": {
+   "f": "2026-12-30T12:14:21Z",
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C2777/26": {
+   "f": "2026-12-30T12:14:21Z",
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C2776/26": {
+   "f": "2026-12-30T12:14:21Z",
+   "l": "2026-12-30T12:14:21Z"
+  },
   "C2757/26": {
    "f": "2026-12-29T09:43:39Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2715/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2714/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2712/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2707/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2706/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2700/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2699/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2697/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2686/26": {
    "f": "2026-12-22T22:44:34Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2685/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2681/26": {
    "f": "2026-12-27T12:25:48Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2666/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2665/26": {
    "f": "2026-12-24T18:12:32Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2609/26": {
    "f": "2026-12-16T09:37:43Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2445/26": {
    "f": "2026-12-16T09:37:43Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2440/26": {
    "f": "2026-12-16T09:37:43Z",
-   "l": "2026-12-30T07:58:14Z"
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C2250/26": {
+   "f": "2026-10-22T17:52:07Z",
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C2210/26": {
+   "f": "2026-10-21T08:47:21Z",
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C1361/26": {
+   "f": null,
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C0431/26": {
+   "f": null,
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C0010/26": {
+   "f": null,
+   "l": "2026-12-30T12:14:21Z"
+  },
+  "C0005/26": {
+   "f": null,
+   "l": "2026-12-30T12:14:21Z"
   },
   "C2308/26": {
    "f": "2026-11-02T11:31:19Z",
@@ -287,30 +323,6 @@
   },
   "C2300/26": {
    "f": "2026-11-02T11:31:19Z",
-   "l": "2026-12-30T07:58:14Z"
-  },
-  "C2250/26": {
-   "f": "2026-10-22T17:52:07Z",
-   "l": "2026-12-30T07:58:14Z"
-  },
-  "C2210/26": {
-   "f": "2026-10-21T08:47:21Z",
-   "l": "2026-12-30T07:58:14Z"
-  },
-  "C1361/26": {
-   "f": null,
-   "l": "2026-12-30T07:58:14Z"
-  },
-  "C0431/26": {
-   "f": null,
-   "l": "2026-12-30T07:58:14Z"
-  },
-  "C0010/26": {
-   "f": null,
-   "l": "2026-12-30T07:58:14Z"
-  },
-  "C0005/26": {
-   "f": null,
    "l": "2026-12-30T07:58:14Z"
   },
   "C2718/26": {

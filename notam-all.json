@@ -1,16 +1,135 @@
 {
- "fetched_at": "30/12/2026 07:58 UTC",
- "fetched_iso": "2026-12-30T07:58:14Z",
- "listed": 94,
- "count": 94,
+ "fetched_at": "30/12/2026 12:14 UTC",
+ "fetched_iso": "2026-12-30T12:14:21Z",
+ "listed": 95,
+ "count": 95,
  "failed": [],
  "notams": [
   {
-   "id": "A1051/26",
+   "id": "C2790/26",
+   "loc": "LLLL",
+   "name": "MNM 500FT",
+   "heb": "PILOT SHALL FLY ב-מינימום 500 רגל מעל הקרקע בתוך בועת זעירים, המראה/LDG זמין: HARROD (BHROD), NAAMA (BNAMM), ALMOG (BLMOG).\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC\nלו\"ז: , NAAMA (BNAMM), ALMOG (BLMOG).)",
+   "raw": "C2790/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/030/3209N03522E028\nA) LLLL B) 2701010001 C) 2702282159\nE) PILOT SHALL FLY AT MNM 500FT AGL WI ULTRALIGHT BUBBLE,\nTKOF/LDG AVBL: HARROD (BHROD), NAAMA (BNAMM), ALMOG (BLMOG).)"
+  },
+  {
+   "id": "C2789/26",
+   "loc": "LLLL",
+   "name": "בועת זעירים SHDEROT NORTH (BDRTN) זמין עד 1",
+   "heb": "בועת זעירים SHDEROT NORTH (BDRTN) זמין עד 1,000 רגל מעל פני הים, SHDEROT SOUTH (BDRTS) זמין ממזרח ל כביש מס' 34 ו- NE OF כביש מס' 25 עד 1,000 רגל מעל פני הים ו- סגור ממערב ל כביש מס' 34 ו- SW OF כביש מס' 25. מומלצת זהירות.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2789/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/015/3131N03436E013\nA) LLLL B) 2701010001 C) 2702282159\nE) ULTRALIGHT BUBBLE SHDEROT NORTH (BDRTN) AVBL UP TO 1,000FT AMSL,\nSHDEROT SOUTH (BDRTS) AVBL E OF ROAD NR 34 AND NE OF ROAD\nNR 25 UP TO 1,000FT AMSL AND CLSD W OF ROAD NR 34 AND\nSW OF ROAD NR 25.\nCTN ADZ.)"
+  },
+  {
+   "id": "C2788/26",
+   "loc": "LLMG",
+   "name": "GLD ACT זמין מדרום ל כביש מס' 85 ו- כביש מס' 91",
+   "heb": "GLD ACT זמין מדרום ל כביש מס' 85 ו- כביש מס' 91, מקסימום 10 GLIDERS AIRBORNE APPROVED. PILOT SHALL MAKE TWO WAY RADIO COMM עם בקרת התעופה ו- מפעיל TRANSPONDER.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2788/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/100/3238N03524E012\nA) LLMG B) 2701010001 C) 2702282159\nE) GLD ACT AVBL S OF ROAD NR 85 AND ROAD NR 91,\nMAX 10 GLIDERS AIRBORNE APPROVED.\nPILOT SHALL MAKE TWO WAY RADIO COMM WITH ATC AND\nOPR TRANSPONDER.)"
+  },
+  {
+   "id": "C2787/26",
+   "loc": "LLRS",
+   "name": "טיסות DEPARTING AIRSTRIP NB VIA TYONA PILOT SHAL…",
+   "heb": "טיסות DEPARTING AIRSTRIP NB VIA TYONA PILOT SHALL CONTACT PLUTO CTL ל-IDENT OVER TYONA.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2787/26 NOTAMN\nQ) LLLL/QCACI/IV/BO /AE/000/999/3158N03445E005\nA) LLRS B) 2701010001 C) 2702282159\nE) FLT DEPARTING AIRSTRIP NB VIA TYONA PILOT SHALL CONTACT\nPLUTO CTL FOR IDENT OVER TYONA.)"
+  },
+  {
+   "id": "C2786/26",
+   "loc": "LLLL",
+   "name": "LLER אזור אימונים HAR BERECH סגור לכל הטיסות",
+   "heb": "LLER אזור אימונים HAR BERECH סגור לכל הטיסות.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2786/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /040/060/2946N03455E005\nA) LLLL B) 2701010001 C) 2702282159\nE) LLER TRG AREA HAR BERECH CLSD TO ALL FLT.)"
+  },
+  {
+   "id": "C2784/26",
+   "loc": "LLIB",
+   "name": "יציאה/ARR זמין VIA SOUTH ENTRY/EXIT בלבד",
+   "heb": "יציאה/ARR זמין VIA SOUTH ENTRY/EXIT בלבד. הפעלת כלי טיס זמין עם מקסימום 10 PAX ON BOARD. PJE אסור.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2784/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/060/3259N03534E006\nA) LLIB B) 2701010001 C) 2702282159\nE) DEP/ARR AVBL VIA SOUTH ENTRY/EXIT ONLY.\nOPS OF ACFT AVBL WITH MAX 10 PAX ON BOARD.\nPJE PROHIBITED.)"
+  },
+  {
+   "id": "C2783/26",
+   "loc": "LLLL",
+   "name": "LLIB אזור אימונים NR A ו- B סגור",
+   "heb": "LLIB אזור אימונים NR A ו- B סגור.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2783/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /020/060/3308N03536E006\nA) LLLL B) 2701010001 C) 2702282159\nE) LLIB TRG AREA NR A AND B CLSD.)"
+  },
+  {
+   "id": "C2782/26",
+   "loc": "LLGV",
+   "name": "אזור בקרה זמין ל-UAS/UAV או טיסות ריסוס חקלאיות…",
+   "heb": "אזור בקרה זמין ל-UAS/UAV או טיסות ריסוס חקלאיות בלבד.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2782/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/015/3113N03428E002\nA) LLGV B) 2701010001 C) 2702282159\nE) CTR AVBL FOR UAS/UAV OR AGRICULTURE FLT ONLY.)"
+  },
+  {
+   "id": "C2781/26",
+   "loc": "LLLL",
+   "name": "בועת זעירים RAMAT HAGOLAN (BRGOL) סגור מצפון ל כ…",
+   "heb": "בועת זעירים RAMAT HAGOLAN (BRGOL) סגור מצפון ל כביש מס' 91.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2781/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/040/3301N03542E014\nA) LLLL B) 2701010001 C) 2702282159\nE) ULTRALIGHT BUBBLE RAMAT HAGOLAN (BRGOL) CLSD N OF ROAD NR 91.)"
+  },
+  {
+   "id": "C2780/26",
+   "loc": "LLLL",
+   "name": "בועת זעירים סגור",
+   "heb": "בועת זעירים סגור: HAHULA (BHULA), KARMIEL (BKRML).\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2780/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/040/3304N03523E018\nA) LLLL B) 2701010001 C) 2702282159\nE) ULTRALIGHT BUBBLE CLSD: HAHULA (BHULA), KARMIEL (BKRML).)"
+  },
+  {
+   "id": "C2779/26",
+   "loc": "LLLL",
+   "name": "הפעלת טיסות מ-EGYPT BOUNDRAY ל-6 ק\"מ WB REQUIRES…",
+   "heb": "הפעלת טיסות מ-EGYPT BOUNDRAY ל-6 ק\"מ WB REQUIRES TRANSPONDER OPERATING DRG ALL THE טיסות ו- MAINTANING TWO WAY RADIO COM עם בקרת התעופה.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2779/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3029N03435E050\nA) LLLL B) 2701010001 C) 2702282159\nE) OPS OF FLT FM EGYPT BOUNDRAY TO 6KM WB REQUIRES\nTRANSPONDER OPERATING DRG ALL THE FLT AND MAINTANING\nTWO WAY RADIO COM WITH ATC.)"
+  },
+  {
+   "id": "C2778/26",
+   "loc": "LLLL",
+   "name": "הפעלת טיסות מ-JORDAN BOUNDRAY ל-6 ק\"מ WB REQUIRE…",
+   "heb": "הפעלת טיסות מ-JORDAN BOUNDRAY ל-6 ק\"מ WB REQUIRES TRANSPONDER OPERATING DRG ALL THE טיסות ו- MAINTANING TWO WAY RADIO COM עם בקרת התעופה.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2778/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3123N03524E087\nA) LLLL B) 2701010001 C) 2702282159\nE) OPS OF FLT FM JORDAN BOUNDRAY TO 6KM WB REQUIRES\nTRANSPONDER OPERATING DRG ALL THE FLT AND MAINTANING\nTWO WAY RADIO COM WITH ATC.)"
+  },
+  {
+   "id": "C2777/26",
+   "loc": "LLLL",
+   "name": "אזור מ-SYRIA BOUNDRAY ל-6 ק\"מ WB סגור ל-ALL טיסו…",
+   "heb": "אזור מ-SYRIA BOUNDRAY ל-6 ק\"מ WB סגור ל-ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות או UAS/UAV טיסות ל-חירום, SECURITY, MEDEVAC PURPOSES בלבד. ALL חירום APPROVED טיסות SHALL תיאום עם בקרת התעופה ו- MABBAH.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2777/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3302N03547E018\nA) LLLL B) 2701010001 C) 2702282159\nE) AN AREA FM SYRIA BOUNDRAY TO 6KM WB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)"
+  },
+  {
+   "id": "C2776/26",
+   "loc": "LLLL",
+   "name": "אזור מ-LEBANON BOUNDRAY ל-8 ק\"מ SB סגור ל-ALL טי…",
+   "heb": "אזור מ-LEBANON BOUNDRAY ל-8 ק\"מ SB סגור ל-ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות או UAS/UAV טיסות ל-חירום, SECURITY, MEDEVAC PURPOSES בלבד. ALL חירום APPROVED טיסות SHALL תיאום עם בקרת התעופה ו- MABBAH.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2776/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/999/3308N03526E019\nA) LLLL B) 2701010001 C) 2702282159\nE) AN AREA FM LEBANON BOUNDRAY TO 8KM SB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)"
+  },
+  {
+   "id": "C2775/26",
+   "loc": "LLLL",
+   "name": "אזור מצפון ל כביש מס' 85 ו- כביש מס' 91 סגור ל-A…",
+   "heb": "אזור מצפון ל כביש מס' 85 ו- כביש מס' 91 סגור ל-ALL טיסות פנים-ארציות, למעט: בועת זעירים BZVUE, חירום, OIL RIG טיסות, MEDEVAC מסוקים או אישור מוקדם טיסות מ-IAF. מומלצת זהירות.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2775/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/999/3306N03525E019\nA) LLLL B) 2701010001 C) 2702282159\nE) AN AREA N OF ROAD NR 85 AND ROAD NR 91 CLSD TO ALL DOM FLT,\nEXC: ULTRALIGHT BUBBLE BZVUE, EMERG, OIL RIG FLT,\nMEDEVAC HEL OR PPR FLT FM IAF.\nCTN ADZ.)"
+  },
+  {
+   "id": "C2774/26",
+   "loc": "LLLL",
+   "name": "GAZA-STRIP",
+   "heb": "אזור ב-GAZA-STRIP בין נקודות הציון הבאות סגור לכל הטיסות, למעט אישור מוקדם טיסות מ-IAF או טיסות ריסוס חקלאיות, חירום, MEDEVAC מסוקים: 31°07'14\"N 34°17'59\"E 31°08'18\"N 34°37'09\"E 31°05'50\"N 34°40'03\"E 31°08'18\"N 34°48'00\"E 31°13'16\"N 34°47'37\"E 31°19'00\"N 34°40'23\"E 31°25'52\"N 34°44'47\"E 31°34'52\"N 34°45'28\"E 31°36'49\"N 34°44'11\"E 31°39'23\"N 34°36'00\"E 31°42'59\"N 34°33'16\"E 31°50'55\"N 34°36'48\"E 31°51'13\"N 34°32'44\"E 31°55'51\"N 34°34'43\"E 31°56'01\"N 34°09'59\"E 31°51'45\"N 34°04'14\"E 31°46'13\"N 34°00'54\"E 31°19'27\"N 34°13'05\"E. פעילות טיסות מ-GAZA-STRIP BOUNDRAY ל-6 ק\"מ OUTWARD זמין ע\"י אישור מוקדם מ-IAF ו- CAAI ו- ENTRY APPROVAL מ-IDF (MABBAH) ע\"י מספר טלפון 08-9115730. מומלצת זהירות.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/01/2027 00:01 UTC עד 28/02/2027 21:59 UTC",
+   "raw": "C2774/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3132N03429E030\nA) LLLL B) 2701010001 C) 2702282159\nE) AN AREA AT GAZA-STRIP BTN FLW PSN CLSD TO ALL FLT, EXC\nPPR FLT FM IAF OR AGRICULTURE FLT, EMERG, MEDEVAC HEL:\n310714N0341759E 310818N0343709E 310550N0344003E\n310818N0344800E 311316N0344737E 311900N0344023E\n312552N0344447E 313452N0344528E 313649N0344411E\n313923N0343600E 314259N0343316E 315055N0343648E\n315113N0343244E 315551N0343443E 315601N0340959E\n315145N0340414E 314613N0340054E 311927N0341305E.\nOPS FLT FM GAZA-STRIP BOUNDRAY TO 6KM OUTWARD\nAVBL BY PPR FM IAF AND CAAI AND ENTRY APPROVAL\nFM IDF (MABBAH) BY PHONE NR 08-9115730.\nCTN ADZ.)"
+  },
+  {
+   "id": "A1054/26",
    "loc": "LLBG",
    "name": "EL-AL JUNCTION",
-   "heb": "עגורן הוקם בתוך LLBG אזור בקרה, ב-EL-AL JUNCTION. אזור מהקרקע ועד 110M 360 רגל מעל פני הים סגור בין נקודות הציון הבאות: 31°59'24\"N 34°54'25\"E 31°59'23\"N 34°54'28\"E 31°59'19\"N 34°54'26\"E 31°59'21\"N 34°54'23\"E. מומלצת זהירות.\nבתוקף: מ-03/01/2027 05:00 UTC עד 20/01/2027 09:00 UTC\nלו\"ז: SUN-WED 0500-0900",
-   "raw": "A1051/26 NOTAMN\nQ) LLLL/QOBCE/IV/M /AE/000/004/3159N03454E001\nA) LLBG B) 2701030500 C) 2701200900\nD) SUN-WED 0500-0900\nE) CRANE ERECTED WI LLBG CTR, AT EL-AL JUNCTION.\nAN AREA FM GND UP TO 110M 360FT AMSL CLSD BTN FLW PSN:\n315924N0345425E 315923N0345428E 315919N0345426E\n315921N0345423E.\nCTN ADZ.)"
+   "heb": "עגורן הוקם בתוך LLBG אזור בקרה, ב-EL-AL JUNCTION. אזור מהקרקע ועד 110M 360 רגל מעל פני הים סגור בין נקודות הציון הבאות: 31°59'24\"N 34°54'25\"E 31°59'23\"N 34°54'28\"E 31°59'19\"N 34°54'26\"E 31°59'21\"N 34°54'23\"E. מומלצת זהירות.\nבתוקף: מ-04/01/2027 19:00 UTC עד 20/01/2027 03:00 UTC\nלו\"ז: 04 05 11 12 18 19 DAILY 1900-0300",
+   "raw": "A1054/26 NOTAMN\nQ) LLLL/QOBCE/IV/M /AE/000/004/3159N03454E001\nA) LLBG B) 2701041900 C) 2701200300\nD) 04 05 11 12 18 19 DAILY 1900-0300\nE) CRANE ERECTED WI LLBG CTR, AT EL-AL JUNCTION.\nAN AREA FM GND UP TO 110M 360FT AMSL CLSD BTN FLW PSN:\n315924N0345425E 315923N0345428E 315919N0345426E\n315921N0345423E.\nCTN ADZ.)"
+  },
+  {
+   "id": "A1053/26",
+   "loc": "LLBG",
+   "name": "מסלול 12 סגור ל-המראה בלבד",
+   "heb": "מסלול 12 סגור ל-המראה בלבד.\nבתוקף: מ-03/01/2027 05:00 UTC עד 20/01/2027 09:00 UTC\nלו\"ז: SUN-WED 0500-0900",
+   "raw": "A1053/26 NOTAMN\nQ) LLLL/QMRLT/IV/NBO/A /000/999/3201N03453E005\nA) LLBG B) 2701030500 C) 2701200900\nD) SUN-WED 0500-0900\nE) RWY 12 CLSD FOR TKOF ONLY.)"
   },
   {
    "id": "C2773/26",
@@ -431,118 +550,6 @@
    "name": "NEW תדר INSTL ל-CLEARANCE BFR TAXI (CPT) 121",
    "heb": "NEW תדר INSTL ל-CLEARANCE BFR TAXI (CPT) 121.800MHZ. יציאה טיסות SHALL CTC מגדל הפיקוח ON CPT תדר BFR STARTING UP מנועים. AIP ישראל, PART שדה תעופה, PAGE שדה תעופה-2-LLHA 8, PARA 2.18 ראו.)\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-12/11/2026 13:09 UTC (קבוע)",
    "raw": "A0897/26 NOTAMN\nQ) LLLL/QCACS/IV/BO /AE/000/999/3249N03503E005\nA) LLHA B) 2611121309 C) PERM\nE) NEW FREQ INSTL FOR CLEARANCE BFR TAXI (CPT) 121.800MHZ.\nDEP FLT SHALL CTC TWR ON CPT FREQ BFR STARTING UP ENGINE.\nISRAEL AIP, PART AD, PAGE AD-2-LLHA 8, PARA 2.18 REF.))"
-  },
-  {
-   "id": "C2314/26",
-   "loc": "LLRS",
-   "name": "טיסות DEPARTING AIRSTRIP NB VIA TYONA PILOT SHAL…",
-   "heb": "טיסות DEPARTING AIRSTRIP NB VIA TYONA PILOT SHALL CONTACT PLUTO CTL ל-IDENT OVER TYONA.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2314/26 NOTAMN\nQ) LLLL/QCACI/IV/BO /AE/000/999/3158N03445E005\nA) LLRS B) 2611010001 C) 2612312159\nE) FLT DEPARTING AIRSTRIP NB VIA TYONA PILOT SHALL CONTACT\nPLUTO CTL FOR IDENT OVER TYONA.)"
-  },
-  {
-   "id": "C2313/26",
-   "loc": "LLMG",
-   "name": "GLD ACT זמין מדרום ל כביש מס' 85 ו- כביש מס' 91",
-   "heb": "GLD ACT זמין מדרום ל כביש מס' 85 ו- כביש מס' 91, מקסימום 10 GLIDERS AIRBORNE APPROVED. PILOT SHALL MAKE TWO WAY RADIO COMM עם בקרת התעופה ו- מפעיל TRANSPONDER.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2313/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/100/3238N03524E012\nA) LLMG B) 2611010001 C) 2612312159\nE) GLD ACT AVBL S OF ROAD NR 85 AND ROAD NR 91,\nMAX 10 GLIDERS AIRBORNE APPROVED.\nPILOT SHALL MAKE TWO WAY RADIO COMM WITH ATC AND\nOPR TRANSPONDER.)"
-  },
-  {
-   "id": "C2312/26",
-   "loc": "LLLL",
-   "name": "LLER אזור אימונים HAR BERECH סגור לכל הטיסות",
-   "heb": "LLER אזור אימונים HAR BERECH סגור לכל הטיסות.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2312/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /040/060/2946N03455E005\nA) LLLL B) 2611010001 C) 2612312159\nE) LLER TRG AREA HAR BERECH CLSD TO ALL FLT.)"
-  },
-  {
-   "id": "C2310/26",
-   "loc": "LLIB",
-   "name": "יציאה/ARR זמין VIA SOUTH ENTRY/EXIT בלבד",
-   "heb": "יציאה/ARR זמין VIA SOUTH ENTRY/EXIT בלבד. הפעלת כלי טיס זמין עם מקסימום 10 PAX ON BOARD. PJE אסור.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2310/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/060/3259N03534E006\nA) LLIB B) 2611010001 C) 2612312159\nE) DEP/ARR AVBL VIA SOUTH ENTRY/EXIT ONLY.\nOPS OF ACFT AVBL WITH MAX 10 PAX ON BOARD.\nPJE PROHIBITED.)"
-  },
-  {
-   "id": "C2309/26",
-   "loc": "LLLL",
-   "name": "LLIB אזור אימונים NR A ו- B סגור",
-   "heb": "LLIB אזור אימונים NR A ו- B סגור.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2309/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /020/060/3308N03536E006\nA) LLLL B) 2611010001 C) 2612312159\nE) LLIB TRG AREA NR A AND B CLSD.)"
-  },
-  {
-   "id": "C2308/26",
-   "loc": "LLGV",
-   "name": "אזור בקרה זמין ל-UAS/UAV או טיסות ריסוס חקלאיות…",
-   "heb": "אזור בקרה זמין ל-UAS/UAV או טיסות ריסוס חקלאיות בלבד.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2308/26 NOTAMN\nQ) LLLL/QACLP/IV/NBO/AE/000/015/3113N03428E002\nA) LLGV B) 2611010001 C) 2612312159\nE) CTR AVBL FOR UAS/UAV OR AGRICULTURE FLT ONLY.)"
-  },
-  {
-   "id": "C2307/26",
-   "loc": "LLLL",
-   "name": "בועת זעירים RAMAT HAGOLAN (BRGOL) סגור מצפון ל כ…",
-   "heb": "בועת זעירים RAMAT HAGOLAN (BRGOL) סגור מצפון ל כביש מס' 91.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:58 UTC",
-   "raw": "C2307/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/040/3301N03542E014\nA) LLLL B) 2611010001 C) 2612312158\nE) ULTRALIGHT BUBBLE RAMAT HAGOLAN (BRGOL) CLSD N OF ROAD NR 91.)"
-  },
-  {
-   "id": "C2306/26",
-   "loc": "LLLL",
-   "name": "בועת זעירים סגור HAHULA (BHULA)",
-   "heb": "בועת זעירים סגור HAHULA (BHULA), KARMIEL (BKRML).\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2306/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/040/3304N03523E018\nA) LLLL B) 2611010001 C) 2612312159\nE) ULTRALIGHT BUBBLE CLSD  HAHULA (BHULA), KARMIEL (BKRML).)"
-  },
-  {
-   "id": "C2305/26",
-   "loc": "LLLL",
-   "name": "בועת זעירים SHDEROT NORTH (BDRTN) זמין עד 1",
-   "heb": "בועת זעירים SHDEROT NORTH (BDRTN) זמין עד 1,000 רגל מעל פני הים, SHDEROT SOUTH (BDRTS) זמין ממזרח ל כביש מס' 34 ו- NE OF כביש מס' 25 עד 1,000 רגל מעל פני הים ו- סגור ממערב ל כביש מס' 34 ו- SW OF כביש מס' 25. מומלצת זהירות.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2305/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/015/3131N03436E013\nA) LLLL B) 2611010001 C) 2612312159\nE) ULTRALIGHT BUBBLE SHDEROT NORTH (BDRTN) AVBL UP TO 1,000FT AMSL,\nSHDEROT SOUTH (BDRTS) AVBL E OF ROAD NR 34 AND NE OF ROAD\nNR 25 UP TO 1,000FT AMSL AND CLSD W OF ROAD NR 34 AND\nSW OF ROAD NR 25.\nCTN ADZ.)"
-  },
-  {
-   "id": "C2304/26",
-   "loc": "LLLL",
-   "name": "MNM 500FT",
-   "heb": "PILOT SHALL FLY ב-מינימום 500 רגל מעל הקרקע בתוך בועת זעירים, המראה/LDG זמין HARROD (BHROD), NAAMA (BNAMM), ALMOG (BLMOG).\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC\nלו\"ז: , NAAMA (BNAMM), ALMOG (BLMOG).)",
-   "raw": "C2304/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/030/3209N03522E028\nA) LLLL B) 2611010001 C) 2612312159\nE) PILOT SHALL FLY AT MNM 500FT AGL WI ULTRALIGHT BUBBLE,\nTKOF/LDG AVBL  HARROD (BHROD), NAAMA (BNAMM), ALMOG (BLMOG).)"
-  },
-  {
-   "id": "C2303/26",
-   "loc": "LLLL",
-   "name": "הפעלת טיסות מ-EGYPT BOUNDRAY ל-6 ק\"מ WB REQUIRES…",
-   "heb": "הפעלת טיסות מ-EGYPT BOUNDRAY ל-6 ק\"מ WB REQUIRES TRANSPONDER OPERATING DRG ALL THE טיסות ו- MAINTANING TWO WAY RADIO COM עם בקרת התעופה.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2303/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3029N03435E050\nA) LLLL B) 2611010001 C) 2612312159\nE) OPS OF FLT FM EGYPT BOUNDRAY TO 6KM WB REQUIRES\nTRANSPONDER OPERATING DRG ALL THE FLT AND MAINTANING\nTWO WAY RADIO COM WITH ATC.)"
-  },
-  {
-   "id": "C2302/26",
-   "loc": "LLLL",
-   "name": "הפעלת טיסות מ-JORDAN BOUNDRAY ל-6 ק\"מ WB REQUIRE…",
-   "heb": "הפעלת טיסות מ-JORDAN BOUNDRAY ל-6 ק\"מ WB REQUIRES TRANSPONDER OPERATING DRG ALL THE טיסות ו- MAINTANING TWO WAY RADIO COM עם בקרת התעופה.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2302/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3123N03524E087\nA) LLLL B) 2611010001 C) 2612312159\nE) OPS OF FLT FM JORDAN BOUNDRAY TO 6KM WB REQUIRES\nTRANSPONDER OPERATING DRG ALL THE FLT AND MAINTANING\nTWO WAY RADIO COM WITH ATC.)"
-  },
-  {
-   "id": "C2301/26",
-   "loc": "LLLL",
-   "name": "אזור מ-SYRIA BOUNDRAY ל-6 ק\"מ WB סגור ל-ALL טיסו…",
-   "heb": "אזור מ-SYRIA BOUNDRAY ל-6 ק\"מ WB סגור ל-ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות או UAS/UAV טיסות ל-חירום, SECURITY, MEDEVAC PURPOSES בלבד. ALL חירום APPROVED טיסות SHALL תיאום עם בקרת התעופה ו- MABBAH.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2301/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3302N03547E018\nA) LLLL B) 2611010001 C) 2612312159\nE) AN AREA FM SYRIA BOUNDRAY TO 6KM WB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)"
-  },
-  {
-   "id": "C2300/26",
-   "loc": "LLLL",
-   "name": "אזור מ-LEBANON BOUNDRAY ל-8 ק\"מ SB סגור ל-ALL טי…",
-   "heb": "אזור מ-LEBANON BOUNDRAY ל-8 ק\"מ SB סגור ל-ALL טיסות פנים-ארציות, למעט POLICE, FIREFIGHTING, MEDEVAC טיסות או UAS/UAV טיסות ל-חירום, SECURITY, MEDEVAC PURPOSES בלבד. ALL חירום APPROVED טיסות SHALL תיאום עם בקרת התעופה ו- MABBAH.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2300/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/999/3308N03526E019\nA) LLLL B) 2611010001 C) 2612312159\nE) AN AREA FM LEBANON BOUNDRAY TO 8KM SB CLSD TO ALL DOM FLT,\nEXC POLICE, FIREFIGHTING, MEDEVAC FLT OR UAS/UAV FLT FOR\nEMERG, SECURITY, MEDEVAC PURPOSES ONLY.\nALL EMERG APPROVED FLT SHALL COORD WITH ATC AND MABBAH.)"
-  },
-  {
-   "id": "C2299/26",
-   "loc": "LLLL",
-   "name": "אזור מצפון ל כביש מס' 85 ו- כביש מס' 91 סגור ל-A…",
-   "heb": "אזור מצפון ל כביש מס' 85 ו- כביש מס' 91 סגור ל-ALL טיסות פנים-ארציות, למעט: בועת זעירים BZVUE, חירום, OIL RIG טיסות, MEDEVAC מסוקים או אישור מוקדם טיסות מ-IAF. מומלצת זהירות.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2299/26 NOTAMN\nQ) LLLL/QAELC/IV/NBO/E /000/999/3306N03525E019\nA) LLLL B) 2611010001 C) 2612312159\nE) AN AREA N OF ROAD NR 85 AND ROAD NR 91 CLSD TO ALL DOM FLT,\nEXC: ULTRALIGHT BUBBLE BZVUE, EMERG, OIL RIG FLT,\nMEDEVAC HEL OR PPR FLT FM IAF.\nCTN ADZ.)"
-  },
-  {
-   "id": "C2298/26",
-   "loc": "LLLL",
-   "name": "GAZA-STRIP",
-   "heb": "אזור ב-GAZA-STRIP בין נקודות הציון הבאות סגור לכל הטיסות, למעט אישור מוקדם טיסות מ-IAF או טיסות ריסוס חקלאיות, חירום, MEDEVAC מסוקים 31°07'14\"N 34°17'59\"E 31°08'18\"N 34°37'09\"E 31°05'50\"N 34°40'03\"E 31°08'18\"N 34°48'00\"E 31°13'16\"N 34°47'37\"E 31°19'00\"N 34°40'23\"E 31°25'52\"N 34°44'47\"E 31°34'52\"N 34°45'28\"E 31°36'49\"N 34°44'11\"E 31°39'23\"N 34°36'00\"E 31°42'59\"N 34°33'16\"E 31°50'55\"N 34°36'48\"E 31°51'13\"N 34°32'44\"E 31°55'51\"N 34°34'43\"E 31°56'01\"N 34°09'59\"E 31°51'45\"N 34°04'14\"E 31°46'13\"N 34°00'54\"E 31°19'27\"N 34°13'05\"E. פעילות טיסות מ-GAZA-STRIP BOUNDRAY ל-6 ק\"מ OUTWARD זמין ע\"י אישור מוקדם מ-IAF ו- CAAI ו- ENTRY APPROVAL מ-IDF (MABBAH) ע\"י מספר טלפון 08-9115730. מומלצת זהירות.\n⚠ תרגום אוטומטי חלקי — יש לקרוא גם את הנוטמ המקורי.\nבתוקף: מ-01/11/2026 00:01 UTC עד 31/12/2026 21:59 UTC",
-   "raw": "C2298/26 NOTAMN\nQ) LLLL/QAELP/IV/NBO/E /000/999/3132N03429E030\nA) LLLL B) 2611010001 C) 2612312159\nE) AN AREA AT GAZA-STRIP BTN FLW PSN CLSD TO ALL FLT, EXC\nPPR FLT FM IAF OR AGRICULTURE FLT, EMERG, MEDEVAC HEL\n310714N0341759E 310818N0343709E 310550N0344003E\n310818N0344800E 311316N0344737E 311900N0344023E\n312552N0344447E 313452N0344528E 313649N0344411E\n313923N0343600E 314259N0343316E 315055N0343648E\n315113N0343244E 315551N0343443E 315601N0340959E\n315145N0340414E 314613N0340054E 311927N0341305E.\nOPS FLT FM GAZA-STRIP BOUNDRAY TO 6KM OUTWARD\nAVBL BY PPR FM IAF AND CAAI AND ENTRY APPROVAL\nFM IDF (MABBAH) BY PHONE NR 08-9115730.\nCTN ADZ.)"
   },
   {
    "id": "C2294/26",
