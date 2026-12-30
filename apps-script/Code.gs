@@ -114,7 +114,21 @@ var CFG = {
   // --- מנוי מטיס מסחרי: כרטיס "בקשת אישורי טיסה" באתר הארגון (Wix Events). הרשמה רק למי שיש לו הזמנה ששולמה בפועל.
   WIX_SITE_ID: '29dca6d8-08d4-4679-a6e5-c5f4f3317d90',        // icd.org.il
   WIX_EVENT_ID: 'fbcb2cc1-4dc7-4545-b9d5-08febf9f8153',       // האירוע "בקשת אישורי טיסה"
+  // כל הכרטיסים שמזכים בגישה: "בקשת אישורי טיסה", ו"כרטיס מיוחד" של מפעיל אווירי — למוסדות ציבוריים ולמטיס מסחרי. כרטיס ששולם בכל אחד מהם פותח חשבון ומאריך תקופה.
+  WIX_EVENT_IDS: ['fbcb2cc1-4dc7-4545-b9d5-08febf9f8153', '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815'],
+  VALID_MONTHS_BY_EVENT: {},    // חריג לפי אירוע (eventId → מספר חודשים). ברירת מחדל: VALID_MONTHS
   RENEW_URL: 'https://www.icd.org.il/events-1/bqst-yswry-tysh',
+  // כתובת החידוש לפי הכרטיס האחרון של המטיס (eventId → כתובת https). ברירת מחדל: RENEW_URL. אותו דפוס כתובת כמו RENEW_URL (events-1/<slug>); לאמת בדפדפן לפני העלייה לאוויר
+  RENEW_URL_BY_EVENT: {
+    '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-mshry-1',
+    '8fe82968-fac8-41d5-be67-f69947cdb815': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-hhwbb-1'
+  },
+  APP_URL: 'https://icd-org.github.io/notam-map/members-k38p/requests/',      // דף בקשות הטיסה (הקישור בהודעת הברוכים-הבאים)
+  ENDED_NOTICE_DAYS: 14,        // הודעת "התקופה הסתיימה" נשלחת פעם אחת, ובתוך חלון הזה אחרי הסיום (לא למנויים שפקעו מזמן)
+  // --- וואטסאפ (Meta Cloud API). כבוי כברירת מחדל. ההפעלה: Script Properties — WA_TOKEN, WA_PHONE_ID, WA_MODE ('off' | 'test' | 'live'), WA_TEST_TO (מספר בדיקה, למצב test). המפתח לעולם לא בקוד ולא ביומן.
+  WA_API_VERSION: 'v21.0',
+  WA_LANG: 'he',
+  WA_TEMPLATES: { welcome: 'icd_pilot_welcome', remind: 'icd_pilot_remind', ended: 'icd_pilot_ended', summary: 'icd_flight_summary' },
   REQUIRE_MEMBER: true,         // הרוכש חייב להיות חבר רשום באתר (להזמנה memberId)
   VALID_MONTHS: 12,             // כל כרטיס ששולם מזכה בתקופה הזו, מיום הרכישה (ובחידוש מוקדם — מתווסף לסוף התקופה הנוכחית)
   REMIND_DAYS: [30, 3],         // תזכורות: חודש לפני הסיום, ו-3 ימים לפני
@@ -422,19 +436,27 @@ function couponFree_(o) {
 // כל ההזמנות שזכאיות באירוע, עבור כתובת מייל. אימות סגור: רק status=PAID בפועל, או FREE שהקופון הפך לחינם (couponFree_) — לא FREE בלי קופון ולא OFFLINE_PENDING;
 // הסינון לפי סטטוס נעשה כאן ולא בשאילתה (מסנן status חוזר ב-Wix אינו מובטח), והמייל חייב להיות זהה (לא חיפוש חלקי).
 // מחזיר [{orderNumber, created(ms), email, name, member(bool), status, coupon(bool)}]
+function wixEventIds_() { var l = CFG.WIX_EVENT_IDS; return (l && l.length) ? l : [CFG.WIX_EVENT_ID]; }
+// eventId הוא פרמטר חוזר בשאילתה (עד 100): שאילתה אחת לכל הכרטיסים, כך שמספר הקריאות ל-Wix לא גדל עם מספר הכרטיסים
+function wixEventQuery_() { return wixEventIds_().map(function (e) { return 'eventId=' + encodeURIComponent(e); }).join('&'); }
 function wixPaidOrders_(email) {
-  var out = [], offset = 0;
+  var out = [], offset = 0, ids = wixEventIds_();
   for (var page = 0; page < CFG.WIX_MAX_PAGES; page++) {
-    var r = wixFetch_('/events/v1/orders?eventId=' + encodeURIComponent(CFG.WIX_EVENT_ID) + '&fieldset=DETAILS&fieldset=TICKETS&fieldset=INVOICE&searchPhrase=' + encodeURIComponent(email) + '&limit=100&offset=' + offset);
+    var r = wixFetch_('/events/v1/orders?' + wixEventQuery_() + '&fieldset=DETAILS&fieldset=TICKETS&fieldset=INVOICE&searchPhrase=' + encodeURIComponent(email) + '&limit=100&offset=' + offset);
     var list = (r && r.orders) || [];
     list.forEach(function (o) {
       if (!o || !o.orderNumber || !(o.status === 'PAID' || couponFree_(o))) return;
-      var mails = [o.email];
-      (o.tickets || []).forEach(function (t) { mails.push(t && t.guestDetails && t.guestDetails.email); });
+      var mails = [o.email], phone = '';
+      (o.tickets || []).forEach(function (t) {
+        var g = t && t.guestDetails;
+        mails.push(g && g.email);
+        if (!phone && g && g.phone && normEmail_(g.email) === email) phone = String(g.phone);     // טלפון הכרטיס של אותו מייל (לא של משתתף אחר באותה הזמנה)
+      });
       if (!mails.some(function (m) { return normEmail_(m) === email; })) return;
       var created = new Date(o.created).getTime();
       if (!(created > 0)) return;
-      out.push({ orderNumber: String(o.orderNumber), created: created, email: email, name: String(o.firstName || '').slice(0, 40), member: !!o.memberId, status: o.status, coupon: o.status === 'FREE' });
+      var eid = ids.indexOf(o.eventId) >= 0 ? o.eventId : (ids.length === 1 ? ids[0] : CFG.WIX_EVENT_ID);     // אירוע שאינו ברשימה לא מתקבל; תשובה בלי eventId נזקפת לאירוע הראשי
+      out.push({ orderNumber: String(o.orderNumber), created: created, email: email, name: String(o.firstName || '').slice(0, 40), member: !!o.memberId, status: o.status, coupon: o.status === 'FREE', eventId: eid, phone: phone });
     });
     if (list.length < 100) break;
     offset += 100;
@@ -444,7 +466,7 @@ function wixPaidOrders_(email) {
 // שגיאת Wix -> קוד שהלקוח מבין: לא הוגדר מפתח / Wix לא זמין (בשני המקרים לא מאשרים כלום — נכשל סגור)
 function wixErr_(e) { return String(e && e.message || e) === 'not_configured' ? 'not_configured' : 'wix_down'; }
 function wixOrderStatus_(orderNumber) {
-  var r = wixFetch_('/events/v1/orders?eventId=' + encodeURIComponent(CFG.WIX_EVENT_ID) + '&orderNumber=' + encodeURIComponent(orderNumber) + '&fieldset=DETAILS&limit=1');
+  var r = wixFetch_('/events/v1/orders?' + wixEventQuery_() + '&orderNumber=' + encodeURIComponent(orderNumber) + '&fieldset=DETAILS&limit=1');
   var o = r && r.orders && r.orders[0];
   return o ? String(o.status || '') : '';
 }
@@ -464,6 +486,15 @@ function orderHolder_(orderNumber) {
   var u = getUser_(n);
   return (u && (u.orders || []).indexOf(String(orderNumber)) >= 0) ? n : '';
 }
+// רישום ההזמנות החדשות על רשומת המשתמש: אילו הזמנות (orders), הכרטיס האחרון (ev — לכתובת החידוש), והטלפון מהרכישה (phone) אם עוד אין לחשבון
+function noteOrders_(u, fresh) {
+  u.orders = (u.orders || []).concat(fresh.map(function (o) { return o.orderNumber; }));
+  var last = null;
+  fresh.forEach(function (o) { if (!last || o.created >= last.created) last = o; });
+  if (last && last.eventId) u.ev = last.eventId;
+  if (!u.phone) { var ph = waPhone_((fresh.filter(function (o) { return o.phone; })[0] || {}).phone); if (ph) u.phone = ph; }
+}
+function renewUrl_(u) { var ev = u && u.ev; return (ev && CFG.RENEW_URL_BY_EVENT && CFG.RENEW_URL_BY_EVENT[ev]) || CFG.RENEW_URL; }
 // ההזמנות שזכאות להרשמה/חידוש: שולמו, הרוכש חבר (אם נדרש), ועדיין לא נוצלו ע"י אף חשבון קיים
 function eligibleOrders_(orders) {
   return orders.filter(function (o) { return (!CFG.REQUIRE_MEMBER || o.member) && !orderHolder_(o.orderNumber); });
@@ -534,7 +565,7 @@ function clearUserCounters_(name) {
 // תוקף חדש אחרי הוספת הזמנות: כל הזמנה מוסיפה VALID_MONTHS, מהמאוחר מבין (סוף התקופה הנוכחית, יום ההזמנה)
 function applyOrders_(until, orders) {
   var u = Number(until) || 0;
-  orders.forEach(function (o) { u = addMonths_(Math.max(u, o.created), CFG.VALID_MONTHS); });
+  orders.forEach(function (o) { u = addMonths_(Math.max(u, o.created), (CFG.VALID_MONTHS_BY_EVENT || {})[o.eventId] || CFG.VALID_MONTHS); });
   return u;
 }
 // כתובת https בלבד לכפתור: מארח (בלי פרטי משתמש) ונתיב ב-ASCII הניתן להדפסה, בלי רווחים, מירכאות, סוגריים משולשים ולוכסן הפוך. כל דבר אחר = '' (בלי כפתור; נכשל סגור)
@@ -569,6 +600,75 @@ function subscriptionMail_(u, name, days, until) {
   return { subject: 'תזכורת: המנוי שלך לבקשות טיסה מסתיים בעוד ' + (days <= 1 ? 'יום' : days + ' ימים'), body: [hi, '',
     'תזכורת קצרה: המנוי שלך לבקשות טיסה (שם משתמש: ' + name + ') מסתיים ב-' + date + '. אחרי התאריך הזה לא יהיה אפשר להתחבר ולהגיש בקשות עד שהמנוי יחודש.', '',
     renew, '', 'אם כבר חידשת — תודה, ואפשר להתעלם מהמייל.', 'צוות הארגון הישראלי לרחפנים'].join('\n') };
+}
+// ====================== הודעות למטיס: וואטסאפ + מיילי הרשמה וסיום ======================
+// וואטסאפ דרך Meta Cloud API, בתבניות מאושרות מראש (CFG.WA_TEMPLATES). ההגדרה — אצל בעל הסקריפט בלבד, ב-Script Properties: WA_TOKEN, WA_PHONE_ID, WA_MODE.
+//  WA_MODE: 'off' (ברירת מחדל — לא נשלח כלום) · 'test' (הריצה היומית לא שולחת; רק waTest() שולחת הודעה אחת למספר WA_TEST_TO) · 'live' (שולח למטיסים בפועל).
+// המפתח והטלפון אינם נכתבים ליומן ואינם נשלחים לדפדפן. טלפון נלקח מכרטיס ה-Wix של המטיס (או שהמטיס מזין בעצמו), והוא יכול לבטל וואטסאפ (waOff).
+function waMode_() { var m = String(props_().getProperty('WA_MODE') || 'off').toLowerCase(); return (m === 'live' || m === 'test') ? m : 'off'; }
+// טלפון → ספרות בלבד בפורמט בינלאומי (972501234567), או '' אם אינו נראה כמספר תקין. מקומי ישראלי (050-1234567 / 501234567) מומר ל-972
+function waPhone_(raw) {
+  var t = String(raw == null ? '' : raw).trim();
+  if (!t) return '';
+  var plus = t.charAt(0) === '+', d = t.replace(/\D/g, '');
+  if (!d) return '';
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  else if (!plus && d.charAt(0) === '0') d = '972' + d.slice(1);
+  else if (!plus && d.length === 9 && d.charAt(0) === '5') d = '972' + d;
+  if (d.length < 11 || d.length > 15) return '';
+  if (d.indexOf('972') === 0 && d.length !== 12 && d.length !== 11) return '';
+  return d;
+}
+function waMask_(phone) { var d = String(phone || ''); return d ? '***' + d.slice(-3) : ''; }
+// פרמטר בתבנית וואטסאפ: בלי שורות חדשות / טאבים / רווחים כפולים (דרישת Meta), ולא ריק
+function waText_(t) { return String(t == null ? '' : t).replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 500) || '-'; }
+function waSend_(phone, kind, params) {
+  var pr = props_(), tok = pr.getProperty('WA_TOKEN'), pid = pr.getProperty('WA_PHONE_ID'), tpl = (CFG.WA_TEMPLATES || {})[kind];
+  if (!tok || !pid || !tpl || !phone) return { ok: false, error: 'not_configured' };
+  var payload = { messaging_product: 'whatsapp', to: String(phone), type: 'template', template: { name: tpl, language: { code: CFG.WA_LANG }, components: [{ type: 'body', parameters: (params || []).map(function (x) { return { type: 'text', text: waText_(x) }; }) }] } };
+  try {
+    var res = UrlFetchApp.fetch('https://graph.facebook.com/' + CFG.WA_API_VERSION + '/' + encodeURIComponent(pid) + '/messages',
+      { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + tok }, payload: JSON.stringify(payload) });
+    var code = res.getResponseCode();
+    return (code >= 200 && code < 300) ? { ok: true } : { ok: false, error: 'wa_http_' + code };
+  } catch (e) { return { ok: false, error: 'wa_fetch' }; }
+}
+// שליחה למטיס לפי מצב המערכת: off/test = לא שולחים. מי שאין לו טלפון, או שביטל וואטסאפ — לא שולחים
+function waSendUser_(u, kind, params) {
+  var mode = waMode_();
+  if (mode !== 'live') return { ok: false, skipped: mode };
+  if (!u || !u.phone) return { ok: false, skipped: 'no_phone' };
+  if (u.waOff) return { ok: false, skipped: 'opt_out' };
+  return waSend_(u.phone, kind, params);
+}
+// בדיקת חיבור: מריצים פעם אחת ידנית מעורך הסקריפט (אחרי שהוגדרו WA_TOKEN, WA_PHONE_ID, WA_TEST_TO). שולחת הודעה אחת, למספר הבדיקה בלבד
+function waTest() {
+  var to = waPhone_(props_().getProperty('WA_TEST_TO'));
+  if (!to) { Logger.log('חסר WA_TEST_TO תקין ב-Script Properties'); return { ok: false, error: 'no_test_number' }; }
+  var r = waSend_(to, 'welcome', ['בדיקה', fmtDate_(now_() + 365 * 86400000), CFG.APP_URL]);
+  Logger.log('waTest ' + JSON.stringify(r));
+  return r;
+}
+// ----- מיילים למטיס: אותו נוסח כמו בהודעות הקיימות (subscriptionMail_), כפתור אחד, ובלי כתובת המשרד בגוף -----
+function pilotHello_(u) { var first = String(u && u.displayName || '').trim(); return first ? 'שלום ' + first + ',' : 'שלום,'; }
+function pilotMail_(u, subject, lines, btnLabel, btnUrl) {
+  var url = safeHttpsUrl_(btnUrl), head = lines.join('\n');
+  var button = url ? '<div style="text-align:right;margin:12px 0"><a href="' + escapeHtml_(url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></div>' : '<br>';
+  return { to: u.email, name: CFG.SENDER_NAME, replyTo: orgAddr_() || '', subject: subject,
+    body: head + (url ? '\n\n' + btnLabel + ': ' + url : ''), htmlBody: rtlWrap_(htmlLines_(head) + button) };
+}
+var RESP_LINE_ = 'ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס.';
+// הגישה נסגרה: איך מחדשים, במדויק כפי שהמערכת עובדת (אחרי הרכישה נדרשת פעולה אחת של המטיס)
+function endedMail_(u, name, until) {
+  var url = renewUrl_(u);
+  return pilotMail_(u, 'תקופת הרישום שלך לבקשות טיסה הסתיימה', [pilotHello_(u), '',
+    'תקופת הרישום שלך כמטיס תחת המפעיל האווירי של הארגון הישראלי לרחפנים (שם משתמש: ' + name + ') הסתיימה ב-' + fmtDate_(until) + ', ולכן הגישה למערכת בקשות הטיסה נסגרה.', '',
+    'איך מחדשים:', '1. רוכשים את הכרטיס באתר.', '2. נכנסים לדף בקשות הטיסה ולוחצים על "הרשמה / חידוש מנוי".', '3. מקלידים את כתובת המייל שבה קניתם את הכרטיס.', '',
+    'הגישה נפתחת מיד אחרי החידוש, והתקופה החדשה נספרת מיום הרכישה.', '', 'צוות הארגון הישראלי לרחפנים'], 'לרכישת הכרטיס', url);
+}
+// הודעת ברוכים הבאים אחרי הרשמה/חידוש — בוואטסאפ בלבד (במייל המטיס כבר קיבל את קוד ההרשמה והוא בתוך המערכת). כשל לעולם לא מכשיל את ההרשמה
+function welcomeNotify_(name, u) {
+  try { waSendUser_(u, 'welcome', [String(u.displayName || '').trim() || 'מטיס', fmtDate_(u.until), CFG.APP_URL]); } catch (e) { Logger.log('welcome wa failed'); }
 }
 // בדיקה יומית (טריגר): תזכורות חודש ו-3 ימים לפני הסיום, וחסימת חשבון שהזמנתו בוטלה. להתקנה — להריץ פעם אחת installTrigger().
 // נעילת הסקריפט הגלובלית (שאותה לוקח כל doPost) אינה מוחזקת בזמן קריאות רשת: עד 200 שאילתות Wix ומאות מיילים הן דקות, ובהן כל מטיס היה מקבל "השרת עסוק".
@@ -613,10 +713,23 @@ function dailyCheck() {
       var step = u.blocked ? '' : reminderStep_(u, now);
       if (step) {
         try {
-          var days = Math.ceil((u.until - now) / 86400000), rem = u.reminded || {}, m = subscriptionMail_(u, job.name, days, u.until);
-          MailApp.sendEmail({ to: u.email, subject: m.subject, body: m.body, name: CFG.SENDER_NAME, replyTo: orgA || '' });
+          var days = Math.ceil((u.until - now) / 86400000), rem = u.reminded || {};
+          if (step === 'end') {
+            var em = endedMail_(u, job.name, u.until);
+            MailApp.sendEmail({ to: em.to, subject: em.subject, body: em.body, htmlBody: em.htmlBody, name: em.name, replyTo: em.replyTo });
+          } else {
+            var m = subscriptionMail_(u, job.name, days, u.until);
+            MailApp.sendEmail({ to: u.email, subject: m.subject, body: m.body, name: CFG.SENDER_NAME, replyTo: orgA || '' });
+          }
           rem[step] = now; if (step === 'd3') rem.d30 = rem.d30 || now;
           u.reminded = rem; changed = true; stat.reminded++;
+          // וואטסאפ — פעם אחת לכל שלב, ובנפרד מהמייל: כשל בו לא מבטל את המייל ולא נספר כתזכורת שלא נשלחה
+          if (!rem['w' + step]) {
+            var first = String(u.displayName || '').trim() || 'מטיס', wr = step === 'end'
+              ? waSendUser_(u, 'ended', [first, fmtDate_(u.until), renewUrl_(u)])
+              : waSendUser_(u, 'remind', [first, fmtDate_(u.until), String(days), renewUrl_(u)]);
+            if (wr.ok) { rem['w' + step] = now; stat.wa = (stat.wa || 0) + 1; } else if (!wr.skipped) stat.waErrors = (stat.waErrors || 0) + 1;
+          }
         } catch (e) { stat.errors++; }
       }
       if (changed) putUser_(job.name, u);
@@ -625,11 +738,12 @@ function dailyCheck() {
   Logger.log('dailyCheck ' + JSON.stringify(stat));
   return stat;
 }
-// איזו תזכורת מגיעה למשתמש עכשיו ('d30' / 'd3'), או '' — יש כתובת מאומתת, המנוי לא הסתיים, החשבון פעיל והתזכורת הזו (או המאוחרת ממנה) עוד לא נשלחה
+// איזו הודעה מגיעה למשתמש עכשיו: 'd30' / 'd3' (לפני הסיום), 'end' (פעם אחת אחרי שהסתיים, בתוך ENDED_NOTICE_DAYS ימים), או '' — יש כתובת מאומתת, החשבון פעיל וההודעה הזו (או המאוחרת ממנה) עוד לא נשלחה
 function reminderStep_(u, now) {
   if (!u || !u.email || !u.until || u.blocked) return '';
-  var days = Math.ceil((u.until - now) / 86400000), rem = u.reminded || {};
-  if (days < 0) return '';
+  var rem = u.reminded || {};
+  if (Number(u.until) < now) return (!rem.end && now - Number(u.until) <= CFG.ENDED_NOTICE_DAYS * 86400000) ? 'end' : '';
+  var days = Math.ceil((u.until - now) / 86400000);
   var step = days <= CFG.REMIND_DAYS[1] ? 'd3' : days <= CFG.REMIND_DAYS[0] ? 'd30' : '';
   return (step && !rem[step] && !(step === 'd30' && rem.d3)) ? step : '';
 }
@@ -740,7 +854,7 @@ var ACTIONS = {
     var good = !!u && safeEq_(hashPass_(u.salt, String(r.pass || '')), u.hash);
     if (!good) { noteFail_(fk); return { ok: false, error: 'bad_login' }; }
     if (u.blocked) return { ok: false, error: 'blocked' };
-    if (u.until && Number(u.until) < now_()) { clearFails_(fk); return { ok: false, error: 'sub_expired', until: u.until, renewUrl: CFG.RENEW_URL }; }
+    if (u.until && Number(u.until) < now_()) { clearFails_(fk); return { ok: false, error: 'sub_expired', until: u.until, renewUrl: renewUrl_(u) }; }
     clearFails_(fk);
     u.lastLogin = now_(); putUser_(name, u);
     return loginOk_(name, u);
@@ -748,7 +862,7 @@ var ACTIONS = {
 
   me: function (r) {
     var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
-    var out = withMailInfo_({ ok: true, user: a.name, role: a.user.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: a.user.until || null, renewUrl: CFG.RENEW_URL }, a.user);
+    var out = withMailInfo_({ ok: true, user: a.name, role: a.user.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: a.user.until || null, renewUrl: renewUrl_(a.user), phone: waMask_(a.user.phone), wa: !a.user.waOff }, a.user);
     if (a.user.role === 'admin') out.mailQuotaLeft = mailQuotaLeft_();      // מכסת המייל היומית שנותרה (נמענים): למנהל בלבד; null = לא ידוע
     return out;
   },
@@ -909,6 +1023,20 @@ var ACTIONS = {
   //  1. מכסה לכתובת (REG_PER_EMAIL_HOUR) — נספרת בכל בקשה תקינה, גם בלי כרטיס (ספירה רק של מיילים שנשלחו הייתה מגלה בעלי כרטיס).
   //  2. מכסת המייל היומית של גוגל (עם רזרבה למשרד נוטאם) · 3. תקציב מיילי ההרשמה הכללי (נספר רק על מיילים שיצאו) · 4. שאילתות Wix (REG_WIX_PER_HOUR) — כולן כלליות.
   // בקשות זבל לכתובות שרירותיות אינן צורכות את תקציב המיילים, ולכן אינן חוסמות מטיס אמיתי; הן צורכות רק שאילתות Wix (מאות בשעה).
+  // מטיס: טלפון לוואטסאפ (ברירת מחדל נלקח מכרטיס ה-Wix) וביטול/חידוש וואטסאפ. phone ריק = מוחקים. מחזיר טלפון מוסתר בלבד
+  setPhone: function (r) {
+    var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
+    var u = a.user;
+    if (r.phone !== undefined) {
+      var raw = String(r.phone == null ? '' : r.phone).trim(), ph = waPhone_(raw);
+      if (raw && !ph) return { ok: false, error: 'bad_phone' };
+      if (ph) u.phone = ph; else delete u.phone;
+    }
+    if (r.wa !== undefined) { if (r.wa) delete u.waOff; else u.waOff = 1; }
+    putUser_(a.name, u);
+    return { ok: true, phone: waMask_(u.phone), wa: !u.waOff };
+  },
+
   regStart: function (r) {
     var email = normEmail_(r.email);
     if (!email) return { ok: false, error: 'bad_email' };
@@ -989,9 +1117,10 @@ var ACTIONS = {
     if (eu && eu.user) {                                              // חידוש
       var u = eu.user, nu = applyOrders_(u.until, fresh);
       if (nu <= t) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
-      u.until = nu; u.orders = (u.orders || []).concat(fresh.map(function (o) { return o.orderNumber; })); u.reminded = {}; u.renewed = t;
+      u.until = nu; noteOrders_(u, fresh); u.reminded = {}; u.renewed = t;
       fresh.forEach(function (o) { props_().setProperty(orderKey_(o.orderNumber), eu.name); });
       putUser_(eu.name, u); props_().deleteProperty(rk);
+      welcomeNotify_(eu.name, u);
       return { ok: true, renewed: true, until: nu };
     }
     var name = String(r.user || '').trim(), pass = String(r.pass || '');
@@ -1001,11 +1130,13 @@ var ACTIONS = {
     if (getUser_(name)) return { ok: false, error: 'exists' };
     var until = applyOrders_(0, fresh);
     if (until <= t) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
-    var salt = randHex_(24), nu2 = { role: 'user', org: false, blocked: false, tv: t, salt: salt, hash: hashPass_(salt, pass), created: t, changed: t, source: 'ticket', email: email, displayName: fresh[0].name || '', until: until, orders: fresh.map(function (o) { return o.orderNumber; }), reminded: {}, lastLogin: t };
+    var salt = randHex_(24), nu2 = { role: 'user', org: false, blocked: false, tv: t, salt: salt, hash: hashPass_(salt, pass), created: t, changed: t, source: 'ticket', email: email, displayName: fresh[0].name || '', until: until, orders: [], reminded: {}, lastLogin: t };
+    noteOrders_(nu2, fresh);
     putUser_(name, nu2);
     props_().setProperty(emailKey_(email), name);
     fresh.forEach(function (o) { props_().setProperty(orderKey_(o.orderNumber), name); });
     props_().deleteProperty(rk);
+    welcomeNotify_(name, nu2);
     return loginOk_(name, nu2);
   },
 
@@ -1717,7 +1848,7 @@ function openRequests_(log, user, t) {
 
 function loginOk_(name, u) {
   var t = makeToken_(name, u);
-  return withMailInfo_({ ok: true, token: t.token, exp: t.exp, user: name, role: u.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: u.until || null, renewUrl: CFG.RENEW_URL }, u);
+  return withMailInfo_({ ok: true, token: t.token, exp: t.exp, user: name, role: u.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: u.until || null, renewUrl: renewUrl_(u) }, u);
 }
 function admin_(r) {
   var a = auth_(r.token);

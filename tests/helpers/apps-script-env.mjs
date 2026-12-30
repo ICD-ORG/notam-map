@@ -23,8 +23,14 @@ export function makeEnv() {
   // Wix מדומה (Events orders): env.wix.orders = [{orderNumber,status,created,email,firstName,memberId,tickets,eventId}], נבדקים הכותרות והסינון כמו ב-API האמיתי
   const wix = { orders: [], calls: [], eventId: "fbcb2cc1-4dc7-4545-b9d5-08febf9f8153", siteId: "29dca6d8-08d4-4679-a6e5-c5f4f3317d90" };
   const triggers = [];
+  // וואטסאפ מדומה (Meta Cloud API): env.wa.calls = הקריאות (נתיב, כותרות, גוף), env.wa.code = קוד התשובה (200 = נשלח). לא נספר ב-env.wix.calls
+  const wa = { calls: [], code: 200 };
   const fetchApp = (url, opts) => {
     const u = new URL(url), q = u.searchParams, headers = (opts && opts.headers) || {};
+    if (u.host === "graph.facebook.com") {
+      wa.calls.push({ path: u.pathname, headers, body: JSON.parse((opts && opts.payload) || "{}") });
+      return { getResponseCode: () => wa.code, getContentText: () => (wa.code === 200 ? '{"messages":[{"id":"wamid.X"}]}' : "err") };
+    }
     wix.calls.push({ path: u.pathname, search: u.search, headers });
     if (lock.cur) lock.cur.fetches++;
     if (hooks.beforeFetch) hooks.beforeFetch(u);
@@ -32,13 +38,13 @@ export function makeEnv() {
     if (fail.wix) return reply(fail.wix, "boom");
     if (u.host !== "www.wixapis.com" || u.pathname !== "/events/v1/orders") return reply(404, "nf");
     if (!headers.Authorization || headers["wix-site-id"] !== wix.siteId) return reply(401, "unauthorized");
-    let list = wix.orders.filter(o => (o.eventId || wix.eventId) === q.get("eventId"));
+    let list = wix.orders.filter(o => q.getAll("eventId").includes(o.eventId || wix.eventId));   // eventId חוזר בשאילתה (כמו ב-API האמיתי)
     const st = q.getAll("status"); if (st.length) list = list.filter(o => st.includes(o.status));
     if (q.get("orderNumber")) list = list.filter(o => o.orderNumber === q.get("orderNumber"));
     const sp = (q.get("searchPhrase") || "").toLowerCase();   // חיפוש חלקי (כמו Wix): הקוד חייב להשוות שוויון בעצמו
     if (sp) list = list.filter(o => [o.email, o.firstName, o.orderNumber].some(x => String(x || "").toLowerCase().includes(sp)) || (o.tickets || []).some(t => String((t.guestDetails || {}).email || "").toLowerCase().includes(sp)));
     const off = Number(q.get("offset") || 0), lim = Math.min(100, Number(q.get("limit") || 100));
-    const page = list.slice(off, off + lim).map(o => { const c = { ...o }; delete c.eventId; return c; });
+    const page = list.slice(off, off + lim).map(o => { return { ...o, eventId: o.eventId || wix.eventId }; });   // התשובה האמיתית כוללת את eventId
     return reply(200, { total: list.length, offset: off, limit: lim, orders: page, facets: {} });
   };
   const toBuf = v => Array.isArray(v) ? Buffer.from(v.map(x => x & 0xff)) : Buffer.from(String(v), "utf8");
@@ -135,7 +141,7 @@ const driveCalls = { n: 0, by: {}, iter: 0, reset() { this.n = 0; this.by = {}; 
   vm.runInContext(SRC, sandbox, { filename: "Code.gs" });
   vm.runInContext("CFG.ROOT_FOLDER_ID = '" + ROOT_ID + "'", sandbox);   // בבדיקות התיקייה הראשית היא ההדמיה
   const call = (obj) => JSON.parse(vm.runInContext("doPost", sandbox)({ postData: { contents: JSON.stringify(obj) } }).text);
-  return { sandbox, call, props, logs, folders, mails, hooks, fail, wix, triggers, mailQuota, lock, driveCalls, now: () => clock, advance: ms => { clock += ms; },
+  return { sandbox, call, props, logs, folders, mails, hooks, fail, wix, wa, triggers, mailQuota, lock, driveCalls, now: () => clock, advance: ms => { clock += ms; },
     run: name => vm.runInContext(name + "()", sandbox), doGet: () => JSON.parse(vm.runInContext("doGet", sandbox)().text) };
 }
 

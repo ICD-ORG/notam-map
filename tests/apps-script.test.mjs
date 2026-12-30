@@ -850,7 +850,8 @@ test("תזכורות: חודש לפני (פעם אחת), 3 ימים לפני (פ
   assert.equal(env.run("dailyCheck").reminded, 1);
   ms = mailsBefore(); assert.equal(ms.length, 2); assert.match(ms[1].subject, /תזכורת: .*מסתיים בעוד 3 ימים/); assert.match(ms[1].body, /bqst-yswry-tysh/);
   assert.equal(env.run("dailyCheck").reminded, 0);
-  env.advance(5 * DAY);                                          // אחרי הסיום: אין מייל נוסף
+  env.advance(5 * DAY);                                          // אחרי הסיום: הודעת "הסתיים" פעם אחת (המנוי עצמו נבדק בבדיקה הייעודית), ולא שוב
+  assert.equal(env.run("dailyCheck").reminded, 1); assert.match(env.mails[env.mails.length - 1].subject, /הסתיימה/);
   assert.equal(env.run("dailyCheck").reminded, 0);
 });
 
