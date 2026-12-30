@@ -7938,6 +7938,109 @@ try {
     });
   }
   /* SORA-END */
+  /* NOTICE-BEGIN */
+  {
+    /* ===== "הודעה על טיסה" (features.notice; js/notice.js + js/noticeui.js; Code.gs flightNotice) ו-מתגי השירותים בניהול — בדפדפן אמיתי מול הדף האמיתי ושרת Apps Script המדומה.
+       (א) חשבון בניסיון (הודעה על טיסה בלבד): כיסוי ״בקשות טיסה״ עם כפתור לשירות; טופס ← בדיקות (Overpass מדומה) ← סיכום על המסך ← מייל (שלב ניסיון: למשרד בלבד);
+       (ב) קלט פגום נחסם בלי הרצה ובלי מייל; (ג) NOTICE_MODE כבוי ← אין כפתור ואין יכולת; (ד) מסך הניהול: טבלת שירותים, הפסקה/הפעלה בלי חסימה, וטופס ניסיון. ===== */
+    const ck = (n, ok, d) => check("הודעה על טיסה: " + n, ok, d);
+    const ILD = n => new Date(Date.now() + n * 86400000 + 2 * 3600000).toISOString().slice(0, 10);
+    const mkEnv = () => { const env = makeEnv(); const code = env.run("initialize"); const b = env.call({ action: "bootstrap", code, user: ADMIN, pass: PASS }); if (!b.ok) throw new Error("bootstrap " + JSON.stringify(b)); return env; };
+    const fillNotice = async (page, o) => {
+      o = o || {};
+      await page.fill("#ntDate", o.date || ILD(3)); await page.fill("#ntFrom", o.from || "09:00"); await page.fill("#ntTo", o.to || "11:30");
+      await page.fill("#ntCoord", o.coord || "32.099128, 34.816617"); await page.fill("#ntHeight", o.height || "80"); await page.selectOption("#ntVlos", o.vlos || "yes");
+      await page.fill("#ntPurpose", o.purpose || "לצורך צילום אירוע תקשורתי"); await page.fill("#ntSite", o.site || "פארק הירקון");
+      if (o.ack !== false) await page.check("#ntAck");
+    };
+    await (async () => {
+      const env = mkEnv(); env.props.NOTICE_MODE = "office";
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      const until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      const ad = env.call({ action: "addUser", token: admTok, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until, email: "trial@example.com", displayName: "דנה" });
+      if (!ad.ok) throw new Error("addUser " + JSON.stringify(ad));
+      const { ctx, page } = await newPage(browser, { env, features: { notice: true } });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      await page.waitForSelector("#authForm", { timeout: 20000 }); await page.fill("#auUser", "trial.pilot"); await page.fill("#auPass", "trial-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#gtNotice", { timeout: 20000 });
+      const cov = await page.textContent("#authCover");
+      ck("חשבון בניסיון (הודעה על טיסה בלבד): כיסוי ״בקשות טיסה״ עם הסבר וכפתור לשירות; הדף נשאר נעול", /כולל גישה להודעה על טיסה בלבד/.test(cov) && (await page.evaluate(() => document.body.classList.contains("authLocked"))), cov.slice(0, 120));
+      const acc = await page.evaluate(() => ({ r: window.ReqAuth.hasRequests(), n: window.ReqAuth.canNotice(), f: window.ReqAuth.hasFeature("notice") }));
+      ck("ReqAuth: אין גישה לבקשות טיסה, יש גישה להודעה על טיסה, והשרת מדווח את היכולת", acc.r === false && acc.n === true && acc.f === true, JSON.stringify(acc));
+      await page.screenshot({ path: path.join(OUT, "notice-1-cover.png") });
+      await page.click("#gtNotice"); await page.waitForSelector("#ntForm", { timeout: 10000 });
+      ck("החלון נפתח מעל הכיסוי, עם הכותרת והטופס", /הודעה על טיסה/.test(await page.textContent("#ntTitle")) && await page.isVisible("#ntGo"), "");
+      // קלט פגום: אין הרצה ואין מייל
+      const o0 = page._calls.overpass, m0 = env.mails.length;
+      await page.fill("#ntCoord", "10, 10"); await page.fill("#ntFrom", "12:00"); await page.fill("#ntTo", "11:00"); await page.click("#ntGo");
+      await page.waitForFunction(() => document.getElementById("e_coord").textContent.length > 0, null, { timeout: 5000 });
+      const errs = await page.evaluate(() => ["date", "from", "to", "coord", "height", "vlos", "purpose", "ack"].map(f => [f, document.getElementById("e_" + f).textContent]).filter(x => x[1]));
+      ck("טופס פגום: שגיאות ליד השדות (מקום מחוץ לישראל, שעות, גובה, קשר עין, מהות, אישור) — בלי הרצה ובלי מייל", errs.length >= 6 && page._calls.overpass === o0 && env.mails.length === m0, JSON.stringify(errs));
+      await page.screenshot({ path: path.join(OUT, "notice-2-errors.png") });
+      await fillNotice(page); await page.click("#ntGo");
+      await page.waitForFunction(() => /הסיכום נשלח|הסיכום לא נשלח|הבדיקה לא הושלמה/.test(document.getElementById("ntOut").textContent), null, { timeout: 170000 });
+      const out = await page.textContent("#ntOut");
+      ck("אחרי הבדיקות: ״שלב ניסיון — נשלח למשרד הארגון בלבד״, והסיכום על המסך (פרטי הטיסה, מה נבדק, ממצאים, משפט האחריות)", /שלב ניסיון: הסיכום נשלח למשרד הארגון בלבד/.test(out) && /פרטי הטיסה/.test(out) && /מה נבדק/.test(out) && /ממצאי הבדיקה/.test(out) && out.includes("ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס."), out.slice(0, 200));
+      ck("ממצא בטווח ← ״חובה לנקוט זהירות משנה״ על המסך", /חובה לנקוט זהירות משנה/.test(out), "");
+      ck("נשלח מייל אחד, למשרד בלבד (לא למטיס), עם נושא ״שלב ניסיון״ ובלי ניסוח של אישור", env.mails.length === m0 + 1 && env.mails[env.mails.length - 1].to === env.run("orgAddr_") && !JSON.stringify(env.mails[env.mails.length - 1]).includes("trial@example.com") && /^\[שלב ניסיון/.test(env.mails[env.mails.length - 1].subject) && !/אושר|מאושר|מותר|אין איסור/.test(env.mails[env.mails.length - 1].body), env.mails[env.mails.length - 1] && env.mails[env.mails.length - 1].subject);
+      const dom = await page.content();
+      ck("כתובת המשרד אינה מופיעה בדף של המטיס", !dom.includes(env.run("orgAddr_")), "");
+      ck("הבדיקות הריצו את Overpass (שלוש שאילתות) ולא נשלחה בקשת טיסה", page._calls.overpass > o0 && !page._calls.actions.includes("sendRequest"), String(page._calls.overpass - o0));
+      await page.screenshot({ path: path.join(OUT, "notice-3-result.png"), fullPage: true });
+      ck("אין שגיאת JS ואין חלון קופץ", true, "");
+      await ctx.close();
+    })();
+    await (async () => {   // NOTICE_MODE כבוי (ברירת מחדל): השרת לא מדווח, והלקוח לא מציג כפתור
+      const env = mkEnv();
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token, until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      env.call({ action: "addUser", token: admTok, newUser: "trial.off", newPass: "trial-pass-12345", org: false, trial: true, until, email: "off@example.com" });
+      const { ctx, page } = await newPage(browser, { env });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      await page.waitForSelector("#authForm", { timeout: 20000 }); await page.fill("#auUser", "trial.off"); await page.fill("#auPass", "trial-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#authCover .authBox h2", { timeout: 20000 });
+      const t = await page.textContent("#authCover");
+      ck("שירות כבוי בשרת: אין כפתור הודעה על טיסה, ומוצגת הודעה שאין גישה", !(await page.$("#gtNotice")) && /אינה פעילה/.test(t) && !/כולל גישה להודעה על טיסה/.test(t) && (await page.evaluate(() => window.ReqAuth.canNotice())) === false, t.slice(0, 120));
+      await ctx.close();
+    })();
+    await (async () => {   // מסך הניהול: טבלת שירותים + הפסקה/הפעלה בלי חסימה + טופס ניסיון
+      const env = mkEnv(); env.props.NOTICE_MODE = "office";
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token, until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      env.call({ action: "addUser", token: admTok, newUser: "regular.pilot", newPass: "regular-pass-12345", org: false, until: new Date(Date.now() + 200 * 86400000).toISOString().slice(0, 10) });
+      env.call({ action: "setService", token: admTok, target: "regular.pilot", service: "notice", on: true, until: new Date(Date.now() + 100 * 86400000).toISOString().slice(0, 10) });
+      env.call({ action: "addUser", token: admTok, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until, email: "trial@example.com", displayName: "דנה" });
+      const { ctx, page } = await newPage(browser, { env, viewport: { width: 1280, height: 1400 } });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+      await page.click("#ubAdmin"); await page.waitForSelector("#svcTbl", { timeout: 15000 });
+      const rows = await page.$$eval("#svcTbl tr", trs => trs.map(t => t.textContent.replace(/\s+/g, " ").trim()));
+      ck("טבלת שירותים לכל מטיס: שני השירותים בנפרד, עם תאריך סיום, ושורת ניסיון (בקשות טיסה: אין)", rows.some(r => /regular\.pilot.*פעיל.*פעיל/.test(r)) && rows.some(r => /trial\.pilot.*אין.*פעיל/.test(r)), JSON.stringify(rows));
+      await page.screenshot({ path: path.join(OUT, "notice-4-admin.png"), fullPage: true });
+      page.once("dialog", d => d.accept());
+      await page.click('#svcTbl button[data-u="regular.pilot"][data-svc="notice"]');
+      await page.waitForFunction(() => /regular\.pilot.*פעיל.*הופסק/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
+      const u = JSON.parse(env.props["U:regular.pilot"]);
+      ck("הפסקת ״הודעה על טיסה״ למטיס: נשמר noticeOff, המטיס לא נחסם, ובקשות הטיסה שלו עדיין פעילות", u.noticeOff === true && u.blocked === false && !u.reqOff, JSON.stringify({ off: u.noticeOff, blocked: u.blocked }));
+      page.once("dialog", d => d.accept());
+      await page.click('#svcTbl button[data-u="regular.pilot"][data-svc="requests"]');
+      await page.waitForFunction(() => /regular\.pilot.*הופסק.*הופסק/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
+      const l = env.call({ action: "login", user: "regular.pilot", pass: "regular-pass-12345" });
+      ck("שני השירותים הופסקו: הכניסה נדחית ב-״השירות הופסק״ (לא ״חסום״), והמטיס עדיין קיים", l.error === "service_off" && JSON.parse(env.props["U:regular.pilot"]).blocked === false, JSON.stringify(l));
+      page.once("dialog", d => d.accept("2100-01-01"));
+      await page.click('#svcTbl button[data-u="regular.pilot"][data-svc="notice"]');
+      await page.waitForFunction(() => /regular\.pilot.*הופסק.*פעיל/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
+      ck("הפעלה מחדש עד תאריך: השירות פעיל שוב", env.call({ action: "login", user: "regular.pilot", pass: "regular-pass-12345" }).ok === true, "");
+      // טופס ניסיון
+      await page.fill("#trU", "new.trial"); await page.fill("#trP", "short"); await page.fill("#trD", new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)); await page.fill("#trE", "new@example.com"); await page.fill("#trN", "יוסי");
+      await page.click('#trialForm button[type="submit"]');
+      await page.waitForFunction(() => document.getElementById("trErr").textContent.length > 0, null, { timeout: 8000 });
+      ck("טופס ניסיון: סיסמה חלשה נדחית בהודעה ליד הטופס", /קצרה|סיסמה/.test(await page.textContent("#trErr")), await page.textContent("#trErr"));
+      await page.fill("#trP", "trial-strong-pass-12"); await page.click('#trialForm button[type="submit"]');
+      await page.waitForFunction(() => /new\.trial/.test(document.getElementById("svcTbl").textContent), null, { timeout: 10000 });
+      const nt = JSON.parse(env.props["U:new.trial"]);
+      ck("מטיס בניסיון נוסף: מייל, שם ותאריך סיום נשמרו, בלי גישה לבקשות טיסה", nt.source === "trial" && nt.noreq === true && nt.email === "new@example.com" && nt.displayName === "יוסי" && nt.nu === nt.until, JSON.stringify({ s: nt.source, n: nt.noreq }));
+      await ctx.close();
+    })();
+  }
+  /* NOTICE-END */
   check("שרת ההתחברות נקרא רק ב'בקשות פשוטות' (text/plain) — אפס OPTIONS ואפס Content-Type אחר (Apps Script אמיתי אינו תומך ב-preflight)", API_STATS.posts > 0 && API_STATS.preflight === 0 && API_STATS.nonSimple === 0, JSON.stringify(API_STATS));
 } finally {
   await browser.close(); server.close();

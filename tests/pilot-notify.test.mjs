@@ -312,3 +312,107 @@ test("הגישה הסתיימה: לא נשלח למי שהסתיים מזמן, �
   assert.ok(env.call({ action: "regFinish", email: MAIL, code: codeOf(env) }).renewed);
   assert.deepEqual(JSON.parse(JSON.stringify(rec(env).reminded)), {}, "חידוש מאפס את סימוני ההודעות");
 });
+
+/* ===== הודעה על טיסה (flightNotice) ===== */
+const orgOf = env => run(env, "orgAddr_()");
+const ilDay = (env, plus = 3) => new Date(env.now() + plus * DAY + 2 * 3600000).toISOString().slice(0, 10);
+const noticeBody = (env, over = {}) => ({
+  notice: { date: ilDay(env), from: "09:00", to: "11:30", lat: 32.0853, lon: 34.7818, radius: 100, height: 80, vlos: true, aircraft: ["DJI Mavic 4 Pro"], purpose: "צילום", site: "פארק", name: "דנה", phone: "050-1234567", ...(over.notice || {}) },
+  summary: { sections: [{ h: "פרטי הטיסה", lines: [{ k: "info", t: "תאריך ושעות: בדיקה" }] }, { h: "ממצאי הבדיקה", lines: [{ k: "warn", t: "נוטמים: 1" }, { k: "ok", t: "לא נמצאו אזורי איסור או הגבלה בטווח הבדיקה" }] }], caution: ["יש 1 נוטמים בטווח הבדיקה"], checked: "30.12.2026 10:00", notams: "30.12.2026 08:00", ...(over.summary || {}) }
+});
+const noticePilot = (env, ev = EV.pub) => { order(env, { eventId: ev, tickets: ticketWithPhone("050-1234567") }); const r = register(env); assert.ok(r.ok, JSON.stringify(r)); env.mails.length = 0; return r; };
+const fn = (env, token, over) => env.call({ action: "flightNotice", token, ...noticeBody(env, over) });
+
+test("הודעה על טיסה: כבויה כברירת מחדל — נדחית, ולא מדווחת ללקוח כיכולת", () => {
+  const { env } = setup(); const r = noticePilot(env);
+  assert.equal(fn(env, r.token).error, "notice_off"); assert.equal(env.mails.length, 0);
+  assert.ok(!env.call({ action: "me", token: r.token }).features.includes("notice"));
+  env.props.NOTICE_MODE = "office"; assert.ok(env.call({ action: "me", token: r.token }).features.includes("notice"));
+  env.props.NOTICE_MODE = "bogus"; assert.equal(run(env, "noticeMode_()"), "off", "ערך לא מוכר = כבוי");
+});
+
+test("הודעה על טיסה, שלב ניסיון (office): המייל נשלח למשרד בלבד — לא למטיס, וכתובת המשרד לא חוזרת ללקוח", () => {
+  const { env } = setup(); const r = noticePilot(env); env.props.NOTICE_MODE = "office";
+  const res = fn(env, r.token); assert.deepEqual(JSON.parse(JSON.stringify(res)), { ok: true, mode: "office", wa: false });
+  assert.equal(env.mails.length, 1); const m = env.mails[0];
+  assert.equal(m.to, orgOf(env)); assert.ok(!m.bcc && !m.cc); assert.ok(!JSON.stringify(m).includes(MAIL), "המטיס לא בנמענים");
+  assert.match(m.subject, /^\[שלב ניסיון — למשרד בלבד\] סיכום הודעה על טיסה — \d{2}\.\d{2}\.\d{4} — פארק$/);
+  assert.match(m.body, /שלב ניסיון: זהו הסיכום שיישלח למטיס \(dana\.pilot\)/);
+  assert.ok(!JSON.stringify(res).includes(orgOf(env)), "התשובה ללקוח בלי כתובת המשרד");
+  assert.equal(env.wa.calls.length, 0, "בשלב ניסיון אין וואטסאפ");
+});
+
+test("הודעה על טיסה, חי: המייל למטיס, עם עותק סמוי (BCC) למשרד, והשולח/תשובות לכתובת התמיכה הציבורית — ובגוף ״זהירות משנה״ ומשפט האחריות", () => {
+  const { env } = setup(); const r = noticePilot(env); env.props.NOTICE_MODE = "live"; waOn(env); env.wa.calls.length = 0;
+  const res = fn(env, r.token); assert.deepEqual(JSON.parse(JSON.stringify(res)), { ok: true, mode: "live", wa: true });
+  const m = env.mails[0]; assert.equal(m.to, MAIL); assert.equal(m.bcc, orgOf(env)); assert.ok(!m.cc, "בלי עותק גלוי");
+  assert.equal(m.replyTo, run(env, "normEmail_(CFG.SUPPORT_EMAIL)")); assert.notEqual(m.replyTo, orgOf(env));
+  assert.ok(!m.body.includes(orgOf(env)) && !m.htmlBody.includes(orgOf(env)), "כתובת המשרד לא בגוף");
+  assert.match(m.body, /⚠ חובה לנקוט זהירות משנה/); assert.match(m.body, /ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס\./);
+  assert.match(m.body, /שלום דנה/); assert.match(m.body, /• ⚠ נוטמים: 1/); assert.match(m.body, /• ✔ לא נמצאו אזורי איסור/);
+  assert.ok(!/אושר|מותר|אין איסור|מאושר/.test(m.body), "בלי ניסוח של אישור");
+  assert.equal(env.wa.calls.length, 1); assert.equal(env.wa.calls[0].body.template.name, "icd_flight_summary");
+  assert.equal(env.wa.calls[0].body.template.components[0].parameters.length, 2);
+  assert.equal(rec(env).lastNotice > 0, true);
+});
+
+test("הודעה על טיסה: בלי ממצאים אין רצועת ״זהירות משנה״", () => {
+  const { env } = setup(); const r = noticePilot(env); env.props.NOTICE_MODE = "live";
+  assert.ok(fn(env, r.token, { summary: { caution: [] } }).ok); assert.ok(!/זהירות משנה/.test(env.mails[0].body));
+});
+
+test("הודעה על טיסה: רק מי שיש לו את השירות — בקשות טיסה בלבד / שירות שהופסק / חשבון חסום / בלי כניסה", () => {
+  const { env, token } = setup(); env.props.NOTICE_MODE = "live";
+  order(env, { eventId: EV.main }); const r = register(env); assert.ok(r.ok);
+  assert.equal(fn(env, r.token).error, "no_notice_access", "כרטיס בקשות טיסה בלבד");
+  assert.equal(env.call({ action: "flightNotice", ...noticeBody(env) }).error, "auth", "בלי אסימון");
+  assert.ok(env.call({ action: "setService", token, target: "dana.pilot", service: "notice", on: true, until: "2100-01-01" }).ok); assert.ok(fn(env, r.token).ok);
+  assert.ok(env.call({ action: "setService", token, target: "dana.pilot", service: "notice", on: false }).ok); assert.equal(fn(env, r.token).error, "no_notice_access");
+  assert.ok(env.call({ action: "setService", token, target: "dana.pilot", service: "notice", on: true }).ok); assert.ok(fn(env, r.token).ok);
+  assert.ok(env.call({ action: "setBlocked", token, target: "dana.pilot", blocked: true }).ok); assert.equal(fn(env, r.token).error, "blocked");
+});
+
+test("הודעה על טיסה: קלט פגום נדחה — תאריך שעבר/לא קיים, שעות, נקודה מחוץ לישראל, חסר כלי טיס/מהות/סעיפים", () => {
+  const { env } = setup(); const r = noticePilot(env); env.props.NOTICE_MODE = "live";
+  const bad = over => assert.equal(fn(env, r.token, over).error, "bad_notice", JSON.stringify(over).slice(0, 80));
+  bad({ notice: { date: ilDay(env, -1) } }); bad({ notice: { date: "2026-02-30" } }); bad({ notice: { date: "" } });
+  bad({ notice: { from: "11:00", to: "10:00" } }); bad({ notice: { from: "9:00" } }); bad({ notice: { to: "25:00" } });
+  bad({ notice: { lat: 40 } }); bad({ notice: { lon: 10 } }); bad({ notice: { lat: "x" } });
+  bad({ notice: { radius: 0 } }); bad({ notice: { height: -5 } }); bad({ notice: { height: true } });
+  bad({ notice: { aircraft: [] } }); bad({ notice: { purpose: "  " } });
+  bad({ summary: { sections: [] } }); bad({ summary: { sections: [{ h: "", lines: [{ t: "x" }] }] } });
+  assert.equal(env.call({ action: "flightNotice", token: r.token, notice: "x", summary: null }).error, "bad_notice");
+  assert.equal(env.call({ action: "flightNotice", token: r.token }).error, "bad_notice");
+  assert.equal(env.mails.length, 0, "לא נשלח דבר");
+});
+
+test("הודעה על טיסה: טקסט עוין מנוקה — HTML בורח, תווי בקרה ו-RTL נסתר מוסרים, אורכים נחתכים, ובלי כתובת/שורת כותרת מוזרקת בנושא", () => {
+  const { env } = setup(); const r = noticePilot(env); env.props.NOTICE_MODE = "live";
+  const evil = '<img src=x onerror=alert(1)>\u202e\u0000\r\nBcc: x@evil.test';
+  const res = fn(env, r.token, { notice: { site: evil, purpose: "ב".repeat(900), name: evil }, summary: { sections: [{ h: evil, lines: [{ k: "<b>", t: evil + "ג".repeat(900) }] }], caution: [evil] } });
+  assert.ok(res.ok, JSON.stringify(res)); const m = env.mails[0];
+  assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202e]/.test(m.subject + m.body), "בלי תווי בקרה");
+  assert.ok(!/[\r\n]/.test(m.subject), "הנושא בשורה אחת");
+  assert.ok(!m.htmlBody.includes("<img") && m.htmlBody.includes("&lt;img"), "HTML בורח");
+  assert.ok(m.body.length < 4000, "אורך נחתך");
+  assert.equal(m.to, MAIL); assert.ok(!JSON.stringify(m).includes("x@evil.test") || !m.bcc.includes("evil"));
+});
+
+test("הודעה על טיסה: מגבלת קצב לשעה לכל מטיס; כשל במייל = mail_failed; חסר מייל בחשבון (חי) / חסרה כתובת משרד (ניסיון) = שגיאה ברורה", () => {
+  const { env } = setup(); const r = noticePilot(env); env.props.NOTICE_MODE = "live";
+  for (let i = 0; i < 6; i++) assert.ok(fn(env, r.token).ok, "הודעה " + (i + 1));
+  const lim = fn(env, r.token); assert.equal(lim.error, "rate"); assert.equal(lim.scope, "user"); assert.equal(env.mails.length, 6);
+  const e2 = setup().env; const r2 = noticePilot(e2); e2.props.NOTICE_MODE = "live"; e2.fail.mail = true; assert.equal(fn(e2, r2.token).error, "mail_failed");
+  const e3 = setup().env; const r3 = noticePilot(e3); e3.props.NOTICE_MODE = "live"; setRec(e3, u => { delete u.email; }); assert.equal(fn(e3, r3.token).error, "no_email");
+  const e4 = setup().env; const r4 = noticePilot(e4); e4.props.NOTICE_MODE = "office"; run(e4, "CFG.ADMIN_COPY_TO = ''; ownerEmail_ = function () { return ''; };"); assert.equal(fn(e4, r4.token).error, "not_configured");
+});
+
+test("הודעה על טיסה: ניסיון (הטבה) שנסגר — אחרי תאריך הסיום אי אפשר לשלוח", () => {
+  const { env, token } = setup(); env.props.NOTICE_MODE = "live";
+  const until = new Date(env.now() + 2 * DAY).toISOString().slice(0, 10);
+  assert.ok(env.call({ action: "addUser", token, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until, email: "trial@example.com", displayName: "דנה" }).ok);
+  const l = env.call({ action: "login", user: "trial.pilot", pass: "trial-pass-12345" }); assert.ok(l.ok);
+  assert.ok(fn(env, l.token).ok); assert.equal(env.mails[0].to, "trial@example.com");
+  env.advance(5 * DAY); assert.notEqual(fn(env, l.token).ok, true, "האסימון הקיים אינו עובד אחרי הסיום");
+  assert.equal(env.call({ action: "login", user: "trial.pilot", pass: "trial-pass-12345" }).error, "sub_expired");
+});

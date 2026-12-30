@@ -127,6 +127,7 @@ var CFG = {
   },
   APP_URL: 'https://icd-org.github.io/notam-map/members-k38p/requests/',      // דף בקשות הטיסה (הקישור בהודעת הברוכים-הבאים)
   TRIAL_EVENT_ID: '',           // כרטיס השנתי לניסיון שהסתיים (150 ₪). ריק = עד שייווצר ב-Wix; כשנוצר — להוסיף אותו גם ל-WIX_EVENT_IDS ול-RENEW_URL_BY_EVENT
+  NOTICE_PER_HOUR: 6,           // הודעות על טיסה לשעה לכל מטיס (CacheService)
   ENDED_NOTICE_DAYS: 14,        // הודעת "התקופה הסתיימה" נשלחת פעם אחת, ובתוך חלון הזה אחרי הסיום (לא למנויים שפקעו מזמן)
   // --- וואטסאפ (Meta Cloud API). כבוי כברירת מחדל. ההפעלה: Script Properties — WA_TOKEN, WA_PHONE_ID, WA_MODE ('off' | 'test' | 'live'), WA_TEST_TO (מספר בדיקה, למצב test). המפתח לעולם לא בקוד ולא ביומן.
   WA_API_VERSION: 'v21.0',
@@ -221,7 +222,8 @@ function requesterEmail_(u) { return normEmail_(u && u.email); }
 // (נוצר ידנית עם org:false) מקבל copyTo ריק ו-false — לעולם לא את כתובת הארגון. adv = התצוגה המתקדמת בפועל (advOf_) של המשתמש עצמו בלבד — לא של אחרים.
 function mailInfo_(u) {
   var email = requesterEmail_(u), org = isOrg_(u), oa = org ? orgAddr_() : '';
-  return { email: email, copyTo: email || oa, copyToIsOwner: !email && !!oa, org: org, adv: advOf_(u), features: CFG.FEATURES.slice() };
+  var feats = CFG.FEATURES.slice(); if (noticeMode_() !== 'off') feats.push('notice');      // ״הודעה על טיסה״ מדווחת ללקוח רק כשהמנהל הדליק אותה (NOTICE_MODE)
+  return { email: email, copyTo: email || oa, copyToIsOwner: !email && !!oa, org: org, adv: advOf_(u), features: feats };
 }
 function withMailInfo_(o, u) { var m = mailInfo_(u); for (var k in m) o[k] = m[k]; return o; }
 // מוסיף כתובת לרשימה אם אינה ריקה ועדיין לא נכללה (השוואה באותיות קטנות) — אותה כתובת לא מופיעה פעמיים באותה הודעה
@@ -682,8 +684,54 @@ function pilotHello_(u) { var first = String(u && u.displayName || '').trim(); r
 function pilotMail_(u, subject, lines, btnLabel, btnUrl) {
   var url = safeHttpsUrl_(btnUrl), head = lines.join('\n');
   var button = url ? '<div style="text-align:right;margin:12px 0"><a href="' + escapeHtml_(url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></div>' : '<br>';
-  return { to: u.email, name: CFG.SENDER_NAME, replyTo: orgAddr_() || '', subject: subject,
+  return { to: u.email, name: CFG.SENDER_NAME, replyTo: normEmail_(CFG.SUPPORT_EMAIL) || orgAddr_() || '', subject: subject,      // מייל למטיס: כתובת התמיכה הציבורית, לא כתובת המשרד
     body: head + (url ? '\n\n' + btnLabel + ': ' + url : ''), htmlBody: rtlWrap_(htmlLines_(head) + button) };
+}
+/* ---------- הודעה על טיסה: סיכום במייל ---------- */
+// NOTICE_MODE (Script Property): off = כבוי (ברירת מחדל) | office = שלב ניסיון: המייל נשלח למשרד הארגון בלבד | live = למטיס, עם עותק סמוי למשרד
+function noticeMode_() { var m = String(props_().getProperty('NOTICE_MODE') || '').toLowerCase(); return (m === 'office' || m === 'live') ? m : 'off'; }
+// טקסט נקי: בלי תווי בקרה וכיווניות נסתרים, רווחים מכווצים, חתוך. הערכים נכנסים למייל ולנושא — לעולם לא ל-HTML בלי escapeHtml_
+function noticeStr_(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+function noticeNum_(v, lo, hi) { var n = Number(v); return (typeof v !== 'boolean' && v !== '' && v != null && isFinite(n) && n >= lo && n <= hi) ? n : null; }
+function noticeDate_(ymd) { var v = String(ymd || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return ''; var d = new Date(v + 'T12:00:00Z'); return (d.getTime() > 0 && d.toISOString().slice(0, 10) === v) ? v : ''; }
+function noticeTime_(t) { var m = /^(\d{2}):(\d{2})$/.exec(String(t || '')); return (m && +m[1] < 24 && +m[2] < 60) ? String(t) : ''; }
+// בדיקה מחודשת של מה שהלקוח שולח; null = פגום. הסיכום (sections) הוא טקסט בלבד — השרת אינו מריץ את הבדיקות, ולכן אינו מוסיף ממצאים משלו
+function cleanNotice_(r) {
+  var n = r && r.notice, s = r && r.summary;
+  if (!n || typeof n !== 'object' || Array.isArray(n) || !s || typeof s !== 'object' || Array.isArray(s)) return null;
+  var today = Utilities.formatDate(new Date(now_()), 'Asia/Jerusalem', 'yyyy-MM-dd');
+  var date = noticeDate_(n.date), from = noticeTime_(n.from), to = noticeTime_(n.to), lat = noticeNum_(n.lat, 29, 34), lon = noticeNum_(n.lon, 34, 36.5);
+  var radius = noticeNum_(n.radius, 1, 20000), height = noticeNum_(n.height, 1, 20000);
+  if (!date || date < today || !from || !to || to <= from || lat == null || lon == null || radius == null || height == null) return null;
+  var out = { date: date, from: from, to: to, lat: lat, lon: lon, radius: radius, height: height, vlos: n.vlos === true,
+    aircraft: (Array.isArray(n.aircraft) ? n.aircraft : []).slice(0, 6).map(function (x) { return noticeStr_(x, 80); }).filter(Boolean),
+    purpose: noticeStr_(n.purpose, 200), site: noticeStr_(n.site, 80), name: noticeStr_(n.name, 60), phone: noticeStr_(n.phone, 30) };
+  if (!out.aircraft.length || !out.purpose) return null;
+  var secs = Array.isArray(s.sections) ? s.sections.slice(0, 10) : [];
+  if (!secs.length) return null;
+  out.sections = secs.map(function (x) {
+    var ls = x && Array.isArray(x.lines) ? x.lines.slice(0, 30) : [];
+    return { h: noticeStr_(x && x.h, 80), lines: ls.map(function (l) { return { k: (l && (l.k === 'ok' || l.k === 'warn')) ? l.k : 'info', t: noticeStr_(l && l.t, 240) }; }).filter(function (l) { return l.t; }) };
+  }).filter(function (x) { return x.h && x.lines.length; });
+  if (!out.sections.length) return null;
+  out.caution = (Array.isArray(s.caution) ? s.caution : []).slice(0, 8).map(function (t) { return noticeStr_(t, 160); }).filter(Boolean);
+  out.checked = noticeStr_(s.checked, 30); out.notams = noticeStr_(s.notams, 30);
+  return out;
+}
+function noticeMail_(u, userName, n, mode) {
+  var dt = n.date.split('-'), dd = dt[2] + '.' + dt[1] + '.' + dt[0];
+  var lines = [];
+  if (mode === 'office') lines.push('שלב ניסיון: זהו הסיכום שיישלח למטיס (' + userName + '). הוא נשלח למשרד בלבד.', '');
+  lines.push(pilotHello_(u), '', 'סיכום ההודעה על הטיסה ב-' + dd + ', ' + n.from + '–' + n.to + ':', '');
+  if (n.caution.length) { lines.push('⚠ חובה לנקוט זהירות משנה'); n.caution.forEach(function (t) { lines.push('\u2022 ' + t); }); lines.push(''); }
+  n.sections.forEach(function (x) {
+    lines.push(x.h + ':');
+    x.lines.forEach(function (l) { lines.push('\u2022 ' + (l.k === 'ok' ? '✔ ' : l.k === 'warn' ? '⚠ ' : '') + l.t); });
+    lines.push('');
+  });
+  lines.push(RESP_LINE_, '', 'צוות הארגון הישראלי לרחפנים');
+  var m = pilotMail_(u, (mode === 'office' ? '[שלב ניסיון — למשרד בלבד] ' : '') + 'סיכום הודעה על טיסה — ' + dd + (n.site ? ' — ' + n.site : ''), lines, '', '');
+  return m;
 }
 var RESP_LINE_ = 'ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס.';
 // הגישה נסגרה: איך מחדשים, במדויק כפי שהמערכת עובדת (אחרי הרכישה נדרשת פעולה אחת של המטיס)
@@ -1065,6 +1113,29 @@ var ACTIONS = {
   //  1. מכסה לכתובת (REG_PER_EMAIL_HOUR) — נספרת בכל בקשה תקינה, גם בלי כרטיס (ספירה רק של מיילים שנשלחו הייתה מגלה בעלי כרטיס).
   //  2. מכסת המייל היומית של גוגל (עם רזרבה למשרד נוטאם) · 3. תקציב מיילי ההרשמה הכללי (נספר רק על מיילים שיצאו) · 4. שאילתות Wix (REG_WIX_PER_HOUR) — כולן כלליות.
   // בקשות זבל לכתובות שרירותיות אינן צורכות את תקציב המיילים, ולכן אינן חוסמות מטיס אמיתי; הן צורכות רק שאילתות Wix (מאות בשעה).
+  // הודעה על טיסה (מטיס): הלקוח מריץ את הבדיקות ושולח את הסיכום; השרת בודק את הקלט מחדש, בונה את המייל מטקסט מנוקה בלבד ושולח.
+  // NOTICE_MODE: off (ברירת מחדל) = נדחה | office = המייל למשרד הארגון בלבד (שלב ניסיון) | live = למטיס, עם עותק סמוי למשרד. כתובת המשרד אינה חוזרת ללקוח.
+  flightNotice: function (r) {
+    var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
+    var mode = noticeMode_();
+    if (mode === 'off') return { ok: false, error: 'notice_off' };
+    if (!hasNotice_(a.user, now_())) return { ok: false, error: 'no_notice_access' };
+    var n = cleanNotice_(r); if (!n) return { ok: false, error: 'bad_notice' };
+    var org = orgAddr_();
+    if (mode === 'office' && !org) return { ok: false, error: 'not_configured' };
+    if (mode === 'live' && !a.user.email) return { ok: false, error: 'no_email' };
+    if (readRateHit_('notice', a.name, CFG.NOTICE_PER_HOUR)) return { ok: false, error: 'rate', scope: 'user', kind: 'notice', message: 'יותר מדי הודעות על טיסה בשעה האחרונה — נסו שוב בעוד זמן מה' };
+    var m = noticeMail_(a.user, a.name, n, mode);
+    try {
+      var o = { name: CFG.SENDER_NAME, replyTo: m.replyTo, subject: m.subject, body: m.body, htmlBody: m.htmlBody };
+      if (mode === 'office') o.to = org; else { o.to = a.user.email; if (org && org.toLowerCase() !== String(a.user.email).toLowerCase()) o.bcc = org; }
+      MailApp.sendEmail(o);
+    } catch (e) { return { ok: false, error: 'mail_failed' }; }
+    var u = getUser_(a.name); if (u) { u.lastNotice = now_(); putUser_(a.name, u); }
+    var wa = mode === 'live' ? waSendUser_(a.user, 'summary', [String(a.user.displayName || '').trim() || 'מטיס', fmtDate_(new Date(n.date + 'T12:00:00Z').getTime())]) : { skipped: true };
+    return { ok: true, mode: mode, wa: !!(wa && wa.ok) };
+  },
+
   // מנהל: מפעיל או מפסיק שירות אחד למטיס מסוים — בלי לחסום אותו ובלי לגעת בשירות האחר.
   // service: 'requests' (מערכת בקשות הטיסה) | 'notice' (הודעה על טיסה). on:true = מפעיל (until = תאריך סיום YYYY-MM-DD; חובה אם אין תקופה בתוקף); on:false = מפסיק (גם אם שולם).
   setService: function (r) {

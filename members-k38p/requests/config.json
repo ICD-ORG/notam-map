@@ -97,7 +97,8 @@
   "recheck": true,
   "sora": true,
   "backup": true,
-  "advisories": true
+  "advisories": true,
+  "notice": true
  },
  "sync_retry_ms": 30000,
  "sync_interval_ms": 900000,

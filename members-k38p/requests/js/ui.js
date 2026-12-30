@@ -490,6 +490,10 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
     const now = new Date();
     return { ok: true, res: C.analyze(inp, data, S.cfg, now), data, now };
   }
+  // ״הודעה על טיסה״ (js/noticeui.js): אותן הודעות ותזכורות (מרחב אווירי, גובה וקשר עין) כמו בבדיקה הרגילה, על תוצאת הניתוח של ההודעה; נכשל בטוח — בלי הודעות
+  function noticeAdvise(res) {
+    try { const A = ADV(); if (!A || !advOn()) return []; const z = S.data.zones; return A.compute(res, S.data.airspace || null, S.cfg, { rules09: z && z.rules09 && z.rules09.rules, nowMs: Date.now() }) || []; } catch (e) { return []; }
+  }
   function recheckLoadUpdate(inp, meta) {
     const r = myreqLoadBase(inp);   // מאפס את הבקשה שבטופס וטוען אותה כבסיס (מזהה בקשה חדש, בלי תוצאות); התאריכים והשעות חוזרים מיד אחר כך
     if (!r.ok) return r;
@@ -2693,6 +2697,7 @@ window.ReqUIBackupGate = 1;   /* סימון לשער "סקריפט ישן" שב-
       if (S.res && !S.resetting && !S.running) { clearOutcome(); renderAll(); }
     });
     try { if (window.ReqMyReq) window.ReqMyReq.hook({ loadBase: myreqLoadBase, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״הבקשות שלי״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
+    try { if (window.ReqNoticeUI) window.ReqNoticeUI.hook({ analyze: recheckAnalyze, advise: noticeAdvise, busy: myreqBusy }); } catch (e) { /* ״הודעה על טיסה״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     try { if (window.ReqRecheckUI) window.ReqRecheckUI.hook({ analyze: recheckAnalyze, loadUpdate: recheckLoadUpdate, busy: myreqBusy, inProgress: myreqInProgress }); } catch (e) { /* ״בדיקה חוזרת״ היא תוספת: כשל בחיבור לא עוצר את האתחול */ }
     // ״דיווח לגורמים נוספים״ (js/partiesui.js): דגל features.parties כבוי / מודול לא נטען ← לא נוצר דבר בדף. changed = onSoftInputChange (אותו תזמון של כל שדה רך), store = אחסון לפי המשתמש
     try { const U = PUI(); if (U && okCfg) { U.hook({ changed: () => { S.autoSlowUntil = Date.now() + AUTO_SLOW_MS + 5000; onSoftInputChange(); }, store: { get: () => lsGet(PARTIES_KEY), set: v => lsSet(PARTIES_KEY, v), del: () => lsDel(PARTIES_KEY) }, now: () => new Date() }); U.mount(S.cfg); U.onCoord(downloadCoord); } } catch (e) { /* תוספת: כשל בחיבור לא עוצר את האתחול */ }

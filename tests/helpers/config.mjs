@@ -5,7 +5,7 @@
 // כבוי-מכוון נבדק בנפרד, בבדיקות שמעבירות cfg עם features.X = false במפורש (ולא דרך הקובץ שבדיסק).
 import fs from "node:fs";
 
-export const FEATURE_FLAGS = ["myreq", "parties", "recheck", "sora", "backup", "advisories"];
+export const FEATURE_FLAGS = ["myreq", "parties", "recheck", "sora", "backup", "advisories", "notice"];
 
 export function forceFlagsOn(cfg) {
   const c = JSON.parse(JSON.stringify(cfg));
