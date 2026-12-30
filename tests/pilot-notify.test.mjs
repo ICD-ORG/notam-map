@@ -147,7 +147,7 @@ test("setService: הפסקת מערכת בקשות הטיסה בלבד — הה�
   assert.deepEqual(JSON.parse(JSON.stringify(login(env).access)), { requests: true, notice: false });
   assert.equal(rec(env).blocked, false);
   const row = env.call({ action: "listUsers", token }).users.find(x => x.user === "dana.pilot");
-  assert.equal(row.requests, true); assert.equal(row.reqOff, false); assert.equal(row.noticeOff, true);
+  assert.equal(row.reqOn, true); assert.equal(typeof row.requests, "number", "requests = מספר הבקשות השמורות, לא דגל גישה"); assert.equal(row.reqOff, false); assert.equal(row.noticeOff, true);
 });
 
 test("setService: תאריך חדש מעדכן גם את התזכורות (חשבון הודעה בלבד)", () => {

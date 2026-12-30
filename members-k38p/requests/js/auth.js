@@ -367,7 +367,7 @@
       // מוצג רק כששרת מדווח את השדות (שרת ישן — בלי הקטע)
       const hasSvc = r.users.some(u => "requests" in u);
       const svcState = (u, k) => k === "requests"
-        ? (u.noReq && !u.reqOff ? "none" : u.reqOff ? "off" : u.requests ? "on" : "expired")
+        ? (u.noReq && !u.reqOff ? "none" : u.reqOff ? "off" : u.reqOn ? "on" : "expired")
         : (u.noticeOff ? "off" : u.notice ? "on" : u.noticeUntil ? "expired" : "none");
       const svcCell = (u, k) => {
         const st = svcState(u, k), q = esc(u.user), until = k === "requests" ? u.until : u.noticeUntil;

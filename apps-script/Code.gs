@@ -969,7 +969,7 @@ var ACTIONS = {
     var out = withMailInfo_({ ok: true, mailMode: mailMode_(), logError: logError, totals: totals, users: Object.keys(us).sort().map(function (k) {
       var u = us[k], s = st[k] || { requests: 0, sent: 0, lastRequest: 0, lastSent: 0 };
       return { user: k, role: u.role, org: isOrg_(u), blocked: !!u.blocked, created: u.created, changed: u.changed, lastLogin: u.lastLogin || null, requests: s.requests, sent: s.sent, lastRequest: s.lastRequest || null, lastSent: s.lastSent || null,
-        email: u.email || '', until: u.until || null, source: u.source || 'manual', blockedWhy: u.blockedWhy || '', requests: hasReq_(u, now_()), reqOff: !!u.reqOff, noReq: !!u.noreq, notice: hasNotice_(u, now_()), noticeUntil: u.nu || null, noticeOff: !!u.noticeOff, wa: u.phone ? (u.waOff ? 'off' : 'on') : 'none', adv: advOf_(u), advExplicit: advExplicit_(u) };
+        email: u.email || '', until: u.until || null, source: u.source || 'manual', blockedWhy: u.blockedWhy || '', reqOn: hasReq_(u, now_()), reqOff: !!u.reqOff, noReq: !!u.noreq, notice: hasNotice_(u, now_()), noticeUntil: u.nu || null, noticeOff: !!u.noticeOff, wa: u.phone ? (u.waOff ? 'off' : 'on') : 'none', adv: advOf_(u), advExplicit: advExplicit_(u) };
     }) }, a.user);
     out.mailQuotaLeft = mailQuotaLeft_();      // מכסת המייל היומית שנותרה (נמענים), למנהל בלבד; null = לא ידוע
     return out;
