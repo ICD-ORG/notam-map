@@ -7973,8 +7973,8 @@ try {
       // קלט פגום: אין הרצה ואין מייל
       const o0 = page._calls.overpass, m0 = env.mails.length;
       await page.fill("#ntCoord", "10, 10"); await page.fill("#ntFrom", "12:00"); await page.fill("#ntTo", "11:00"); await page.click("#ntGo");
-      await page.waitForFunction(() => document.getElementById("e_coord").textContent.length > 0, null, { timeout: 5000 });
-      const errs = await page.evaluate(() => ["date", "from", "to", "coord", "height", "vlos", "purpose", "ack"].map(f => [f, document.getElementById("e_" + f).textContent]).filter(x => x[1]));
+      await page.waitForFunction(() => document.querySelector("#ntForm #e_coord").textContent.length > 0, null, { timeout: 5000 });   // בתוך טופס ההודעה: אותם מזהים e_* קיימים גם בטופס בקשת הטיסה שמאחורי החלון
+      const errs = await page.evaluate(() => ["date", "from", "to", "coord", "height", "vlos", "purpose", "ack"].map(f => [f, document.querySelector("#ntForm #e_" + f).textContent]).filter(x => x[1]));
       ck("טופס פגום: שגיאות ליד השדות (מקום מחוץ לישראל, שעות, גובה, קשר עין, מהות, אישור) — בלי הרצה ובלי מייל", errs.length >= 6 && page._calls.overpass === o0 && env.mails.length === m0, JSON.stringify(errs));
       await page.screenshot({ path: path.join(OUT, "notice-2-errors.png") });
       await fillNotice(page); await page.click("#ntGo");
