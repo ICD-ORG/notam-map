@@ -138,6 +138,7 @@ var CFG = {
   INVITE_RESEND_SEC: 60,         // הזמנה חוזרת לאותה כתובת — לא לפני שחלפה דקה (מניעת הצפה)
   NOTICE_PER_HOUR: 6,           // הודעות על טיסה לשעה לכל מטיס (CacheService)
   ENDED_NOTICE_DAYS: 14,        // הודעת "התקופה הסתיימה" נשלחת פעם אחת, ובתוך חלון הזה אחרי הסיום (לא למנויים שפקעו מזמן)
+  AUTO_INVITE_MAX: 40,          // הזמנות אוטומטיות לבעלי כרטיס ״הודעה על טיסה״ בריצה יומית אחת (השאר ביום הבא) — מגן על מכסת המיילים
   // --- וואטסאפ (Meta Cloud API). כבוי כברירת מחדל. ההפעלה: Script Properties — WA_TOKEN, WA_PHONE_ID, WA_MODE ('off' | 'test' | 'live'), WA_TEST_TO (מספר בדיקה, למצב test). המפתח לעולם לא בקוד ולא ביומן.
   WA_API_VERSION: 'v21.0',
   WA_LANG: 'he',
@@ -968,8 +969,136 @@ function dailyCheck() {
       if (changed) putUser_(job.name, u);
     } finally { lock.releaseLock(); }
   });
+  try { stat.autoInvite = autoInviteRun_(); } catch (e) { stat.errors++; Logger.log('autoInvite נכשל — ' + String(e && e.message || e).slice(0, 120)); }       // הזמנה אוטומטית + מעקב (INVITE_MODE; כבוי כברירת מחדל). כשל בה לעולם אינו עוצר את שאר הבדיקה היומית
   Logger.log('dailyCheck ' + JSON.stringify(stat));
   return stat;
+}
+/* ---------- הזמנה אוטומטית לבעלי כרטיס ״הודעה על טיסה״ + מעקב (חלק מהבדיקה היומית) ----------
+   מה: בכל ריצה השרת שואל את Wix מי שילם / קיבל בקופון כרטיס של ״הודעה על טיסה״ ועדיין לא נרשם (או שיש לו כרטיס חדש שטרם נוצל על חשבון), ושולח לו מייל אחד עם הקישור והצעדים — פעם אחת לכל הזמנה (AI:<הזמנה>).
+   מי לא מוזמן: הזמנה שכבר נוצלה אצל חשבון, כרטיס שהתוקף שלו הסתיים, חשבון חסום, ומי שההרשמה שלו הייתה נדחית: הרוכש אינו חבר רשום באתר (REQUIRE_MEMBER), או שיש לאותה כתובת כרטיס אחר שפג ושטרם נוצל (regFinish בודק את כולם יחד
+   ודוחה ticket_expired). כולם מופיעים בדוח למשרד. השירות עצמו (NOTICE_MODE) חייב להיות פעיל — כמו בהזמנת מנהל, לא מבטיחים אפליקציה שאינה פועלת.
+   INVITE_MODE (Script Property): off = כבוי (ברירת מחדל) | office = שלב ניסיון: למשרד בלבד סיכום של מי יוזמן (בלי לשלוח למטיסים ובלי לסמן) | live = יוצא למטיס, והמשרד מקבל דוח מעקב.
+   הדוח למשרד נשלח רק כשיש חדש (הזמנות שיצאו, גישה שהסתיימה מאז הריצה הקודמת, או שינוי ברשימת מי שאינו יכול להירשם / שההזמנה אליו נכשלה). נוסח המייל נייטרלי: לא ״רכשתם״ — חלק מהכרטיסים ניתנו בקופון. */
+function inviteAutoMode_() { var m = String(props_().getProperty('INVITE_MODE') || '').toLowerCase(); return (m === 'office' || m === 'live') ? m : 'off'; }
+function autoInviteKey_(orderNumber) { return 'AI:' + sha256Hex_(String(orderNumber)).slice(0, 30); }
+// כל ההזמנות הזכאיות (PAID, או FREE בקופון) בכל הכרטיסים — גם של בקשות הטיסה: ההרשמה בודקת את כל ההזמנות שלא נוצלו של אותה כתובת יחד. truncated = הגענו לתקרת העמודים
+function wixAutoOrders_() {
+  var ids = wixEventIds_(), out = [], offset = 0, full = true, q = wixEventQuery_();
+  for (var page = 0; page < CFG.WIX_MAX_PAGES; page++) {
+    var r = wixFetch_('/events/v1/orders?' + q + '&fieldset=DETAILS&fieldset=INVOICE&limit=100&offset=' + offset);
+    var list = (r && r.orders) || [];
+    list.forEach(function (o) {
+      if (!o || !o.orderNumber || !(o.status === 'PAID' || couponFree_(o))) return;
+      var email = normEmail_(o.email), created = new Date(o.created).getTime();
+      if (!email || !(created > 0)) return;
+      var eid = ids.indexOf(o.eventId) >= 0 ? o.eventId : (ids.length === 1 ? ids[0] : CFG.WIX_EVENT_ID);      // כמו wixPaidOrders_
+      out.push({ orderNumber: String(o.orderNumber), created: created, email: email, member: !!o.memberId, eventId: eid, scope: noticeEvent_(eid) ? 'notice' : 'req',
+        first: noticeStr_(o.firstName, 40), name: noticeStr_(String(o.firstName || '') + ' ' + String(o.lastName || ''), 60) });
+    });
+    if (list.length < 100) { full = false; break; }
+    offset += 100;
+  }
+  out.truncated = full;
+  return out;
+}
+// מי מוזמן עכשיו. send = יש הזמנה של ״הודעה על טיסה״ בתוקף שהרישום יקבל ועוד לא נשלחה עליה הודעה · waiting = נשלחה ועוד לא נרשם ·
+// noMember = הרוכש אינו חבר רשום (לא יוכל להירשם) · blocked = ההרשמה תידחה בגלל כרטיס אחר של אותה כתובת שפג
+function inviteSplit_(orders, t) {
+  var by = {}, res = { send: [], waiting: [], noMember: [], blocked: [] };
+  orders.forEach(function (o) { (by[o.email] = by[o.email] || []).push(o); });
+  Object.keys(by).sort().forEach(function (em) {
+    var unused = by[em].sort(function (a, b) { return a.created - b.created; }).filter(function (o) { return !orderHolder_(o.orderNumber); });
+    var openNote = unused.filter(function (o) { return o.scope === 'notice' && applyOrders_(0, [o]) > t; });      // כרטיס ״הודעה על טיסה״ בתוקף שמחכה לניצול
+    if (!openNote.length) return;
+    var last = openNote[openNote.length - 1], who = { email: em, name: last.name, first: last.first };
+    var elig = unused.filter(function (o) { return !CFG.REQUIRE_MEMBER || o.member; });
+    var noteN = elig.filter(function (o) { return o.scope === 'notice'; }), reqN = elig.filter(function (o) { return o.scope !== 'notice'; });
+    if (!noteN.length) { res.noMember.push(who); return; }
+    var eu = emailUser_(em), acct = eu && eu.user;
+    if (acct && acct.blocked) return;                           // חשבון חסום: ההרשמה אינה מבטלת חסימה — עניין למנהל
+    var untilR = reqN.length ? applyOrders_(acct ? (acct.noreq ? 0 : acct.until) : 0, reqN) : 0, untilN = applyOrders_(acct ? acct.nu : 0, noteN);      // כמו regFinish
+    if ((reqN.length && untilR <= t) || untilN <= t) { res.blocked.push(who); return; }
+    var fresh = noteN.filter(function (o) { return !props_().getProperty(autoInviteKey_(o.orderNumber)); });
+    if (!fresh.length) { res.waiting.push(who); return; }
+    res.send.push({ email: em, name: last.name, first: last.first, kind: acct ? 'renew' : 'invite', orders: fresh.map(function (o) { return o.orderNumber; }) });
+  });
+  return res;
+}
+function autoInviteMail_(c) {
+  var u = { email: c.email, displayName: c.first || '', noreq: true }, org = orgAddr_(), sup = normEmail_(CFG.SUPPORT_EMAIL);
+  var how = ['1. פותחים את האפליקציה (הקישור למטה).', '2. לוחצים על ״הרשמה / חידוש מנוי״.', '3. מקלידים את כתובת המייל הזו — הכתובת של הכרטיס.', '4. מקלידים את הקוד שמגיע למייל, ובוחרים שם משתמש וסיסמה.'];
+  var lines = c.kind === 'renew'
+    ? [pilotHello_(u), '', 'התקבל כרטיס חדש של הארגון הישראלי לרחפנים על הכתובת הזו. כדי שהגישה לאפליקציית ״הודעה על טיסה״ תתחדש:', ''].concat(how, ['', 'התקופה החדשה נספרת מיום הכרטיס, ואם הגישה עדיין בתוקף היא מתווספת לסופה.'])
+    : [pilotHello_(u), '', 'יש לכם כרטיס בתוקף באתר הארגון הישראלי לרחפנים, והוא נותן גישה לאפליקציית ״הודעה על טיסה״: ממלאים את פרטי הטיסה, מסמנים את המקום על המפה ומקבלים סיכום.', '', 'להתחלה (פעם אחת בלבד):', ''].concat(how, ['', 'אם כבר נרשמתם, אין צורך לעשות דבר.']);
+  if (sup && sup !== org) lines.push('', 'לשאלות: ' + sup);
+  var m = pilotMail_(u, c.kind === 'renew' ? 'הכרטיס החדש התקבל: חידוש הגישה ל״הודעה על טיסה״' : 'אפליקציה חדשה בשבילכם: הודעה על טיסה', lines, 'פתיחת האפליקציה', noticeAppUrl_());
+  if (m.replyTo && m.replyTo === org) m.replyTo = '';          // כתובת המשרד אינה נחשפת למטיס גם אם כתובת התמיכה לא הוגדרה
+  return m;
+}
+function autoInviteRun_() {
+  var mode = inviteAutoMode_();
+  if (mode === 'off') return { mode: 'off' };
+  if (noticeMode_() === 'off') return { mode: mode, skipped: 'notice_off' };
+  var t = now_(), orders = wixAutoOrders_(), sp = inviteSplit_(orders, t);
+  var st = { mode: mode, candidates: sp.send.length, waiting: sp.waiting.length, noMember: sp.noMember.length, blocked: sp.blocked.length, sent: 0, errors: 0, report: false };
+  if (orders.truncated) { st.truncated = true; Logger.log('autoInvite: רשימת ההזמנות ב-Wix הגיעה לתקרת העמודים — ייתכן שלא כולם נבדקו'); }
+  var sentNow = [], failed = [];
+  if (mode === 'live') {
+    sp.send.slice(0, CFG.AUTO_INVITE_MAX).forEach(function (c) {
+      if (!mailQuotaOk_(2, CFG.MAIL_QUOTA_RESERVE)) { st.quota = true; return; }
+      var open = c.orders.filter(function (n) { return !props_().getProperty(autoInviteKey_(n)) && !orderHolder_(n); });      // בינתיים נשלח / נרשם
+      if (!open.length) return;
+      try {
+        var m = autoInviteMail_(c);
+        open.forEach(function (n) { props_().setProperty(autoInviteKey_(n), String(t)); });      // מסמנים לפני השליחה: ריצה חופפת לא תשלח שוב; כשל בשליחה מבטל את הסימון
+        try { MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, htmlBody: m.htmlBody, name: m.name, replyTo: m.replyTo }); }
+        catch (e1) { open.forEach(function (n) { props_().deleteProperty(autoInviteKey_(n)); }); throw e1; }
+        st.sent++; sentNow.push(c);
+      } catch (e) { st.errors++; failed.push(c); }
+    });
+  }
+  var org = orgAddr_();
+  if (!org) return st;
+  var prevRun = Number(props_().getProperty('AI_LAST')) || 0, since = prevRun > 0 ? Math.max(prevRun, t - 3 * 86400000) : t - 86400000;
+  var us = users_(), ended = [], soon = [];
+  Object.keys(us).sort().forEach(function (n) {
+    var u = us[n], nu = u && !u.noticeOff ? Number(u.nu) : 0;
+    if (!nu) return;
+    var label = (String(u.displayName || '').trim() || n) + ' (' + n + ')';
+    if (nu <= t && nu > since) ended.push(label + ' — הסתיים ב-' + fmtDate_(nu));
+    else if (nu > t && nu - t <= 30 * 86400000) soon.push(label + ' — עד ' + fmtDate_(nu));
+  });
+  var lab = function (c) { return (c.name || c.email) + (c.kind === 'renew' ? ' — חידוש' : ''); };
+  var bullets = function (a) { return a.map(function (c) { return '\u2022 ' + (typeof c === 'string' ? c : lab(c)); }); };
+  var prev = props_().getProperty('AI_SIG') || '', lines = [], sig, news;
+  var probs = sp.noMember.map(function (c) { return 'n:' + c.email; }).concat(sp.blocked.map(function (c) { return 'b:' + c.email; }), failed.map(function (c) { return 'f:' + c.email; }), orders.truncated ? ['T'] : []);
+  var groups = [['כרטיס בתוקף אבל אי אפשר להירשם (הכרטיס נרכש בלי חיבור כחבר רשום באתר)', sp.noMember], ['כרטיס בתוקף אבל ההרשמה תידחה (יש לאותה כתובת כרטיס אחר שפג)', sp.blocked], ['ההזמנה לא נשלחה (תקלה בשליחה, ננסה שוב)', failed]];
+  if (mode === 'office') {
+    sig = sha256Hex_('O|' + sp.send.map(function (c) { return c.email; }).join(',') + '|' + probs.join(','));
+    news = sp.send.length > 0 && sig !== prev;
+    lines = ['שלב ניסיון: כך יראה הדוח כשההזמנה האוטומטית פעילה. לא נשלח כלום למטיסים, ולא נרשם שמישהו הוזמן.', '', 'יוזמנו כשתעבירו את INVITE_MODE ל-live (' + sp.send.length + '):'].concat(bullets(sp.send));
+  } else {
+    sig = sha256Hex_('L|' + probs.join(','));
+    news = sentNow.length > 0 || ended.length > 0 || (probs.length > 0 && sig !== prev);
+    lines = ['מעקב ״הודעה על טיסה״'];
+    if (sentNow.length) lines = lines.concat(['', 'הוזמנו היום (' + sentNow.length + '):'], bullets(sentNow));
+    if (sp.waiting.length) lines = lines.concat(['', 'הוזמנו וטרם נרשמו (' + sp.waiting.length + '):'], bullets(sp.waiting));
+    if (ended.length) lines = lines.concat(['', 'הגישה הסתיימה מאז הדוח הקודם (' + ended.length + '):'], bullets(ended));
+    if (soon.length) lines = lines.concat(['', 'מסתיימים ב-30 הימים הקרובים (' + soon.length + '):'], bullets(soon));
+    if (st.quota) lines.push('', 'מכסת המיילים היומית הגבילה את השליחה — הנותרים יוזמנו מחר.');
+    else if (sp.send.length > sentNow.length + failed.length) lines.push('', 'עוד ' + (sp.send.length - sentNow.length - failed.length) + ' ממתינים לשליחה בריצה הבאה.');
+  }
+  groups.forEach(function (g) { if (g[1].length) lines = lines.concat(['', g[0] + ' (' + g[1].length + '):'], bullets(g[1])); });
+  if (orders.truncated) lines.push('', 'שימו לב: רשימת ההזמנות ב-Wix ארוכה מהמותר לבדיקה (' + (CFG.WIX_MAX_PAGES * 100) + ') — ייתכן שלא כולם נבדקו.');
+  if (news) {
+    try {
+      var body = lines.join('\n');
+      MailApp.sendEmail({ to: org, subject: (mode === 'office' ? 'שלב ניסיון: ' : '') + 'מעקב ״הודעה על טיסה״: ' + (mode === 'office' ? sp.send.length + ' ימתינו להזמנה' : sentNow.length + ' הוזמנו, ' + sp.waiting.length + ' ממתינים'), body: body, htmlBody: rtlWrap_(htmlLines_(body)), name: CFG.SENDER_NAME });
+      props_().setProperty('AI_SIG', sig); st.report = true;
+    } catch (e) { st.errors++; }
+  }
+  if (!news || st.report) props_().setProperty('AI_LAST', String(t));      // דוח שלא יצא — החלון של ״הסתיימו״ נשאר פתוח לריצה הבאה
+  return st;
 }
 // איזו הודעה מגיעה למשתמש עכשיו: 'd30' / 'd3' (לפני הסיום), 'end' (פעם אחת אחרי שהסתיים, בתוך ENDED_NOTICE_DAYS ימים), או '' — יש כתובת מאומתת, החשבון פעיל וההודעה הזו (או המאוחרת ממנה) עוד לא נשלחה
 function reminderStep_(u, now) {

@@ -901,3 +901,150 @@ test("הכרטיס השנתי (150 ₪) מחובר: מזהה האירוע ב-WIX
   order(env, { eventId: id }); const r = register(env); assert.ok(r.ok, JSON.stringify(r));
   const u = rec(env); assert.equal(u.acc, "paid"); assert.equal(!!u.noreq, true); assert.equal(u.nu, run(env, "addMonths_(" + Number(u.nu - 0) + ", 0)")); assert.ok(u.nu - env.now() > 360 * DAY && u.nu - env.now() < 372 * DAY, "12 חודשים");
 });
+
+/* ===== הזמנה אוטומטית לבעלי כרטיס ״הודעה על טיסה״ + מעקב למשרד (INVITE_MODE) ===== */
+const SENDER = "הארגון הישראלי לרחפנים - ICD";
+const toPilots = env => env.mails.filter(m => m.to !== orgOf(env));
+const toOrg = env => env.mails.filter(m => m.to === orgOf(env));
+const daily = env => JSON.parse(JSON.stringify(env.run("dailyCheck")));
+const liveInv = env => { env.props.INVITE_MODE = "live"; env.props.NOTICE_MODE = "live"; return env; };
+
+test("הזמנה אוטומטית: כבויה כברירת מחדל — בלי שאילתת Wix ובלי מיילים", () => {
+  const { env } = setup(); order(env, { eventId: EV.comm });
+  const st = daily(env);
+  assert.deepEqual(st.autoInvite, { mode: "off" });
+  assert.equal(env.mails.length, 0); assert.equal(env.wix.calls.length, 0);
+});
+
+test("הזמנה אוטומטית (live): בעל כרטיס בתוקף שעוד לא נרשם מקבל מייל אחד בשם הארגון, והמשרד מקבל דוח; ריצה שנייה לא שולחת שוב", () => {
+  const { env } = setup(); liveInv(env); const o = order(env, { eventId: EV.comm });
+  const st = daily(env);
+  assert.equal(st.autoInvite.sent, 1, JSON.stringify(st.autoInvite));
+  const p = toPilots(env); assert.equal(p.length, 1); assert.equal(p[0].to, MAIL);
+  assert.equal(p[0].name, SENDER); assert.ok(p[0].replyTo !== orgOf(env), "כתובת התשובה אינה כתובת המשרד");
+  assert.match(p[0].subject, /הודעה על טיסה/); assert.ok(p[0].body.includes("?app=notice"), "קישור לאפליקציה הנפרדת");
+  assert.ok(!/רכש/.test(p[0].body + p[0].subject), "הנוסח נייטרלי — חלק מהכרטיסים ניתנו בקופון");
+  assert.ok(!JSON.stringify(p[0]).includes(orgOf(env)), "כתובת המשרד לא במייל למטיס");
+  assert.ok(env.props["AI:" + run(env, "sha256Hex_(" + JSON.stringify(o.orderNumber) + ")").slice(0, 30)], "ההזמנה סומנה");
+  const r = toOrg(env); assert.equal(r.length, 1); assert.match(r[0].body, /הוזמנו היום \(1\)/);
+  env.advance(DAY); const n = env.mails.length; const st2 = daily(env);
+  assert.equal(st2.autoInvite.sent, 0); assert.equal(env.mails.length, n, "אין מייל נוסף — לא למטיס ולא למשרד");
+});
+
+test("הזמנה אוטומטית: מי שכבר נרשם (ההזמנה נוצלה), כרטיס שפג, וכרטיס של בקשות הטיסה — לא מוזמנים", () => {
+  const { env } = setup(); order(env, { eventId: EV.comm }); assert.ok(register(env).ok); env.mails.length = 0;
+  liveInv(env);
+  order(env, { eventId: EV.pub, email: "old@example.com", created: iso(env.now() - 400 * DAY) });
+  order(env, { eventId: EV.main, email: "req@example.com" });
+  const st = daily(env);
+  assert.equal(st.autoInvite.sent, 0, JSON.stringify(st.autoInvite)); assert.equal(st.autoInvite.candidates, 0);
+  assert.equal(toPilots(env).length, 0);
+});
+
+test("הזמנה אוטומטית: מי שכבר רשום וקנה כרטיס חדש מקבל הודעת חידוש (פעם אחת)", () => {
+  const { env } = setup(); order(env, { eventId: EV.comm }); assert.ok(register(env).ok); env.mails.length = 0; liveInv(env);
+  order(env, { eventId: EV.comm, created: iso(env.now()) });
+  assert.equal(daily(env).autoInvite.sent, 1);
+  const p = toPilots(env); assert.equal(p.length, 1); assert.match(p[0].subject, /הכרטיס החדש התקבל/); assert.ok(!/רכש/.test(p[0].body));
+  env.advance(DAY); const n = env.mails.length; assert.equal(daily(env).autoInvite.sent, 0); assert.equal(env.mails.length, n);
+  // אחרי שהחידוש בוצע בפועל — אין יותר הודעות
+  assert.ok(env.call({ action: "regStart", email: MAIL }).ok); assert.ok(env.call({ action: "regFinish", email: MAIL, code: codeOf(env) }).renewed);
+  env.advance(DAY); const n2 = env.mails.length; assert.equal(daily(env).autoInvite.sent, 0); assert.equal(env.mails.length, n2);
+});
+
+test("הזמנה אוטומטית: כרטיס בקופון (חינם) מוזמן בנוסח שאינו ״רכשתם״", () => {
+  const { env } = setup(); liveInv(env);
+  order(env, { eventId: EV.pub, status: "FREE", invoice: { discount: { amount: { value: "100" }, code: "VIP" } } });
+  assert.equal(daily(env).autoInvite.sent, 1);
+  const p = toPilots(env); assert.equal(p.length, 1); assert.ok(!/רכש|רוכש/.test(p[0].body + p[0].subject));
+  const free = order(env, { eventId: EV.pub, status: "FREE", email: "free@example.com" });   // חינם בלי קופון — לא זכאי
+  env.advance(DAY); assert.equal(daily(env).autoInvite.candidates, 0, free.orderNumber);
+});
+
+test("הזמנה אוטומטית: רוכש שאינו חבר רשום לא יצליח להירשם — לא מוזמן, ומופיע בדוח למשרד פעם אחת", () => {
+  const { env } = setup(); liveInv(env); order(env, { eventId: EV.comm, memberId: undefined, firstName: "דנה", lastName: "בדיקה" });
+  const st = daily(env);
+  assert.equal(st.autoInvite.sent, 0); assert.equal(st.autoInvite.noMember, 1); assert.equal(toPilots(env).length, 0);
+  const r = toOrg(env); assert.equal(r.length, 1); assert.match(r[0].body, /אי אפשר להירשם/); assert.match(r[0].body, /דנה בדיקה/);
+  env.advance(DAY); assert.equal(daily(env).autoInvite.report, false); assert.equal(toOrg(env).length, 1, "אותו דוח לא נשלח שוב ושוב");
+});
+
+test("הזמנה אוטומטית (office): למשרד בלבד סיכום של מי יוזמן — בלי מייל למטיס ובלי סימון; אותו סיכום לא חוזר", () => {
+  const { env } = setup(); env.props.INVITE_MODE = "office"; env.props.NOTICE_MODE = "live"; order(env, { eventId: EV.pub });
+  const st = daily(env);
+  assert.equal(st.autoInvite.mode, "office"); assert.equal(st.autoInvite.sent, 0); assert.equal(toPilots(env).length, 0);
+  const r = toOrg(env); assert.equal(r.length, 1); assert.match(r[0].subject, /שלב ניסיון/); assert.match(r[0].body, /יוזמנו כשתעבירו/);
+  assert.ok(!Object.keys(env.props).some(k => k.startsWith("AI:")), "לא סומנה אף הזמנה");
+  env.advance(DAY); const n = env.mails.length; daily(env); assert.equal(env.mails.length, n);
+});
+
+test("הזמנה אוטומטית: כשל בשליחה לא מסמן — ההזמנה נשלחת בריצה הבאה", () => {
+  const { env } = setup(); liveInv(env); order(env, { eventId: EV.comm });
+  env.fail.mail = true; const st = daily(env);
+  assert.equal(st.autoInvite.sent, 0); assert.ok(st.autoInvite.errors >= 1);
+  assert.ok(!Object.keys(env.props).some(k => k.startsWith("AI:")));
+  env.fail.mail = false; env.advance(DAY); assert.equal(daily(env).autoInvite.sent, 1); assert.equal(toPilots(env).length, 1);
+});
+
+test("הזמנה אוטומטית: תקרה לריצה (AUTO_INVITE_MAX) — השאר ביום הבא; ושגיאת Wix לא עוצרת את שאר הבדיקה היומית", () => {
+  const { env } = setup(); liveInv(env); run(env, "CFG.AUTO_INVITE_MAX = 2");
+  for (let i = 0; i < 5; i++) order(env, { eventId: EV.comm, email: "p" + i + "@example.com" });
+  assert.equal(daily(env).autoInvite.sent, 2); env.advance(DAY); assert.equal(daily(env).autoInvite.sent, 2); env.advance(DAY); assert.equal(daily(env).autoInvite.sent, 1);
+  assert.equal(toPilots(env).length, 5);
+  env.fail.wix = 500; env.advance(DAY); const st = daily(env);
+  assert.ok(st.errors >= 1 && st.autoInvite === undefined, "השגיאה נספרה והבדיקה היומית חזרה כרגיל");
+});
+
+test("הזמנה אוטומטית: מעקב — מי שהגישה שלו הסתיימה ב-24 השעות האחרונות מופיע בדוח, ומסתיימים בחודש הקרוב", () => {
+  const { env } = setup(); order(env, { eventId: EV.comm }); assert.ok(register(env).ok); env.mails.length = 0; liveInv(env);
+  env.advance(DAY); setRec(env, u => { u.nu = env.now() + 10 * DAY; u.until = u.nu; });
+  order(env, { eventId: EV.comm, email: "newp@example.com", created: iso(env.now()) });
+  daily(env); const r = toOrg(env); assert.equal(r.length, 1); assert.match(r[0].body, /מסתיימים ב-30 הימים הקרובים/);
+  env.advance(DAY); setRec(env, u => { u.nu = env.now() - 3600000; u.until = u.nu; });
+  daily(env); const r2 = toOrg(env); assert.equal(r2.length, 2); assert.match(r2[1].body, /הגישה הסתיימה מאז הדוח הקודם/);
+});
+
+test("הזמנה אוטומטית: אם השירות עצמו (NOTICE_MODE) כבוי — לא שולחים הזמנות ולא שואלים את Wix", () => {
+  const { env } = setup(); env.props.INVITE_MODE = "live"; order(env, { eventId: EV.comm });
+  const st = daily(env); assert.deepEqual(st.autoInvite, { mode: "live", skipped: "notice_off" });
+  assert.equal(env.mails.length, 0); assert.equal(env.wix.calls.length, 0);
+});
+
+test("הזמנה אוטומטית: כרטיס בקשות טיסה שפג ושטרם נוצל מונע הרשמה (ticket_expired) — לכן לא מזמינים, והמקרה בדוח למשרד", () => {
+  const { env } = setup(); liveInv(env);
+  order(env, { eventId: EV.main, created: iso(env.now() - 400 * DAY) }); order(env, { eventId: EV.comm });
+  const st = daily(env); assert.equal(st.autoInvite.sent, 0); assert.equal(st.autoInvite.blocked, 1);
+  assert.equal(toPilots(env).length, 0); assert.match(toOrg(env)[0].body, /ההרשמה תידחה/);
+  assert.equal(env.call({ action: "regStart", email: MAIL }).ok, true);   // וההרשמה אכן נדחית — ההזמנה הייתה מטעה
+  assert.equal(env.call({ action: "regFinish", email: MAIL, code: codeOf(env), user: "dana.pilot", pass: "dana-pass-1234" }).error, "ticket_expired");
+});
+
+test("הזמנה אוטומטית: בלי שם בהזמנה — הדוח מציג את הכתובת (לא undefined), והברכה ״שלום,״; חשבון חסום לא מקבל חידוש", () => {
+  const { env } = setup(); liveInv(env); order(env, { eventId: EV.comm, firstName: "", lastName: "" });
+  daily(env); assert.match(toPilots(env)[0].body, /^שלום,/); const rep = toOrg(env)[0].body;
+  assert.ok(!/undefined/.test(rep)); assert.ok(rep.includes(MAIL));
+  const e2 = setup().env; order(e2, { eventId: EV.comm }); assert.ok(register(e2).ok); e2.mails.length = 0; liveInv(e2);
+  setRec(e2, u => { u.blocked = true; }); order(e2, { eventId: EV.comm, created: iso(e2.now()) });
+  assert.equal(daily(e2).autoInvite.sent, 0); assert.equal(toPilots(e2).length, 0);
+});
+
+test("הזמנה אוטומטית: כתובת המשרד לא נחשפת למטיס גם כשכתובת התמיכה לא הוגדרה", () => {
+  const { env } = setup(); liveInv(env); run(env, "CFG.SUPPORT_EMAIL = ''"); order(env, { eventId: EV.comm });
+  daily(env); const p = toPilots(env)[0]; assert.ok(!p.replyTo); assert.ok(!JSON.stringify(p).includes(orgOf(env)));
+});
+
+test("הזמנה אוטומטית: ״הסתיימו״ מדווח פעם אחת בלבד, ורשימת מי שאינו יכול להירשם לא חוזרת כשחשבון מסתיים", () => {
+  const { env } = setup(); order(env, { eventId: EV.comm }); assert.ok(register(env).ok); env.mails.length = 0; liveInv(env);
+  order(env, { eventId: EV.comm, email: "nm@example.com", memberId: undefined });
+  daily(env); assert.equal(toOrg(env).length, 1);                           // רשימת ״לא יכול להירשם״
+  env.advance(DAY); setRec(env, u => { u.nu = env.now() - 3600000; u.until = u.nu; });
+  daily(env); assert.equal(toOrg(env).length, 2); assert.match(toOrg(env)[1].body, /הגישה הסתיימה מאז הדוח הקודם/);
+  env.advance(DAY); daily(env); assert.equal(toOrg(env).length, 2, "אותו סיום לא מדווח שוב");
+  env.advance(DAY); daily(env); assert.equal(toOrg(env).length, 2, "והרשימה הקבועה לא חוזרת");
+});
+
+test("הזמנה אוטומטית: הגעה לתקרת העמודים של Wix מופיעה בדוח למשרד", () => {
+  const { env } = setup(); liveInv(env); run(env, "CFG.WIX_MAX_PAGES = 1");
+  for (let i = 0; i < 100; i++) order(env, { eventId: EV.comm, email: "q" + i + "@example.com" });
+  const st = daily(env); assert.equal(st.autoInvite.truncated, true); assert.match(toOrg(env)[0].body, /ארוכה מהמותר/);
+});
