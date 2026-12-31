@@ -1048,3 +1048,28 @@ test("הזמנה אוטומטית: הגעה לתקרת העמודים של Wix �
   for (let i = 0; i < 100; i++) order(env, { eventId: EV.comm, email: "q" + i + "@example.com" });
   const st = daily(env); assert.equal(st.autoInvite.truncated, true); assert.match(toOrg(env)[0].body, /ארוכה מהמותר/);
 });
+
+/* ===== ספירות לאפליקציית הצוות (teamStats) ===== */
+test("teamStats: בלי מפתח תקף נדחה; עם מפתח — ספירות בלבד (בלי שמות ומיילים), מנהל לא נספר, חסום לא פעיל, ושמור במטמון", () => {
+  const { env } = setup(); const t = env.now(), D = DAY;
+  const put = (n, u) => { env.props["U:" + n] = JSON.stringify(Object.assign({ role: "pilot", email: n + "@secret-example.com", displayName: "שם-סודי-" + n, tv: 1 }, u)); };
+  put("a", { until: t + 100 * D });                          // בקשות פעיל
+  put("b", { noreq: true, nu: t + 10 * D, until: t + 10 * D });   // הודעה פעיל, מסתיים בקרוב
+  put("c", { noreq: true, nu: t - D, until: t - D });         // הודעה שהסתיימה
+  put("d", { until: t + 5 * D, nu: t + 200 * D });            // בקשות מסתיים בקרוב + הודעה פעיל
+  put("e", { until: t + 100 * D, blocked: true });            // חסום: נספר, לא פעיל
+  put("f", { until: t - 2 * D });                             // בקשות שהסתיים
+  const call = key => env.call({ action: "teamStats", key });
+  assert.equal(call(KEY).error, "unauthorized", "בלי המפתח ב-Script Properties הפעולה כבויה");
+  env.props.TEAM_INVITE_KEY = "short"; assert.equal(call("short").error, "unauthorized");
+  env.props.TEAM_INVITE_KEY = KEY;
+  for (const k of ["", KEY + "x", KEY.slice(1), undefined]) assert.equal(call(k).error, "unauthorized");
+  const r = call(KEY); assert.ok(r.ok, JSON.stringify(r));
+  assert.deepEqual(plain(r.req), { total: 4, active: 2, soon: 1, ended: 1 }, "a,d,e,f (בלי הכרטיסים של הודעה בלבד ובלי המנהל)");
+  assert.deepEqual(plain(r.notice), { total: 3, active: 2, soon: 1, ended: 1 }, "b,c,d");
+  assert.equal(r.blocked, 1); assert.equal(r.invited, 0);
+  const s = JSON.stringify(plain(r));
+  assert.ok(!s.includes("secret-example") && !s.includes("שם-סודי") && !s.includes("itzik") && !s.includes(KEY), "אין בתשובה שם, מייל או מפתח");
+  put("g", { until: t + 100 * D });
+  assert.equal(call(KEY).req.total, 4, "הספירה נשמרת 5 דקות — פתיחה חוזרת אינה סורקת שוב");
+});
