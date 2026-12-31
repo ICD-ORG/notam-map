@@ -137,7 +137,7 @@ test("enabled: מפתח חסר = פעיל, false = כבוי", () => { assert.equ
 /* ===== חיבורים בדף ===== */
 test("wiring: index.html טוען notice.js ו-noticeui.js (?v=1) אחרי core/recheck ולפני ui.js; ui.js מחבר את החלון (hook) לניתוח ולהודעות; config.json features.notice בוליאני; הכפתור והכיסוי ב-auth.js", () => {
   const html = fs.readFileSync(path.join(ROOT, "members-k38p/requests/index.html"), "utf8"), srcs = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]), at = n => srcs.findIndex(s => s.startsWith("js/" + n + ".js"));
-  assert.ok(srcs.includes("js/notice.js?v=1") && srcs.includes("js/noticeui.js?v=2"), "תגי הסקריפט");
+  assert.ok(srcs.includes("js/notice.js?v=1") && srcs.includes("js/noticeui.js?v=3"), "תגי הסקריפט");
   assert.ok(at("core") < at("notice") && at("recheck") < at("notice") && at("recheckui") < at("noticeui") && at("notice") < at("noticeui") && at("noticeui") < at("ui"), "סדר הטעינה");
   const ui = fs.readFileSync(JS("ui.js"), "utf8");
   assert.ok(/window\.ReqNoticeUI\.hook\(\{ analyze: recheckAnalyze, advise: noticeAdvise, busy: myreqBusy \}\)/.test(ui), "hook ב-ui.js");
@@ -150,4 +150,37 @@ test("wiring: index.html טוען notice.js ו-noticeui.js (?v=1) אחרי core/
   for (const k of ["service_off", "no_requests_access", "notice_off", "no_notice_access", "no_email", "bad_notice", "need_date", "trial_needs_date"]) assert.ok(new RegExp("\\b" + k + ":").test(auth), "הודעת שגיאה " + k);
   const orgAddr = vm.runInContext("orgAddr_()", makeEnv().sandbox);   // כתובת המשרד כפי שהשרת מחזיק (לא נכתבת כאן)
   assert.ok(orgAddr && !(fs.readFileSync(JS("noticeui.js"), "utf8") + fs.readFileSync(JS("notice.js"), "utf8") + auth + html).includes(orgAddr), "כתובת המשרד לא בקוד הלקוח");
+});
+
+/* ===== מפה, כלי טיס ומהות הטיסה בטופס (noticeui.js) ===== */
+const NUI = require(JS("noticeui.js"));
+test("noticeui: הטופס כולל מפה, שדה קואורדינטות, הוספת כלי טיס, ושדה מהות מרובה שורות עם הצעות מהתצורה", () => {
+  const h = NUI.formHtml(cfg);
+  for (const id of ["ntMap", "ntLocate", "ntBaseSat", "ntBaseOsm", "ntMapMsg", "ntCoord", "ntRadius", "ntAcList", "ntAcNew", "ntAcAdd", "ntChips", "ntPurpose"]) assert.ok(h.includes('id="' + id + '"'), id);
+  assert.ok(h.indexOf('id="ntMap"') < h.indexOf('id="ntCoord"'), "המפה מעל שדה הקואורדינטות");
+  assert.ok(/<textarea id="ntPurpose"[^>]*maxlength="200"/.test(h) && !/list="ntPurposes"/.test(h), "מהות: textarea עד 200 תווים, בלי datalist");
+  cfg.aircraft.forEach((a, i) => assert.ok(h.includes('name="ntAc" value="' + a + '"' + (i === 0 ? " checked" : "") + ">"), "כלי טיס מהתצורה: " + a));
+  assert.equal((h.match(/class="ntChip"/g) || []).length, cfg.purposes.length, "הצעה לכל מהות בתצורה");
+  assert.ok(!h.includes('data-my="1"'), "בלי window/localStorage אין כלי טיס אישיים");
+});
+test("noticeui: ערכים מהתצורה נכנסים ל-HTML רק דרך esc (שם כלי טיס והצעת מהות עם תווי HTML)", () => {
+  const h = NUI.formHtml(Object.assign({}, cfg, { aircraft: ['<img src=x onerror=alert(1)>'], purposes: ['"><script>x</script>'] }));
+  assert.ok(!/<img src=x|<script>x/.test(h) && h.includes("&lt;img src=x onerror=alert(1)&gt;") && h.includes("&quot;&gt;&lt;script&gt;"), "מוצפן");
+});
+test("noticeui: מגבלות — עד 6 כלי טיס (כמו השרת), Enter בשדה ההוספה לא שולח, ואין \\uXXXX בקוד", () => {
+  const src = fs.readFileSync(JS("noticeui.js"), "utf8"), gs = fs.readFileSync(path.join(ROOT, "apps-script/Code.gs"), "utf8");
+  assert.ok(/const AC_MAX = 6\b/.test(src) && /\.slice\(0, 6\)\.map\(function \(x\) \{ return noticeStr_\(x, 80\); \}\)/.test(gs), "AC_MAX זהה לחיתוך בשרת (Code.gs flightNotice)");
+  assert.ok(/ev\.key === "Enter"\) \{ ev\.preventDefault\(\); acAdd\(\);/.test(src), "Enter מוסיף כלי טיס ואינו שולח");
+  assert.ok(/raw\.aircraft\.length > AC_MAX/.test(src), "יותר מ-6 מסומנים — שגיאה ולא חיתוך שקט");
+  assert.ok(!/\\u[0-9a-fA-F]{4}/.test(src), "אין \\uXXXX בקובץ");
+  assert.equal(N.LIMITS.aircraft, 80); assert.equal(N.LIMITS.purpose, 200);
+});
+test("שם השולח במיילים: Code.gs ותצוגת חלון השליחה (ui.js) זהים, ושם הגורם המבקש בטופס (org_defaults) לא השתנה", () => {
+  const gs = fs.readFileSync(path.join(ROOT, "apps-script/Code.gs"), "utf8"), ui = fs.readFileSync(JS("ui.js"), "utf8"), auth = fs.readFileSync(JS("auth.js"), "utf8");
+  const m = /SENDER_NAME: '([^']+)'/.exec(gs); assert.ok(m, "SENDER_NAME ב-Code.gs");
+  assert.equal(m[1], "הארגון הישראלי לרחפנים - ICD");
+  assert.ok(ui.includes('const ORG_NAME = () => "' + m[1] + '";'), "ui.js: אותו שם בתצוגה המקדימה");
+  assert.ok(ui.includes("(שם השולח ״" + m[1] + "״)") && (auth.match(new RegExp("שם השולח ״" + m[1] + "״", "g")) || []).length === 4, "טקסטי העזרה");
+  assert.ok(!ui.includes("לרב להב״)") && !auth.includes("שם השולח ״הארגון הישראלי לרב להב"), "אין שם שולח ישן בטקסטי העזרה");
+  assert.equal(J("members-k38p/requests/config.json").org_defaults.name, "הארגון הישראלי לרב להב", "הגורם המבקש בטופס — כמו שהיה");
 });

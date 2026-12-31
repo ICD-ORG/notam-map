@@ -1197,7 +1197,7 @@ try {
       check("כפתור 'שלח' נפתח כשהבקשה מוכנה", !(await page.isDisabled("#btnSend")), "");
       await page.click("#btnSend"); await page.waitForSelector(".sendBox");
       const mt = await page.textContent(".sendBox");
-      check("חלון השליחה (מנהל = חשבון ארגוני בלי כתובת שמורה): מצב בדיקה, נמען כתובת הארגון בלבד, התשובות אל הארגון, נושא וקבצים", /מצב בדיקה/.test(mt) && /המייל יישלח רק אל office@icd\.org\.il ולא למשרד נוטאם · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרב להב/.test(mt.replace(/\s+/g, " ")) && /שלח בדיקה אליי/.test(mt) && /בקשה לסגירה אווירית —/.test(mt) && /קובץ KML/.test(mt) && ["תצ״א — תקריב", "מפת רחובות — תקריב", "הדמיה וסימונים — מבט כללי", "מפת אזור — מרוחק"].every(n => mt.includes(n)) && !/notamoffice@iaa\.gov\.il, nofm/.test(mt.split("נוסח המייל")[0].split("אל:")[1] || ""), mt.replace(/\s+/g, " ").slice(0, 200));
+      check("חלון השליחה (מנהל = חשבון ארגוני בלי כתובת שמורה): מצב בדיקה, נמען כתובת הארגון בלבד, התשובות אל הארגון, נושא וקבצים", /מצב בדיקה/.test(mt) && /המייל יישלח רק אל office@icd\.org\.il ולא למשרד נוטאם · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרחפנים - ICD/.test(mt.replace(/\s+/g, " ")) && /שלח בדיקה אליי/.test(mt) && /בקשה לסגירה אווירית —/.test(mt) && /קובץ KML/.test(mt) && ["תצ״א — תקריב", "מפת רחובות — תקריב", "הדמיה וסימונים — מבט כללי", "מפת אזור — מרוחק"].every(n => mt.includes(n)) && !/notamoffice@iaa\.gov\.il, nofm/.test(mt.split("נוסח המייל")[0].split("אל:")[1] || ""), mt.replace(/\s+/g, " ").slice(0, 200));
       check("כפתור השליחה חסום עד סימון האישור", await page.isDisabled("#sendGo"), "");
       await page.check("#sendOk"); check("אחרי סימון האישור הכפתור נפתח", !(await page.isDisabled("#sendGo")), "");
       await page.click("#sendGo");
@@ -2209,7 +2209,7 @@ try {
     check("חשבון ארגוני שנוצר ידנית בלי כתובת: org=true, email ריק, copyTo=כתובת הארגון, copyToIsOwner=true", g.org === true && g.email === "" && g.copyTo === ORGA && g.own === true && g.role === "user", JSON.stringify(g));
     check("משתמש רגיל אחר: כפתור הדרייב מוצג והמייל הידני מוסתר", await driveShown(), "");
     t = await dlg();
-    check("דיאלוג ארגוני (חי, בלי כתובת רשומה): ״עותק: הארגון (office@icd.org.il) · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרב להב״, בלי הכתובת של הבעלים", t.includes("עותק: הארגון (" + ORGA + ") · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרב להב") && !t.includes(OWNER) && !t.includes("בעל המערכת") && (await page.textContent("#sendSelf")) === "שלח רק לעצמי (עותק לבדיקה)", t.slice(0, 500));
+    check("דיאלוג ארגוני (חי, בלי כתובת רשומה): ״עותק: הארגון (office@icd.org.il) · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרחפנים - ICD״, בלי הכתובת של הבעלים", t.includes("עותק: הארגון (" + ORGA + ") · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרחפנים - ICD") && !t.includes(OWNER) && !t.includes("בעל המערכת") && (await page.textContent("#sendSelf")) === "שלח רק לעצמי (עותק לבדיקה)", t.slice(0, 500));
     await page.check("#sendOk"); await page.click("#sendGo"); await waitSent("נשלחה למשרד נוטאם|נכשלה|כבר נשלחה");
     pr = norm(await page.textContent("#sendProg")); m = lastMail();
     check("שליחה למשרד מחשבון ארגוני בלי כתובת: cc=כתובת הארגון (ללא bcc), replyTo=הארגון, name=שם הארגון, ההודעה ״(עותק לארגון)״", /^נשלחה למשרד נוטאם ✔ \(עותק לארגון\)/.test(pr) && m.to === OFFICE && m.cc === ORGA && !m.bcc && m.replyTo === ORGA && m.name === "הארגון הישראלי לרב להב", pr + " | " + JSON.stringify({ to: m.to, cc: m.cc, bcc: m.bcc, name: m.name }));
@@ -2745,7 +2745,7 @@ try {
 
   /* ===== תרחיש 17: הפרדה וניהול בין מה שהארגון שולח לבין מה שמטיסים עצמאיים שולחים (חוזה שרת↔לקוח): סוג חשבון (org), ברירות מחדל ארגוניות, שם השולח (fromName), דיאלוגי שליחה לכל סוג ומצב, ניהול (setOrg, סיכומים, סינון), כתובת תמיכה ===== */
   {
-    const ORG_ADDR = "office@icd.org.il", ORG_NAME = "הארגון הישראלי לרב להב", OFFICE = "notamoffice@iaa.gov.il,nofm@iaa.gov.il", SUFFIX = " — דרך מערכת בקשות הטיסה";
+    const ORG_ADDR = "office@icd.org.il", ORG_NAME = "הארגון הישראלי לרב להב", SENDER_ORG = "הארגון הישראלי לרחפנים - ICD", OFFICE = "notamoffice@iaa.gov.il,nofm@iaa.gov.il", SUFFIX = " — דרך מערכת בקשות הטיסה";
     const norm = s => s.replace(/\s+/g, " ");
     // עולם מדומה: מנהל (ארגוני), olga.org (ארגוני, נוצר ידנית — ברירת מחדל), dana.pilot (נרשמה עם כרטיס — עצמאית, כתובת שמורה), ron.pilot (עצמאי שנוצר ידנית עם org:false, בלי כתובת)
     const first = await newPage(browser); const env = first.page._env; await first.ctx.close();
@@ -2835,24 +2835,24 @@ try {
     let g = await page.evaluate(() => ({ email: ReqAuth.getEmail(), copyTo: ReqAuth.getCopyTo(), own: ReqAuth.getCopyToIsOwner(), org: ReqAuth.isOrg() }));
     check("מנהל: השרת מחזיר org=true; בלי כתובת שמורה: copyTo=כתובת הארגון (מוצגת רק לארגוני)", g.org === true && g.email === "" && g.copyTo === ORG_ADDR && g.own === true, JSON.stringify(g));
     let t = await dlg();
-    check("דיאלוג ארגוני (חי): ״אל: <משרד נוטאם> · עותק: הארגון (<כתובת>) · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרב להב״", t.includes("אל: notamoffice@iaa.gov.il, nofm@iaa.gov.il · עותק: הארגון (" + ORG_ADDR + ") · התשובות יחזרו אל הארגון · שם השולח: " + ORG_NAME) && (await page.textContent("#sendGo")) === "שלח למשרד נוטאם" && (await page.textContent("#sendSelf")) === "שלח רק לעצמי (עותק לבדיקה)", t.slice(0, 500));
-    check("דיאלוג ארגוני (חי): ״שלח רק לעצמי״ — אל כתובת הארגון בלבד, התשובות אל הארגון, לא נשלח למשרד; בלי שורת ״שם השולח במייל״ של מטיס ובלי ״בעל המערכת״", t.includes("אל: " + ORG_ADDR + " בלבד · התשובות יחזרו אל הארגון · שם השולח: " + ORG_NAME + " · לא נשלח למשרד") && !t.includes("שם השולח במייל") && !t.includes("בעל המערכת") && t.includes("הבקשה נשמרת בארכיון הארגון בדרייב"), t.slice(0, 700));
+    check("דיאלוג ארגוני (חי): ״אל: <משרד נוטאם> · עותק: הארגון (<כתובת>) · התשובות יחזרו אל הארגון · שם השולח: הארגון הישראלי לרב להב״", t.includes("אל: notamoffice@iaa.gov.il, nofm@iaa.gov.il · עותק: הארגון (" + ORG_ADDR + ") · התשובות יחזרו אל הארגון · שם השולח: " + SENDER_ORG) && (await page.textContent("#sendGo")) === "שלח למשרד נוטאם" && (await page.textContent("#sendSelf")) === "שלח רק לעצמי (עותק לבדיקה)", t.slice(0, 500));
+    check("דיאלוג ארגוני (חי): ״שלח רק לעצמי״ — אל כתובת הארגון בלבד, התשובות אל הארגון, לא נשלח למשרד; בלי שורת ״שם השולח במייל״ של מטיס ובלי ״בעל המערכת״", t.includes("אל: " + ORG_ADDR + " בלבד · התשובות יחזרו אל הארגון · שם השולח: " + SENDER_ORG + " · לא נשלח למשרד") && !t.includes("שם השולח במייל") && !t.includes("בעל המערכת") && t.includes("הבקשה נשמרת בארכיון הארגון בדרייב"), t.slice(0, 700));
     await sendSelf("נשלח|נכשלה");
     let m = lastMail();
-    check("ארגוני, לעצמי: to=כתובת הארגון, בלי עותק ובלי bcc, replyTo=הארגון, name=שם הארגון; הבקשה כוללת fromName=הגורם שהוקלד ו-target=self", env.mails.length === 1 && m.to === ORG_ADDR && !m.cc && !m.bcc && m.replyTo === ORG_ADDR && m.name === ORG_NAME && lastSend().target === "self" && lastSend().fromName === "חברת המנהל בע״מ", JSON.stringify({ to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo, name: m.name, send: lastSend() }));
+    check("ארגוני, לעצמי: to=כתובת הארגון, בלי עותק ובלי bcc, replyTo=הארגון, name=שם הארגון; הבקשה כוללת fromName=הגורם שהוקלד ו-target=self", env.mails.length === 1 && m.to === ORG_ADDR && !m.cc && !m.bcc && m.replyTo === ORG_ADDR && m.name === SENDER_ORG && lastSend().target === "self" && lastSend().fromName === "חברת המנהל בע״מ", JSON.stringify({ to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo, name: m.name, send: lastSend() }));
     check("ארגוני, לעצמי: ההודעה ״נשלח לארגון ✔ — לא נשלח למשרד נוטאם״", norm(await page.textContent("#sendProg")) === "נשלח לארגון ✔ — לא נשלח למשרד נוטאם.", norm(await page.textContent("#sendProg")));
     await sendOffice("נשלחה למשרד נוטאם|נכשלה|כבר נשלחה");
     m = lastMail();
-    check("ארגוני, למשרד: to=משרד נוטאם, cc=כתובת הארגון בלבד, בלי bcc, replyTo=הארגון, name=שם הארגון; fromName=הגורם שהוקלד, target=office, expectMode=live", env.mails.length === 2 && m.to === OFFICE && m.cc === ORG_ADDR && !m.bcc && m.replyTo === ORG_ADDR && m.name === ORG_NAME && lastSend().target === "office" && lastSend().expectMode === "live" && lastSend().fromName === "חברת המנהל בע״מ", JSON.stringify({ to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo, name: m.name }));
+    check("ארגוני, למשרד: to=משרד נוטאם, cc=כתובת הארגון בלבד, בלי bcc, replyTo=הארגון, name=שם הארגון; fromName=הגורם שהוקלד, target=office, expectMode=live", env.mails.length === 2 && m.to === OFFICE && m.cc === ORG_ADDR && !m.bcc && m.replyTo === ORG_ADDR && m.name === SENDER_ORG && lastSend().target === "office" && lastSend().expectMode === "live" && lastSend().fromName === "חברת המנהל בע״מ", JSON.stringify({ to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo, name: m.name }));
     check("ארגוני, למשרד: ההודעה ״נשלחה למשרד נוטאם ✔ (עותק לארגון)״", /^נשלחה למשרד נוטאם ✔ \(עותק לארגון\) — notamoffice@iaa\.gov\.il, nofm@iaa\.gov\.il · /.test(norm(await page.textContent("#sendProg"))), norm(await page.textContent("#sendProg")));
     await closeDlg();
     { const fo = reqFolders(env)[0];
       check("הבקשה הארגונית נשמרה בתיקיית ״הארגון״ בדרייב (מתחת לראשית), וקישור התיקייה מוצג למנהל", !!fo && /^הארגון\//.test(folderPath(env, fo)) && /פתח את התיקייה בדרייב/.test(await page.innerHTML("#sendMsg")), fo ? folderPath(env, fo) : "אין תיקייה"); }
     setMode("test"); await newSite("אתר ארגוני בדיקה");
     t = await dlg();
-    check("דיאלוג ארגוני (בדיקה): ״מצב בדיקה — המייל יישלח רק אל <כתובת הארגון> ולא למשרד נוטאם · התשובות יחזרו אל הארגון · שם השולח: …״, כפתור אחד", t.includes("מצב בדיקה — המייל יישלח רק אל " + ORG_ADDR + " ולא למשרד נוטאם · התשובות יחזרו אל הארגון · שם השולח: " + ORG_NAME) && (await page.textContent("#sendGo")) === "שלח בדיקה אליי" && !(await page.$("#sendSelf")), t.slice(0, 400));
+    check("דיאלוג ארגוני (בדיקה): ״מצב בדיקה — המייל יישלח רק אל <כתובת הארגון> ולא למשרד נוטאם · התשובות יחזרו אל הארגון · שם השולח: …״, כפתור אחד", t.includes("מצב בדיקה — המייל יישלח רק אל " + ORG_ADDR + " ולא למשרד נוטאם · התשובות יחזרו אל הארגון · שם השולח: " + SENDER_ORG) && (await page.textContent("#sendGo")) === "שלח בדיקה אליי" && !(await page.$("#sendSelf")), t.slice(0, 400));
     await sendOffice("נשלח במצב בדיקה|נכשלה"); m = lastMail();
-    check("ארגוני, בדיקה: to=כתובת הארגון בלבד, בלי bcc, replyTo=הארגון, name=שם הארגון; fromName נשלח גם בבדיקה", m.to === ORG_ADDR && !m.cc && !m.bcc && m.replyTo === ORG_ADDR && m.name === ORG_NAME && lastSend().fromName === "חברת המנהל בע״מ" && /^נשלח במצב בדיקה לארגון ✔/.test(norm(await page.textContent("#sendProg"))), norm(await page.textContent("#sendProg")));
+    check("ארגוני, בדיקה: to=כתובת הארגון בלבד, בלי bcc, replyTo=הארגון, name=שם הארגון; fromName נשלח גם בבדיקה", m.to === ORG_ADDR && !m.cc && !m.bcc && m.replyTo === ORG_ADDR && m.name === SENDER_ORG && lastSend().fromName === "חברת המנהל בע״מ" && /^נשלח במצב בדיקה לארגון ✔/.test(norm(await page.textContent("#sendProg"))), norm(await page.textContent("#sendProg")));
     await closeDlg();
 
     // --- ב2. olga (ארגונית שאינה מנהלת) עם כתובת שמורה משלה: העותק לארגון ולכתובת שלה, בלי כפילות ---
@@ -2862,9 +2862,9 @@ try {
     g = await page.evaluate(() => ({ email: ReqAuth.getEmail(), copyTo: ReqAuth.getCopyTo(), own: ReqAuth.getCopyToIsOwner(), org: ReqAuth.isOrg(), role: ReqAuth.getRole() }));
     check("olga: ארגונית (org=true, role=user) עם כתובת שמורה — copyTo=הכתובת שלה", g.org === true && g.role === "user" && g.email === "olga@example.com" && g.copyTo === "olga@example.com" && g.own === false, JSON.stringify(g));
     t = await dlg();
-    check("דיאלוג ארגוני עם כתובת שמורה: ״עותק: הארגון ואליך (olga@example.com) · התשובות יחזרו אל הארגון״; כפתור ״שמור בדרייב״ מוצג (לכולם) והמייל הידני מוסתר (לא מנהלת)", t.includes("עותק: הארגון ואליך (olga@example.com) · התשובות יחזרו אל הארגון · שם השולח: " + ORG_NAME) && (await page.locator(".hw:has(#btnDrive)").isVisible()) && !(await page.isVisible("#manualMail")), t.slice(0, 400));
+    check("דיאלוג ארגוני עם כתובת שמורה: ״עותק: הארגון ואליך (olga@example.com) · התשובות יחזרו אל הארגון״; כפתור ״שמור בדרייב״ מוצג (לכולם) והמייל הידני מוסתר (לא מנהלת)", t.includes("עותק: הארגון ואליך (olga@example.com) · התשובות יחזרו אל הארגון · שם השולח: " + SENDER_ORG) && (await page.locator(".hw:has(#btnDrive)").isVisible()) && !(await page.isVisible("#manualMail")), t.slice(0, 400));
     await sendOffice("נשלחה למשרד נוטאם|נכשלה|כבר נשלחה"); m = lastMail();
-    check("ארגונית עם כתובת, למשרד: cc=כתובת הארגון וגם כתובתה (בלי כפילות), בלי bcc, replyTo=הארגון, name=שם הארגון; ההודעה ״(עותק אליך ולארגון)״; בלי קישור לתיקייה", m.to === OFFICE && m.cc === ORG_ADDR + ",olga@example.com" && !m.bcc && m.replyTo === ORG_ADDR && m.name === ORG_NAME && /\(עותק אליך ולארגון\)/.test(norm(await page.textContent("#sendProg"))) && !(await page.$("#sendMsg a")), JSON.stringify({ to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo }));
+    check("ארגונית עם כתובת, למשרד: cc=כתובת הארגון וגם כתובתה (בלי כפילות), בלי bcc, replyTo=הארגון, name=שם הארגון; ההודעה ״(עותק אליך ולארגון)״; בלי קישור לתיקייה", m.to === OFFICE && m.cc === ORG_ADDR + ",olga@example.com" && !m.bcc && m.replyTo === ORG_ADDR && m.name === SENDER_ORG && /\(עותק אליך ולארגון\)/.test(norm(await page.textContent("#sendProg"))) && !(await page.$("#sendMsg a")), JSON.stringify({ to: m.to, cc: m.cc, bcc: m.bcc, replyTo: m.replyTo }));
     await closeDlg();
 
     // --- ב3. dana (עצמאית עם כתובת שמורה) ---
@@ -8070,6 +8070,21 @@ try {
       ck("אחרי הכניסה: מסך מלא עם הטופס בלבד (בלי כפתור למערכת בקשות הטיסה), והדף שמאחוריו מכוסה", /ntApp/.test(st.cls) && st.full && st.covered && st.body && !st.gt && /מחובר: trial\.pilot/.test(st.txt) && /בקשות טיסה ICD/.test(st.txt) && /הודעה על טיסה/.test(st.txt), JSON.stringify({ c: st.cls, f: st.full, v: st.covered }));
       ck("בדפדפן (לא אפליקציה מותקנת): הסבר קצר ״להוספת האפליקציה למסך הבית״ מעל הטופס, עם שלבי אייפון ואנדרואיד", /הוספה למסך הבית/.test(await page.textContent("#ntInstall")) && /Safari/.test(await page.textContent("#ntInstall")) && /Chrome/.test(await page.textContent("#ntInstall")), "");
       await page.screenshot({ path: path.join(OUT, "noticeapp-1-form.png") });
+      // מפה לסימון הנקודה, הוספת כלי טיס, והצעות למהות הטיסה — בדף האמיתי של האפליקציה
+      { await page.locator("#ntMap").scrollIntoViewIfNeeded(); const bx = await page.locator("#ntMap").boundingBox(), sub0 = await page.evaluate(() => { window.__ntSub = 0; document.getElementById("ntForm").addEventListener("submit", () => { window.__ntSub++; }); return 0; });
+        ck("האפליקציה: מפה (Leaflet) בטופס, מעל שדה הקואורדינטות, בלי סמן בהתחלה", await page.evaluate(() => { const m = document.querySelector("#naBody #ntMap.leaflet-container"), c = document.getElementById("ntCoord"); return !!m && !document.querySelector("#naBody .leaflet-marker-icon") && !!(m.compareDocumentPosition(c) & Node.DOCUMENT_POSITION_FOLLOWING); }), "");
+        await page.mouse.click(bx.x + bx.width / 2, bx.y + bx.height / 2);
+        const cv = await page.inputValue("#ntCoord");
+        ck("הקשה על המפה ממלאת את שדה הקואורדינטות (בתוך ישראל) ומציבה סמן ומעגל רדיוס", /^3[0-3]\.\d{6}, 3[4-6]\.\d{6}$/.test(cv) && await page.evaluate(() => !!document.querySelector("#naBody .leaflet-marker-icon") && !!document.querySelector("#naBody .leaflet-overlay-pane path")), cv);
+        await page.fill("#ntAcNew", "  Autel   EVO II "); await page.press("#ntAcNew", "Enter");
+        const ac = await page.evaluate(() => Array.from(document.querySelectorAll('#ntAcList input[name="ntAc"]')).map(i => ({ v: i.value, c: i.checked, my: i.dataset.my === "1" })));
+        ck("כלי טיס נוסף: Enter בשדה ההוספה מוסיף (מסומן, רווחים מנוקים) ואינו שולח את הטופס", ac.length === 4 && ac[3].v === "Autel EVO II" && ac[3].c && ac[3].my && (await page.evaluate(() => window.__ntSub)) === 0 && (await page.evaluate(() => document.getElementById("ntOut").textContent)) === "", JSON.stringify(ac));
+        ck("כלי הטיס שהוסף נשמר במכשיר לפי המשתמש, ויש לו כפתור הסרה", await page.evaluate(() => JSON.stringify(JSON.parse(localStorage.getItem("ReqNoticeAc:trial.pilot"))) === JSON.stringify(["Autel EVO II"]) && document.querySelectorAll(".ntAcDel").length === 1), "");
+        await page.click('.ntAcDel[data-ac="Autel EVO II"]');
+        ck("הסרה מוחקת את כלי הטיס מהרשימה ומהמכשיר", await page.evaluate(() => document.querySelectorAll('#ntAcList input[name="ntAc"]').length === 3 && JSON.parse(localStorage.getItem("ReqNoticeAc:trial.pilot")).length === 0), "");
+        ck("מהות הטיסה: שדה מרובה שורות עם רמז והצעות מהתצורה; לחיצה על הצעה ממלאת אותו",
+          await page.evaluate(() => { const p = document.getElementById("ntPurpose"); return p.tagName === "TEXTAREA" && p.placeholder.length > 10 && document.querySelectorAll("#ntChips .ntChip").length === 3; }) && await (async () => { await page.click("#ntChips .ntChip >> nth=0"); return (await page.inputValue("#ntPurpose")) === "לצורך צילום אירוע תקשורתי"; })(), "");
+        await page.fill("#ntPurpose", ""); await page.fill("#ntCoord", ""); }
       const m0 = env.mails.length, o0 = page._calls.overpass;
       await fillNotice(page); await page.click("#ntGo");
       await page.waitForFunction(() => /הסיכום נשלח|שלב ניסיון: הסיכום נשלח/.test((document.getElementById("ntOut") || {}).textContent || ""), null, { timeout: 180000 });

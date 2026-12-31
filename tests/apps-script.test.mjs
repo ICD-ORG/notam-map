@@ -1020,7 +1020,7 @@ function pilotUser(env, email = "pilot@example.com", user = "dana.pilot") {
 const sendTo = (env, token, folderId, extra) => env.call({ action: "sendRequest", expectMode: modeOf(env), token, folderId, subject: "בקשה — נושא", body: "גוף", ...extra });
 const rcpts = v => (v === undefined || v === "" ? [] : String(v).split(","));   // רשימת נמענים כפי שנמסרה ל-MailApp
 const SELF_PREFIX = "[עותק לעצמי — לא נשלח למשרד נוטאם] ", TEST_PREFIX = "[בדיקה — לא נשלח למשרד נוטאם] ";
-const SENDER_SUFFIX = " — דרך מערכת בקשות הטיסה", ORG_NAME = "הארגון הישראלי לרב להב", FEATURES = ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord", "clientLog"];
+const SENDER_SUFFIX = " — דרך מערכת בקשות הטיסה", ORG_NAME = "הארגון הישראלי לרחפנים - ICD", FEATURES = ["sendTarget", "orgSplit", "advView", "myRequests", "recheck", "mailSkipsCoord", "clientLog"];
 
 for (const [mode, target, want] of [
   ["test", "office", { to: ["pilot@example.com"], cc: [], prefix: TEST_PREFIX }],
@@ -2927,7 +2927,7 @@ test("README של השרת: כל קבוע CFG שמוזכר בו קיים בקו�
   for (const k of ["REG_NOTICKET_HOURS", "REG_NOTICKET_PER_HOUR", "REG_NOTICKET_PER_DAY", "REG_NOTICKET"]) assert.ok(readme.includes("`" + k + "`"), "README מזכיר את " + k);   // הודעת 'לא נמצא כרטיס': שלושת הקבועים והספר ב-Script Properties
   assert.ok(cfg.REG_NOTICKET_PER_HOUR <= cfg.REG_NOTICKET_PER_DAY && cfg.REG_NOTICKET_PER_DAY <= 300, "התקציב השעתי ≤ היומי, והיומי בתוך תקרת הרשומה (300)");
   // הפרדה בין הארגון למטיסים: הקבועים החדשים, הפעולות והשדות מתועדים, וערכי ברירת המחדל זהים לחוזה
-  for (const [k, v] of [["ADMIN_COPY_TO", "office@icd.org.il"], ["ORG_FOLDER_NAME", "הארגון"], ["PILOTS_FOLDER_NAME", "מטיסים"], ["SENDER_NAME", "הארגון הישראלי לרב להב"], ["SENDER_SUFFIX", " — דרך מערכת בקשות הטיסה"], ["SENDER_FALLBACK", "מטיס"], ["SENDER_MAX", 60]]) {
+  for (const [k, v] of [["ADMIN_COPY_TO", "office@icd.org.il"], ["ORG_FOLDER_NAME", "הארגון"], ["PILOTS_FOLDER_NAME", "מטיסים"], ["SENDER_NAME", "הארגון הישראלי לרחפנים - ICD"], ["SENDER_SUFFIX", " — דרך מערכת בקשות הטיסה"], ["SENDER_FALLBACK", "מטיס"], ["SENDER_MAX", 60]]) {
     assert.equal(cfg[k], v, k);
     assert.ok(readme.includes("`" + k + "`"), "README מזכיר את " + k);
   }
