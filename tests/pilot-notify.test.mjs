@@ -397,7 +397,7 @@ test("הודעה על טיסה: טקסט עוין מנוקה — HTML בורח, 
   assert.ok(res.ok, JSON.stringify(res)); const m = env.mails[0];
   assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202e]/.test(m.subject + m.body), "בלי תווי בקרה");
   assert.ok(!/[\r\n]/.test(m.subject), "הנושא בשורה אחת");
-  assert.ok(!m.htmlBody.includes("<img") && m.htmlBody.includes("&lt;img"), "HTML בורח");
+  assert.equal(m.htmlBody.split("<img").length - 1, 1, "רק תמונת הלוגו; ערך מהמשתמש לא נכנס כ-HTML"); assert.ok(m.htmlBody.includes("&lt;img"), "HTML בורח");
   assert.ok(m.body.length < 4000, "אורך נחתך");
   assert.equal(m.to, MAIL); assert.ok(!JSON.stringify(m).includes("x@evil.test") || !m.bcc.includes("evil"));
 });
@@ -506,7 +506,7 @@ test("מייל התקנה: כשל במייל לא מכשיל הוספה / הפע
   env.fail.mail = false;
   assert.ok(trialAdd(env, token, { newUser: "trial.evil", email: "evil@example.com", displayName: "<img src=x onerror=alert(1)>" }).ok);
   const m = installMails(env).find(x => x.to === "evil@example.com"); assert.ok(m);
-  assert.ok(!m.htmlBody.includes("<img") && m.htmlBody.includes("&lt;img"), "HTML בורח");
+  assert.equal(m.htmlBody.split("<img").length - 1, 1, "רק תמונת הלוגו; ערך מהמשתמש לא נכנס כ-HTML"); assert.ok(m.htmlBody.includes("&lt;img"), "HTML בורח");
 });
 
 /* ===== אפליקציה נפרדת: ניסוח הרשמה, ברוכים הבאים, וחידוש ===== */
@@ -863,4 +863,20 @@ test("הזמנה: months מתקבל כמספר שלם (או ספרות בלבד)
   const { env, token } = setupN();
   for (const bad of [true, [2], 1.5, "0x2", "2.5", "", null, {}, -1, "٢"]) assert.equal(invite(env, token, { months: bad }).error, "bad_months", JSON.stringify(bad));
   assert.ok(invite(env, token, { months: "3" }).ok);
+});
+
+test("מיילים למטיס: לוגו הארגון בראש המייל, עם קישור לאתר; הקישור והתמונה https בלבד; בלי כתובת המשרד; ובלי לוגו כשההגדרה ריקה או לא תקינה", () => {
+  const { env, token } = setupN(); const org = run(env, "orgAddr_()"), logo = run(env, "CFG.LOGO_URL"), site = run(env, "CFG.SITE_URL");
+  assert.ok(logo.startsWith("https://") && site === "https://www.icd.org.il");
+  assert.ok(invite(env, token).ok); const m = env.mails[env.mails.length - 1];
+  assert.ok(m.htmlBody.indexOf("<img") >= 0 && m.htmlBody.indexOf("<img") < m.htmlBody.indexOf("שלום"), "הלוגו לפני הטקסט");
+  assert.ok(m.htmlBody.includes('<a href="' + site + '" target="_blank" rel="noopener noreferrer"><img src="' + logo + '"'), "הלוגו עטוף בקישור לאתר");
+  assert.match(m.htmlBody, /alt="הארגון הישראלי לרחפנים"/); assert.ok(m.body.includes("הארגון הישראלי לרחפנים: " + site), "גם בגרסת הטקסט");
+  assert.ok(!JSON.stringify(m).includes(org), "כתובת המשרד לא במייל");
+  for (const bad of ["", "http://example.org/a.png", 'https://example.org/"onerror="x', "javascript:alert(1)"]) {
+    run(env, "CFG.LOGO_URL = " + JSON.stringify(bad)); env.advance(2 * 60000); assert.ok(env.call({ action: "resendInvite", token, email: INV }).ok);
+    assert.ok(!env.mails[env.mails.length - 1].htmlBody.includes("<img"), "בלי לוגו: " + bad);
+  }
+  run(env, "CFG.LOGO_URL = " + JSON.stringify(logo)); run(env, "CFG.SITE_URL = ''"); env.advance(2 * 60000); assert.ok(env.call({ action: "resendInvite", token, email: INV }).ok);
+  const n = env.mails[env.mails.length - 1]; assert.ok(n.htmlBody.includes("<img") && !n.htmlBody.includes("<a href=\"" + logo), "בלי כתובת אתר — לוגו בלי קישור"); assert.ok(!n.body.includes("הארגון הישראלי לרחפנים: "));
 });

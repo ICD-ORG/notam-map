@@ -38,6 +38,9 @@ var CFG = {
   ADMIN_COPY_TO: 'office@icd.org.il',
   // כתובת התמיכה שמוצגת למטיסים בגוף המיילים (זהה ל-support_email ב-config.json). כתובת הארגון עצמה לעולם לא מודפסת למטיס
   SUPPORT_EMAIL: 'info@icd.org.il',
+  // לוגו הארגון בראש מיילים למטיסים (תמונה שמתארחת ב-Wix — אותה תמונה כמו בלוגו של המפה) והקישור שהוא פותח. https בלבד; ריק = בלי לוגו
+  SITE_URL: 'https://www.icd.org.il',
+  LOGO_URL: 'https://static.wixstatic.com/media/3ae480_bd1aa7403fb5415ca03a36a0b07933b3~mv2.png/v1/crop/x_230,y_546,w_6464,h_3101/fill/w_300,h_144,al_c,q_95/logo%20new22-07.png',
   // תיקיות הדרייב החדשות מתחת ל-ROOT_FOLDER_ID: בקשות ארגוניות ב-ORG_FOLDER_NAME, בקשות מטיסים ב-PILOTS_FOLDER_NAME/<שם המשתמש>. נוצרות לפי דרישה; תיקיות בקשה ישנות (ישירות תחת התיקייה הראשית) נשארות במקומן
   ORG_FOLDER_NAME: 'הארגון',
   PILOTS_FOLDER_NAME: 'מטיסים',
@@ -779,10 +782,12 @@ function appUrl_(u) { return (u && u.noreq) ? noticeAppUrl_() : CFG.APP_URL; }
 function daysPhrase_(days) { return days <= 1 ? 'יום אחד' : days === 2 ? 'יומיים' : days + ' ימים'; }
 function pilotHello_(u) { var first = String(u && u.displayName || '').trim(); return first ? 'שלום ' + first + ',' : 'שלום,'; }
 function pilotMail_(u, subject, lines, btnLabel, btnUrl) {
-  var url = safeHttpsUrl_(btnUrl), head = lines.join('\n');
+  var url = safeHttpsUrl_(btnUrl), head = lines.join('\n'), site = safeHttpsUrl_(CFG.SITE_URL), logo = safeHttpsUrl_(CFG.LOGO_URL);
+  var img = logo ? '<img src="' + escapeHtml_(logo) + '" alt="הארגון הישראלי לרחפנים" width="150" height="72" style="display:block;border:0;width:150px;height:auto">' : '';
+  var top = img ? '<div style="text-align:right;margin:0 0 16px">' + (site ? '<a href="' + escapeHtml_(site) + '" target="_blank" rel="noopener noreferrer">' + img + '</a>' : img) + '</div>' : '';
   var button = url ? '<div style="text-align:right;margin:12px 0"><a href="' + escapeHtml_(url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></div>' : '<br>';
   return { to: u.email, name: CFG.SENDER_NAME, replyTo: normEmail_(CFG.SUPPORT_EMAIL) || orgAddr_() || '', subject: subject,      // מייל למטיס: כתובת התמיכה הציבורית, לא כתובת המשרד
-    body: head + (url ? '\n\n' + btnLabel + ': ' + url : ''), htmlBody: rtlWrap_(htmlLines_(head) + button) };
+    body: head + (url ? '\n\n' + btnLabel + ': ' + url : '') + (site ? '\n\nהארגון הישראלי לרחפנים: ' + site : ''), htmlBody: rtlWrap_(top + htmlLines_(head) + button) };
 }
 /* ---------- הודעה על טיסה: סיכום במייל ---------- */
 // NOTICE_MODE (Script Property): off = כבוי (ברירת מחדל) | office = שלב ניסיון: המייל נשלח למשרד הארגון בלבד | live = למטיס, עם עותק סמוי למשרד
