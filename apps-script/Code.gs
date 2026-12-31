@@ -658,7 +658,7 @@ function inviteMail_(inv, code) {
     'הארגון הישראלי לרחפנים פתח לך גישה בהטבה לאפליקציית בקשות טיסה ICD (מסך ״הודעה על טיסה״), למשך ' + monthsWord_(inv.months) + ' מרגע ההרשמה. ההזמנה תקפה עד ' + fmtDate_(inv.exp) + '.', '',
     'הקוד שלך להרשמה: ' + code + ' (תקף ל-' + Math.round(CFG.INVITE_CODE_HOURS / 24) + ' ימים).', '',
     'איך מתחילים:',
-    '1. פותחים את האפליקציה (הכפתור למטה).',
+    '1. פותחים את האפליקציה (הקישור למטה).',
     '2. לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את כתובת המייל הזו.',
     '3. לוחצים ״יש לי כבר קוד מהמייל״ ומקלידים את הקוד שלמעלה. אם הקוד כבר לא תקף — לוחצים ״שלחו לי קוד״ ומקבלים חדש.',
     '4. בוחרים שם משתמש וסיסמה לבחירתכם, ולוחצים ״אישור״ — והאפליקציה נפתחת על טופס ההודעה על טיסה.',
@@ -785,7 +785,10 @@ function pilotMail_(u, subject, lines, btnLabel, btnUrl) {
   var url = safeHttpsUrl_(btnUrl), head = lines.join('\n'), site = safeHttpsUrl_(CFG.SITE_URL), logo = safeHttpsUrl_(CFG.LOGO_URL);
   var img = logo ? '<img src="' + escapeHtml_(logo) + '" alt="הארגון הישראלי לרחפנים" width="150" height="72" style="display:block;border:0;width:150px;height:auto">' : '';
   var top = img ? '<div style="text-align:right;margin:0 0 16px">' + (site ? '<a href="' + escapeHtml_(site) + '" target="_blank" rel="noopener noreferrer">' + img + '</a>' : img) + '</div>' : '';
-  var button = url ? '<div style="text-align:right;margin:12px 0"><a href="' + escapeHtml_(url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></div>' : '<br>';
+  // כפתור + קישור גלוי מתחתיו: ספק שמסיר רקע (כפתור לבן על לבן) משאיר קישור כחול קריא, כך שהקישור נראה בכל מכשיר ובכל תוכנת דואר
+  var ue = escapeHtml_(url);
+  var button = url ? '<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right" style="margin:12px 0"><tr><td bgcolor="#0b5cad" style="background-color:#0b5cad;border-radius:6px"><a href="' + ue + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background-color:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></td></tr></table><div style="clear:both"></div>'
+    + '<div style="text-align:right;font-size:13px;margin:4px 0 12px">' + escapeHtml_(btnLabel) + ': <a href="' + ue + '" target="_blank" rel="noopener noreferrer" style="color:#0b5cad;text-decoration:underline">' + ue + '</a></div>' : '<br>';
   return { to: u.email, name: CFG.SENDER_NAME, replyTo: normEmail_(CFG.SUPPORT_EMAIL) || orgAddr_() || '', subject: subject,      // מייל למטיס: כתובת התמיכה הציבורית, לא כתובת המשרד
     body: head + (url ? '\n\n' + btnLabel + ': ' + url : '') + (site ? '\n\nהארגון הישראלי לרחפנים: ' + site : ''), htmlBody: rtlWrap_(top + htmlLines_(head) + button) };
 }

@@ -880,3 +880,12 @@ test("מיילים למטיס: לוגו הארגון בראש המייל, עם �
   run(env, "CFG.LOGO_URL = " + JSON.stringify(logo)); run(env, "CFG.SITE_URL = ''"); env.advance(2 * 60000); assert.ok(env.call({ action: "resendInvite", token, email: INV }).ok);
   const n = env.mails[env.mails.length - 1]; assert.ok(n.htmlBody.includes("<img") && !n.htmlBody.includes("<a href=\"" + logo), "בלי כתובת אתר — לוגו בלי קישור"); assert.ok(!n.body.includes("הארגון הישראלי לרחפנים: "));
 });
+
+test("מיילים למטיס: הקישור גלוי גם כשספק הדואר מסיר רקע ותמונות — כפתור בטבלה עם צבע רקע, וקישור כחול עם הכתובת עצמה כטקסט", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token).ok); const m = env.mails[env.mails.length - 1], url = run(env, "noticeAppUrl_()");
+  assert.ok(m.htmlBody.includes('<td bgcolor="#0b5cad" style="background-color:#0b5cad;'), "כפתור עם רקע בתא טבלה");
+  assert.ok(m.htmlBody.includes('style="color:#0b5cad;text-decoration:underline">' + url + "</a>"), "קישור גלוי: הכתובת עצמה כטקסט כחול");
+  const stripped = m.htmlBody.replace(/background(-color)?:[^;"]+;?/g, "").replace(/ bgcolor="[^"]*"/g, "").replace(/<img[^>]*>/g, "");
+  assert.ok(stripped.includes(">" + url + "</a>"), "גם אחרי הסרת רקעים ותמונות הקישור קריא (טקסט כחול, לא לבן על לבן)");
+  assert.ok(m.body.includes(url), "וגם בגרסת הטקסט"); assert.match(m.body, /הקישור למטה/);
+});
