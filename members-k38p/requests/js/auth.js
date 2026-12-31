@@ -179,20 +179,22 @@
     try { const u = new URL(t); return u.protocol === "https:" && u.hostname && !u.username && !u.password ? u.href : ""; } catch (e) { return ""; }
   };
   const renewUrl = () => httpsUrl(A.cfg && A.cfg.renew_url);
-  const renewLink = () => renewUrl() ? ' <a href="' + esc(renewUrl()) + '" target="_blank" rel="noopener">לרכישת כרטיס</a>' : "";
+  const renewLink = () => renewUrl() && !NOTICE_APP ? ' <a href="' + esc(renewUrl()) + '" target="_blank" rel="noopener">לרכישת כרטיס</a>' : "";   // באפליקציה הנפרדת אין קישור לכרטיס בקשות הטיסה (הוא ב-renew_url); הקישור לחידוש מגיע מהשרת לפי הכרטיס של המטיס (expiredNote)
   /* ---------- הסבר מראש על הכרטיס (נוסח מאושר בעל המערכת — לא לשנות): בראש מסך הכניסה ומסך ההרשמה, ואחרי ״שלחו לי קוד״ ---------- */
   const NOTICE = "שימו לב: מנוי או הרשמה למפת הנוט״מים אינם כוללים בקשות טיסה. בקשות טיסה מיועדות למטיסים מסחריים בלבד, ודורשות רכישה נפרדת של הכרטיס ״בקשת אישורי טיסה״.";
   const BENEFIT = "הצטרפות למערכת בקשות הטיסה מאפשרת להכין ולהגיש בקשות לסגירה אווירית בקלות ובמהירות, עם פחות בירוקרטיה. המערכת בודקת מראש אזורי איסור, נוטמים ומכשולים באזור, ובכך מסייעת למנוע תאונות שנובעות מחוסר ידיעה.";
   const BUY_LABEL = "לרכישת הכרטיס והצטרפות";
   const NO_CODE = "לא הגיע קוד? כנראה שלא נרכש הכרטיס ״בקשת אישורי טיסה״. מנוי למפת הנוט״מים בלבד אינו מקנה גישה לבקשות טיסה.";
   // כפתור הרכישה: קישור אמיתי (לא button) שנפתח בלשונית חדשה; בלי כתובת תקינה — ריק
-  const buyBtn = id => { const h = renewUrl(); return h ? '<a class="buyBtn" id="' + id + '" href="' + esc(h) + '" target="_blank" rel="noopener noreferrer">' + esc(BUY_LABEL) + "</a>" : ""; };
+  const buyBtn = id => { const h = NOTICE_APP ? "" : renewUrl(); return h ? '<a class="buyBtn" id="' + id + '" href="' + esc(h) + '" target="_blank" rel="noopener noreferrer">' + esc(BUY_LABEL) + "</a>" : ""; };
   const buyBox = () => '<div class="buyBox" id="buyBox" role="note"><p class="buyNote">' + esc(NOTICE) + '</p><p class="buyWhy">' + esc(BENEFIT) + "</p>" + buyBtn("buyBtn") + "</div>";
   // ההודעה אחרי ״שלחו לי קוד״: אותה הודעה בדיוק לכל כתובת (גם כשאין כרטיס, גם כשהכתובת רשומה, גם כשהכרטיס נרכש כאורח): אסור שהודעה כלשהי תגלה מי רכש כרטיס או מי רשום. לכן היא נגזרת רק מהגדרות המערכת (דרישת החברות), ולא מתשובת השרת
-  const regSentMessage = () => withSupport("אם נמצא כרטיס ששולם עבור הכתובת הזו — נשלח אליה קוד (תקף ל-15 דקות). לא הגיע? בדקו בספאם; ודאו שהכרטיס שולם, שהמייל שהקלדתם הוא מייל הרכישה" + (memberRule() ? ", ושהכרטיס נרכש כשאתם מחוברים כחברים רשומים באתר" : "") + ". " + NO_CODE + " אם הבעיה נמשכת — פנו לתמיכה.");
+  const regSentMessage = () => NOTICE_APP ? withSupport("אם נמצא כרטיס מפעיל אווירי ששולם עבור הכתובת הזו — נשלח אליה קוד (תקף ל-15 דקות). לא הגיע? בדקו בספאם; ודאו שהכרטיס שולם ושהמייל שהקלדתם הוא מייל הרכישה" + (memberRule() ? ", ושהכרטיס נרכש כשאתם מחוברים כחברים רשומים באתר" : "") + ". אם הבעיה נמשכת — פנו לתמיכה.") : withSupport("אם נמצא כרטיס ששולם עבור הכתובת הזו — נשלח אליה קוד (תקף ל-15 דקות). לא הגיע? בדקו בספאם; ודאו שהכרטיס שולם, שהמייל שהקלדתם הוא מייל הרכישה" + (memberRule() ? ", ושהכרטיס נרכש כשאתם מחוברים כחברים רשומים באתר" : "") + ". " + NO_CODE + " אם הבעיה נמשכת — פנו לתמיכה.");   // (NOTICE_APP: הנוסח הקצר שלמעלה)
   function expiredNote(r) {
-    $("auErr").innerHTML = esc("המנוי הסתיים" + (r && r.until ? " ב-" + fmtD(r.until) : "") + ". לחידוש: רוכשים כרטיס חדש, ואז לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את המייל שבו קנו.") + renewLink();
+    $("auErr").innerHTML = esc("המנוי הסתיים" + (r && r.until ? " ב-" + fmtD(r.until) : "") + ". לחידוש: רוכשים כרטיס חדש, ואז לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את המייל שבו קנו.") + (NOTICE_APP ? ownRenew(r) : renewLink());
   }
+  // האפליקציה הנפרדת: הקישור לחידוש הוא של הכרטיס של המטיס עצמו, כפי שהשרת מדווח (renewUrl בתשובת הכניסה), ולא של כרטיס בקשות הטיסה
+  const ownRenew = r => { const h = httpsUrl(r && r.renewUrl); return h ? ' <a href="' + esc(h) + '" target="_blank" rel="noopener">לרכישת כרטיס</a>' : ""; };
   /* ---------- הרשמה וחידוש מנוי: רק למי שרכש כרטיס "בקשת אישורי טיסה" ששולם. שלבים: מייל -> קוד למייל -> שם משתמש וסיסמה ---------- */
   function showRegister(email) {
     setLocked(true);
@@ -213,7 +215,7 @@
       $("rgErr").textContent = ""; $("rgInfo").textContent = "";
       const btn = $("rgSend"); btn.disabled = true;
       try {
-        const r = await post({ action: "regStart", email: $("rgEmail").value.trim() });
+        const r = await post({ action: "regStart", email: $("rgEmail").value.trim(), app: NOTICE_APP ? "notice" : undefined });   // app: רק לניסוח המיילים (האפליקציה הנפרדת); undefined לא נשלח — הדף הרגיל כמו תמיד
         if (!r.ok) { $("rgErr").textContent = msg(r); return; }
         // אותה הודעה בדיוק לכל כתובת (regSentMessage), ואחריה כפתור הרכישה (אם יש כתובת תקינה): אסור שהודעה כלשהי תגלה מי רכש כרטיס או מי רשום
         $("rgInfo").innerHTML = esc(regSentMessage()) + buyBtn("rgBuy");
@@ -271,8 +273,13 @@
   function noticeAppGate() {
     setLocked(true); const c = cover(); c.classList.add("reqGate", "ntApp");
     const ok = noticeOn();
+    let standalone = false; try { standalone = !!(window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true; } catch (e) { standalone = false; }
+    // בדפדפן (לא באפליקציה מותקנת): הסבר קצר להוספה למסך הבית — למי שלא קיבל או לא קרא את מייל ההוראות
+    const hint = standalone ? "" : '<details class="ntInstall" id="ntInstall"><summary>להוספת האפליקציה למסך הבית</summary><p class="small"><b>באייפון (Safari):</b> לוחצים על כפתור השיתוף ובוחרים ״הוספה למסך הבית״.<br><b>באנדרואיד (Chrome):</b> שלוש הנקודות, ואז ״התקנת אפליקציה״ (או ״הוספה למסך הבית״).<br>אחרי ההוספה האפליקציה נפתחת ישר מהאייקון ״בקשות ICD״.</p></details>';
+    const noMsg = A.hasFeature("notice") ? "לחשבון הזה אין גישה להודעה על טיסה, או שהשירות הופסק." : "שירות ההודעה על טיסה אינו פעיל כרגע.";
+    const toReq = hasReq() && A.hasFeature("notice") ? ' מערכת בקשות הטיסה של החשבון נפתחת <a href="./" id="naReq">בקישור הרגיל</a>.' : "";   // חשבון עם בקשות טיסה שפתח את האפליקציה הנפרדת
     c.innerHTML = '<div class="authBox wide"><div class="ntTop"><b>בקשות טיסה ICD</b><span class="small">מחובר: ' + esc(A.user) + '</span><span class="ntBtns"><button type="button" id="naPass">החלפת סיסמה</button> <button type="button" id="naOut">התנתקות</button></span></div>' +
-      (ok ? '<div id="naBody"></div>' : '<p class="err" role="alert">' + esc(A.hasFeature("notice") ? "לחשבון הזה אין גישה להודעה על טיסה, או שהשירות הופסק." : "שירות ההודעה על טיסה אינו פעיל כרגע.") + "</p>") + supportLine() + "</div>";
+      (ok ? hint + '<div id="naBody"></div>' : '<p class="err" role="alert">' + esc(noMsg) + toReq + "</p>") + supportLine() + "</div>";
     $("naOut").onclick = () => logout(); $("naPass").onclick = openPassword;
     if (ok) { let mounted = false; try { mounted = !!(window.ReqNoticeUI && window.ReqNoticeUI.mount($("naBody"))); } catch (e) { mounted = false; } if (!mounted) $("naBody").innerHTML = '<p class="err" role="alert">הטופס לא נטען. רעננו את הדף ונסו שוב.</p>'; }
     return true;

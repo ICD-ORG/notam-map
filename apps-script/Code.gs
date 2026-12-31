@@ -596,7 +596,8 @@ function safeHttpsUrl_(u) {
 }
 // מייל "לא נמצא כרטיס" (regStart): נבנה אך ורק ממחרוזות קבועות בשרת וממה שבקונפיגורציה — שום טקסט מהלקוח, והנמען הוא הכתובת שהוקלדה בלבד.
 // כפתור אחד לכל היותר (<a> עם כתובת CFG.RENEW_URL אם היא https תקינה, אחרת בלי כפתור); כתובת הארגון אינה מופיעה בגוף (רק ב"השב ל"); כתובת התמיכה נדפסת רק אם היא לא כתובת הארגון.
-function noTicketMail_(email) {
+function noTicketMail_(email, app) {
+  if (app === 'notice') return noTicketNoticeMail_(email);
   var sup = normEmail_(CFG.SUPPORT_EMAIL), url = safeHttpsUrl_(CFG.RENEW_URL), label = 'לרכישת הכרטיס והצטרפות';
   if (sup && sup === orgAddr_()) sup = '';
   var head = ['שלום,', '',
@@ -608,6 +609,14 @@ function noTicketMail_(email) {
   return { to: email, name: CFG.SENDER_NAME, replyTo: orgAddr_() || '', subject: 'לא נמצא כרטיס ״בקשת אישורי טיסה״ על הכתובת הזו',
     body: head + '\n\n' + (url ? label + ': ' + url + '\n\n' : '') + tail,      // גיבוי טקסטואלי לקורא בלי HTML
     htmlBody: rtlWrap_(htmlLines_(head) + button + htmlLines_(tail)) };
+}
+// האפליקציה הנפרדת ״בקשות טיסה ICD״ (הלקוח שולח app: 'notice'): אין בה כרטיס בקשות הטיסה ואין לינק רכישה — רק מה שחסר ומה לבדוק; כתובת התשובה היא כתובת התמיכה הציבורית
+function noTicketNoticeMail_(email) {
+  var sup = normEmail_(CFG.SUPPORT_EMAIL);
+  var head = ['שלום,', '', 'ביקשתם להירשם לאפליקציית בקשות טיסה ICD בכתובת הזו. בדקנו את הרישומים ולא נמצא כרטיס מפעיל אווירי ששולם עבור הכתובת הזו.'];
+  var tail = 'אם כבר רכשתם את הכרטיס, ודאו שהמייל שהקלדתם הוא מייל הרכישה' + (CFG.REQUIRE_MEMBER ? ', ושהכרטיס נרכש כשאתם מחוברים כחברים רשומים באתר' : '') + '.' + (sup ? ' לשאלות: ' + sup : '');
+  return { to: email, name: CFG.SENDER_NAME, replyTo: sup || '', subject: 'לא נמצא כרטיס מפעיל אווירי על הכתובת הזו',
+    body: head.join('\n') + '\n\n' + tail, htmlBody: rtlWrap_(htmlLines_(head) + htmlLines_(tail)) };
 }
 function subscriptionMail_(u, name, days, until) {
   var m = subscriptionMail0_(u, name, days, until);
@@ -747,7 +756,11 @@ function endedMail_(u, name, until) {
 }
 // הודעת ברוכים הבאים אחרי הרשמה/חידוש — בוואטסאפ בלבד (במייל המטיס כבר קיבל את קוד ההרשמה והוא בתוך המערכת). כשל לעולם לא מכשיל את ההרשמה
 function welcomeNotify_(name, u) {
-  try { waSendUser_(u, 'welcome', [String(u.displayName || '').trim() || 'מטיס', appName_(u), fmtDate_(u.until), appUrl_(u)]); } catch (e) { Logger.log('welcome wa failed'); }
+  try {
+    if (!u || u.blocked) return;
+    if (u.noreq && noticeMode_() === 'off') return;       // השירות היחיד של החשבון (הודעה על טיסה) עדיין כבוי בשרת: אין מה לפתוח, ואסור להודיע ״הגישה נפתחה״
+    waSendUser_(u, 'welcome', [String(u.displayName || '').trim() || 'מטיס', appName_(u), fmtDate_(u.until), appUrl_(u)]);
+  } catch (e) { Logger.log('welcome wa failed'); }
 }
 /* ---------- מייל התקנה והוראות: נשלח כשנפתחת למטיס גישה לשירות ----------
    מתי: הרשמה בכרטיס (חשבון חדש), רכישה שמוסיפה לחשבון קיים שירות שלא היה לו, הפעלת שירות על ידי מנהל, והוספת מטיס בניסיון.
@@ -1249,7 +1262,7 @@ var ACTIONS = {
         if (!noTicketOk_(ntLog, ntH, t0) || !mailQuotaOk_(1, CFG.MAIL_QUOTA_RESERVE)) return regOk_();
         ntRaw = props_().getProperty(NOTICKET_PROP_);
         noTicketWrite_(ntLog, ntH, t0); ntWrote = true;       // נרשם לפני השליחה (נכשל סגור: אם הרישום נכשל לא שולחים) ומוחזר אם השליחה נכשלה — נספרים רק מיילים שיצאו
-        msg = noTicketMail_(email);
+        msg = noTicketMail_(email, r.app);
       } else if (mode === 'exists') {
         // הודעת נימוס בלבד: פעם ב-REG_EXISTS_HOURS לכתובת (בלי להפריע לקודים), ומשאירה את הרזרבה של עותקים; אחרת מדלגים בשקט
         if (t0 - lastExists < CFG.REG_EXISTS_HOURS * 3600000 || !mailQuotaOk_(1, CFG.MAIL_QUOTA_RESERVE)) return regOk_();
@@ -1260,8 +1273,9 @@ var ACTIONS = {
         var code = ('000000' + (parseInt(randHex_(8), 16) % 1000000)).slice(-6), salt = randHex_(16);
         var carry = (prev && prev.fx > t0) ? { f: Number(prev.f) || 0, fx: prev.fx } : { f: 0, fx: 0 };   // מונה הכשלונות עובר לקוד החדש — לא מתאפס
         props_().setProperty(rk, JSON.stringify({ h: sha256Hex_(salt + ':' + code), s: salt, exp: t0 + CFG.CODE_TTL_MIN * 60000, tries: 0, f: carry.f, fx: carry.fx })); wroteReg = true;
-        msg = { to: email, name: CFG.SENDER_NAME, replyTo: orgAddr_() || '', subject: (mode === 'renew' ? 'קוד לחידוש המנוי לבקשות טיסה' : 'קוד הרשמה לבקשות טיסה') + ': ' + code,
-          body: 'שלום,\n\nהקוד שלך ' + (mode === 'renew' ? 'לחידוש המנוי' : 'להרשמה לבקשות טיסה') + ': ' + code + '\nהקוד תקף ל-' + CFG.CODE_TTL_MIN + ' דקות. אם לא ביקשת — אפשר להתעלם מהמייל.\n\nצוות הארגון הישראלי לרחפנים' };
+        var nApp = r.app === 'notice', appWord = nApp ? 'לאפליקציית בקשות טיסה ICD' : 'לבקשות טיסה';       // האפליקציה הנפרדת: בלי ״בקשות טיסה״ כשם המערכת; כתובת התשובה — התמיכה הציבורית
+        msg = { to: email, name: CFG.SENDER_NAME, replyTo: nApp ? (normEmail_(CFG.SUPPORT_EMAIL) || '') : (orgAddr_() || ''), subject: (mode === 'renew' ? 'קוד לחידוש המנוי ' + appWord : 'קוד הרשמה ' + appWord) + ': ' + code,
+          body: 'שלום,\n\nהקוד שלך ' + (mode === 'renew' ? 'לחידוש המנוי' : 'להרשמה ' + appWord) + ': ' + code + '\nהקוד תקף ל-' + CFG.CODE_TTL_MIN + ' דקות. אם לא ביקשת — אפשר להתעלם מהמייל.\n\nצוות הארגון הישראלי לרחפנים' };
       }
       MailApp.sendEmail(msg);
       wroteReg = false; ntWrote = false;
@@ -1310,7 +1324,7 @@ var ACTIONS = {
       putUser_(eu.name, u); props_().deleteProperty(rk);
       welcomeNotify_(eu.name, u);
       if (newSvc) installNotify_(eu.name, u);
-      return { ok: true, renewed: true, until: u.until || u.nu };
+      return { ok: true, renewed: true, until: (noteF.length && !reqF.length) ? (u.nu || u.until) : (u.until || u.nu) };     // התאריך של השירות שחודש (רכישת הודעה על טיסה בלבד — תאריך ההודעה על טיסה)
     }
     var name = String(r.user || '').trim(), pass = String(r.pass || '');
     if (!name || !pass) return { ok: false, error: 'need_credentials' };     // הקוד נשאר תקף

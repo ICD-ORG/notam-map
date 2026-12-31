@@ -262,7 +262,7 @@ test("בלי טלפון, או אחרי ביטול וואטסאפ — לא נשל
 });
 
 test("ברוכים הבאים: אחרי הרשמה (וגם חידוש) יוצא וואטסאפ בתבנית welcome; כשל בו לא מכשיל את ההרשמה; כבוי = כלום", () => {
-  const { env } = setup(); waOn(env); order(env, { eventId: EV.pub, tickets: ticketWithPhone("050-1234567") });
+  const { env } = setup(); waOn(env); env.props.NOTICE_MODE = "live"; order(env, { eventId: EV.pub, tickets: ticketWithPhone("050-1234567") });
   const mailsBefore = env.mails.length, r = register(env); assert.ok(r.ok);
   assert.equal(env.mails.length - mailsBefore, 1, "במייל רק קוד ההרשמה — בלי מייל ברוכים-הבאים נוסף");
   assert.equal(env.wa.calls.length, 1); const b = env.wa.calls[0].body;
@@ -506,4 +506,48 @@ test("מייל התקנה: כשל במייל לא מכשיל הוספה / הפע
   assert.ok(trialAdd(env, token, { newUser: "trial.evil", email: "evil@example.com", displayName: "<img src=x onerror=alert(1)>" }).ok);
   const m = installMails(env).find(x => x.to === "evil@example.com"); assert.ok(m);
   assert.ok(!m.htmlBody.includes("<img") && m.htmlBody.includes("&lt;img"), "HTML בורח");
+});
+
+/* ===== אפליקציה נפרדת: ניסוח הרשמה, ברוכים הבאים, וחידוש ===== */
+test("ברוכים הבאים בוואטסאפ: לא נשלח כשהשירות היחיד של החשבון (הודעה על טיסה) כבוי בשרת, ולא לחשבון חסום", () => {
+  const { env } = setup(); waOn(env); order(env, { eventId: EV.pub, tickets: ticketWithPhone("050-1234567") });
+  assert.ok(register(env).ok); assert.equal(env.wa.calls.length, 0, "NOTICE_MODE כבוי: אין מה לפתוח — אין הודעת ״הגישה נפתחה״");
+  const e2 = setup().env; waOn(e2); e2.props.NOTICE_MODE = "office"; order(e2, { eventId: EV.pub, tickets: ticketWithPhone("050-1234567") });
+  assert.ok(register(e2).ok); assert.equal(e2.wa.calls.length, 1, "שלב ניסיון (office): השירות קיים — נשלח");
+  const e3 = setup().env; waOn(e3); e3.props.NOTICE_MODE = "live"; order(e3, { eventId: EV.pub, tickets: ticketWithPhone("050-1234567") });
+  assert.ok(e3.call({ action: "regStart", email: MAIL }).ok); const cd = codeOf(e3);
+  assert.ok(e3.call({ action: "regFinish", email: MAIL, code: cd, user: "blk.pilot", pass: "blk-pass-1234567" }).ok); e3.wa.calls.length = 0;
+  setRec(e3, u => { u.blocked = true; }, "blk.pilot"); order(e3, { eventId: EV.pub, created: iso(e3.now()) });
+  assert.ok(e3.call({ action: "regStart", email: MAIL }).ok); assert.ok(e3.call({ action: "regFinish", email: MAIL, code: codeOf(e3) }).ok); assert.equal(e3.wa.calls.length, 0, "חשבון חסום: בלי וואטסאפ");
+});
+
+test("הרשמה מהאפליקציה הנפרדת (app: notice): מייל הקוד בלי ״בקשות טיסה״ כשם המערכת, תשובה לתמיכה הציבורית; בלי app — כמו תמיד", () => {
+  const { env } = setup(); order(env, { eventId: EV.pub });
+  assert.ok(env.call({ action: "regStart", email: MAIL, app: "notice" }).ok); const m = env.mails[env.mails.length - 1];
+  assert.match(m.subject, /^קוד הרשמה לאפליקציית בקשות טיסה ICD: \d{6}$/); assert.match(m.body, /הקוד שלך להרשמה לאפליקציית בקשות טיסה ICD: \d{6}/);
+  assert.ok(!/לבקשות טיסה/.test(m.subject + m.body)); assert.equal(m.replyTo, SUPPORT(env)); assert.equal(m.to, MAIL);
+  const e2 = setup().env; order(e2, { eventId: EV.pub }); assert.ok(e2.call({ action: "regStart", email: MAIL }).ok);
+  assert.match(e2.mails[e2.mails.length - 1].subject, /^קוד הרשמה לבקשות טיסה: \d{6}$/, "הדף הרגיל — הנוסח הקיים");
+  assert.equal(e2.mails[e2.mails.length - 1].replyTo, orgOf(e2), "הדף הרגיל — כתובת התשובה כמו קודם");
+  // חידוש
+  assert.ok(env.call({ action: "regFinish", email: MAIL, code: codeOf(env), user: "dana.pilot", pass: "dana-pass-1234" }).ok);
+  order(env, { eventId: EV.pub, created: iso(env.now()) }); assert.ok(env.call({ action: "regStart", email: MAIL, app: "notice" }).ok);
+  assert.match(env.mails[env.mails.length - 1].subject, /^קוד לחידוש המנוי לאפליקציית בקשות טיסה ICD: \d{6}$/);
+});
+
+test("אין כרטיס (app: notice): מייל ״לא נמצא כרטיס מפעיל אווירי״ בלי כרטיס בקשות הטיסה ובלי קישור רכישה שלו; בלי app — הנוסח הקיים", () => {
+  const { env } = setup(); assert.ok(env.call({ action: "regStart", email: "nobody@example.com", app: "notice" }).ok);
+  const m = env.mails.find(x => x.to === "nobody@example.com"); assert.ok(m, "נשלח מייל לכתובת שהוקלדה");
+  assert.equal(m.subject, "לא נמצא כרטיס מפעיל אווירי על הכתובת הזו"); assert.ok(!/בקשת אישורי טיסה|הנוט״מים|bqst-yswry/.test(m.body + m.htmlBody + m.subject), "בלי כרטיס בקשות הטיסה");
+  assert.equal(m.replyTo, SUPPORT(env)); assert.ok(m.body.includes("מייל הרכישה"));
+  const e2 = setup().env; assert.ok(e2.call({ action: "regStart", email: "nobody@example.com" }).ok);
+  assert.match(e2.mails.find(x => x.to === "nobody@example.com").subject, /בקשת אישורי טיסה/, "הדף הרגיל — הנוסח הקיים");
+});
+
+test("חידוש מכרטיס הודעה על טיסה בלבד, בחשבון שיש לו גם בקשות טיסה: התאריך שמוחזר הוא של ההודעה על טיסה (nu), לא של בקשות הטיסה", () => {
+  const { env } = setup(); order(env, { eventId: EV.main }); assert.ok(register(env).ok);
+  order(env, { eventId: EV.pub, created: iso(env.now()) }); assert.ok(env.call({ action: "regStart", email: MAIL }).ok);
+  const r = env.call({ action: "regFinish", email: MAIL, code: codeOf(env) }); assert.ok(r.ok && r.renewed);
+  assert.equal(r.until, rec(env).nu);
+  assert.ok(rec(env).nu !== rec(env).until, "שני התאריכים שונים בחשבון הזה");
 });

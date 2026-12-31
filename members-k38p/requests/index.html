@@ -7,7 +7,7 @@
 <meta name="author" content="הארגון הישראלי לרחפנים (ICD)">
 <script>
 /* אפליקציית ״בקשות טיסה ICD״ למטיסים (טופס ״הודעה על טיסה״ בלבד): אותו דף, בכתובת ?app=notice. קובץ ההתקנה, האייקון והשם נכתבים כאן כבר בזמן פענוח הדף (iOS וכרום קוראים אותם מהמסמך כשמוסיפים למסך הבית), ולפני ה-<title> של בקשות הטיסה כדי שהכותרת תהיה שלה. בכתובת הרגילה — הדף של בקשות הטיסה כפי שהיה, בלי שינוי. */
-if (/[?&]app=notice(?:&|#|$)/.test(location.search)) document.write('<title>בקשות טיסה ICD</title><link rel="manifest" href="manifest-notice.json"><link rel="apple-touch-icon" href="notice-apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="בקשות ICD"><meta name="apple-mobile-web-app-status-bar-style" content="black">');
+if (/[?&]app=notice(?:&|#|$)/.test(location.search)) { document.documentElement.className += ' noticeApp'; document.write('<title>בקשות טיסה ICD</title><link rel="manifest" href="manifest-notice.json"><link rel="apple-touch-icon" href="notice-apple-touch-icon.png"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="בקשות ICD"><meta name="apple-mobile-web-app-status-bar-style" content="black">'); }
 </script>
 <title>בקשות טיסה — בקשת סגירה אווירית (נספח ג׳ לפמ״ת א-11)</title>
 <meta name="theme-color" content="#0b1220">
@@ -96,7 +96,7 @@ label.f b,.fld b{color:var(--ink);font-weight:700;font-size:13px}
 .fld{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--muted);font-weight:500}
 .flh{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 input,select,textarea,button{font-family:inherit;font-size:14.5px}
-input[type=text],input[type=password],input[type=number],input[type=date],input[type=time],input[type=tel],input[type=email],select,textarea{background:var(--panel-2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%;min-height:40px}
+input[type=text],#rgCode,input[type=password],input[type=number],input[type=date],input[type=time],input[type=tel],input[type=email],select,textarea{background:var(--panel-2);color:var(--ink);border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%;min-height:40px}
 textarea{min-height:76px;resize:vertical;line-height:1.6}
 input:focus,select:focus,textarea:focus{outline:2px solid var(--cyan);outline-offset:1px}
 input.bad,select.bad,textarea.bad{border-color:var(--red)}
@@ -314,8 +314,9 @@ body.authLocked > header ~ main, body.authLocked main { filter: blur(6px); point
 #authCover, .authCover2 { position: fixed; inset: 0; z-index: 3200; background: rgba(8,16,28,.96); display: flex; align-items: flex-start; justify-content: center; padding: max(16px, var(--safe-top)) max(16px, var(--safe-right)) max(16px, var(--safe-bottom)) max(16px, var(--safe-left)); overflow: auto; }   /* כיסוי הכניסה והחלונות: התוכן מתחת לחריץ ולשורת הסטטוס */
 .authCover2 { background: rgba(8,16,28,.88); z-index: 3100; }
 #authCover.reqGate { z-index: 3000; }   /* כיסוי חשבון בלי גישה לבקשות טיסה (auth.js reqGate): מתחת לחלון ״הודעה על טיסה״ (3100), כדי שאפשר לעבוד בו */   /* מסך הכניסה (3200) תמיד מעל חלון פתוח, כדי שאפשר להתחבר מחדש באמצע שליחה */
-#authCover.ntApp { background: #0b1220; }   /* האפליקציה הנפרדת (auth.js noticeAppGate): רקע אטום — אין מה לראות מאחורי הטופס */
+body.noticeApp #authCover { background: #0b1220; } html.noticeApp body > header, html.noticeApp body > main { visibility: hidden !important; }   /* האפליקציה הנפרדת (?app=notice): רקע אטום גם במסך הכניסה — אין מה לראות מאחורי הכיסוי (דף בקשות הטיסה) */
 #authCover.ntApp > .authBox { width: min(720px, 100%); margin-top: 0; }
+.ntInstall { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; } .ntInstall summary { cursor: pointer; font-weight: 700; min-height: 32px; display: flex; align-items: center; } .ntInstall p { margin: 6px 0 2px; line-height: 1.7; }
 .ntTop { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding-bottom: 8px; border-bottom: 1px solid var(--line); } .ntTop b { font-size: 17px; flex: 1 1 auto; } .ntTop .ntBtns { display: flex; gap: 6px; }
 #authCover > .authBox, .authCover2 > .authBox { margin: auto; }   /* מרכוז במרווחי auto (ולא align-items:center): כשהחלון גבוה מהמסך (טלפון ב-landscape) הוא מתחיל בראש האזור הבטוח ונגלל, ולא נחתך למעלה */
 .authBox { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 18px; width: min(420px, 100%); color: var(--ink); display: flex; flex-direction: column; gap: 10px; }
@@ -590,7 +591,7 @@ button.hbtn:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px;
 <script src="vendor/leaflet/leaflet.js"></script>
 <script src="vendor/jszip.min.js"></script>
 <script src="js/help.js?v=3"></script>
-<script src="js/auth.js?v=17"></script>
+<script src="js/auth.js?v=18"></script>
 <script src="js/sync.js?v=3"></script>
 <script src="js/core.js?v=13"></script>
 <script src="js/maplayers.js?v=4"></script>

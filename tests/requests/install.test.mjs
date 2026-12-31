@@ -40,8 +40,9 @@ test("manifest: אייקונים 192 ו-512 (any) ו-512 (maskable) קיימים
 });
 
 test("index.html: קובץ ההתקנה, אייקון מסך הבית ותגי iOS נכתבים רק בכתובת ?app=notice — הדף הרגיל של בקשות הטיסה ללא שינוי", () => {
-  const m = html.match(/<script>\s*\/\*[^]*?\*\/\s*if \(\/\[\?&\]app=notice[^]*?document\.write\('([^]*?)'\);\s*<\/script>/);
+  const m = html.match(/<script>\s*\/\*[^]*?\*\/\s*if \(\/\[\?&\]app=notice[^]*?document\.write\('([^]*?)'\);\s*\}\s*<\/script>/);
   assert.ok(m, "סקריפט ההתקנה בראש הדף"); const w = m[1];
+  assert.ok(/documentElement\.className \+= ' noticeApp'/.test(html) && html.includes("html.noticeApp body > header, html.noticeApp body > main { visibility: hidden !important; }"), "הדף של בקשות הטיסה מוסתר מההתחלה באפליקציה הנפרדת (מחלקה על html, בלי תג style בתוך הסקריפט)");
   for (const t of ['<link rel="manifest" href="manifest-notice.json">', '<link rel="apple-touch-icon" href="notice-apple-touch-icon.png">', "<title>בקשות טיסה ICD</title>", '<meta name="apple-mobile-web-app-capable" content="yes">', '<meta name="mobile-web-app-capable" content="yes">', '<meta name="apple-mobile-web-app-title" content="' + manifest.short_name + '">']) assert.ok(w.includes(t), t);
   const outside = html.replace(m[0], "");
   assert.ok(!/rel="manifest"|apple-touch-icon|apple-mobile-web-app/.test(outside), "בדף הרגיל אין קובץ התקנה");
@@ -51,6 +52,7 @@ test("index.html: קובץ ההתקנה, אייקון מסך הבית ותגי i
 
 test("auth.js: האפליקציה הנפרדת מזוהה לפי ?app=notice בלבד, ומציגה רק את הטופס (בלי הסבר כרטיס בקשות הטיסה, בלי חזרה למפה)", () => {
   assert.match(auth, /const NOTICE_APP = typeof location !== "undefined" && \/\[\?&\]app=notice\(\?:&\|#\|\$\)\/\.test\(String\(location\.search \|\| ""\)\);/);
+  for (const t of ['app: NOTICE_APP ? "notice" : undefined', 'id="ntInstall"', 'id="naReq"', "const ownRenew = r =>", "NOTICE_APP ? ownRenew(r) : renewLink()", 'const buyBtn = id => { const h = NOTICE_APP ? "" : renewUrl();', "const regSentMessage = () => NOTICE_APP ?"]) assert.ok(auth.includes(t), t);
   for (const t of ["function noticeAppGate()", "if (NOTICE_APP) return noticeAppGate();", '(boot || NOTICE_APP ? "" : buyBox())', 'const BACK_MAP = NOTICE_APP ? "" :', "ReqNoticeUI.mount("]) assert.ok(auth.includes(t), t);
   assert.ok(!/\\u[0-9a-fA-F]{4}/.test(auth), "בלי רצפי \\uXXXX");
 });
