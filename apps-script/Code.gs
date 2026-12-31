@@ -118,22 +118,23 @@ var CFG = {
   WIX_SITE_ID: '29dca6d8-08d4-4679-a6e5-c5f4f3317d90',        // icd.org.il
   WIX_EVENT_ID: 'fbcb2cc1-4dc7-4545-b9d5-08febf9f8153',       // האירוע "בקשת אישורי טיסה"
   // כל הכרטיסים שמזכים בגישה: "בקשת אישורי טיסה", ו"כרטיס מיוחד" של מפעיל אווירי — למוסדות ציבוריים ולמטיס מסחרי. כרטיס ששולם בכל אחד מהם פותח חשבון ומאריך תקופה.
-  WIX_EVENT_IDS: ['fbcb2cc1-4dc7-4545-b9d5-08febf9f8153', '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815'],
+  WIX_EVENT_IDS: ['fbcb2cc1-4dc7-4545-b9d5-08febf9f8153', '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815', '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5'],
   // מי מהכרטיסים פותח את האפליקציה החדשה ״הודעה על טיסה״ (ולא את מערכת בקשות הטיסה): שני כרטיסי המפעיל האווירי, וכרטיס השנתי לניסיון שהסתיים (TRIAL_EVENT_ID). "בקשת אישורי טיסה" נשאר למערכת בקשות הטיסה בלבד.
-  WIX_NOTICE_EVENT_IDS: ['9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815'],
+  WIX_NOTICE_EVENT_IDS: ['9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815', '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5'],
   VALID_MONTHS_BY_EVENT: {},    // חריג לפי אירוע (eventId → מספר חודשים). ברירת מחדל: VALID_MONTHS
   RENEW_URL: 'https://www.icd.org.il/events-1/bqst-yswry-tysh',
   // כתובת החידוש לפי הכרטיס האחרון של המטיס (eventId → כתובת https). ברירת מחדל: RENEW_URL. אותו דפוס כתובת כמו RENEW_URL (events-1/<slug>); לאמת בדפדפן לפני העלייה לאוויר
   RENEW_URL_BY_EVENT: {
     '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-mshry-1',
-    '8fe82968-fac8-41d5-be67-f69947cdb815': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-hhwbb-1'
+    '8fe82968-fac8-41d5-be67-f69947cdb815': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-hhwbb-1',
+    '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5': 'https://www.icd.org.il/events-1/mnwy-snty-plyqzyyt-hwdh-l-tysh'
   },
   APP_URL: 'https://icd-org.github.io/notam-map/members-k38p/requests/',      // דף בקשות הטיסה (הקישור בהודעת הברוכים-הבאים)
-  TRIAL_EVENT_ID: '',           // כרטיס השנתי לניסיון שהסתיים (150 ₪). ריק = עד שייווצר ב-Wix; כשנוצר — להוסיף אותו גם ל-WIX_EVENT_IDS ול-RENEW_URL_BY_EVENT
+  TRIAL_EVENT_ID: '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5',           // כרטיס המנוי השנתי להודעה על טיסה (150 ₪, נוצר ב-Wix; נמצא גם ב-WIX_EVENT_IDS ו-RENEW_URL_BY_EVENT)
   INVITE_CODE_HOURS: 72,         // תוקף הקוד שבמייל ההזמנה (שעות); קוד שנשלח בהרשמה עצמית נשאר CODE_TTL_MIN
   INVITE_MONTHS: [1, 2, 3],      // משכי הטבה שהמנהל יכול לבחור (חודשים). הספירה מתחילה ברגע ההרשמה בפועל
   INVITE_VALID_DAYS: 30,         // הזמנה שלא נוצלה תוך כך פגה (אפשר לשלוח שוב)
-  NOTICE_BUY_URL: '',            // דף הכרטיס השנתי של ״הודעה על טיסה״ (150 ₪) באתר — לשם מוביל הלחצן באפליקציה, ובו מפנות ההודעות למטיס בהטבה. ריק = הלחצן מוסתר עד שהכרטיס נוצר
+  NOTICE_BUY_URL: 'https://www.icd.org.il/events-1/mnwy-snty-plyqzyyt-hwdh-l-tysh',            // דף הכרטיס השנתי של ״הודעה על טיסה״ (150 ₪) באתר — לשם מוביל הלחצן באפליקציה, ובו מפנות ההודעות למטיס בהטבה. ריק = הלחצן מוסתר
   INVITE_RESEND_SEC: 60,         // הזמנה חוזרת לאותה כתובת — לא לפני שחלפה דקה (מניעת הצפה)
   NOTICE_PER_HOUR: 6,           // הודעות על טיסה לשעה לכל מטיס (CacheService)
   ENDED_NOTICE_DAYS: 14,        // הודעת "התקופה הסתיימה" נשלחת פעם אחת, ובתוך חלון הזה אחרי הסיום (לא למנויים שפקעו מזמן)

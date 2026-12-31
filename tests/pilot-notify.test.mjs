@@ -554,7 +554,7 @@ test("חידוש מכרטיס הודעה על טיסה בלבד, בחשבון ש
 });
 
 /* ===== הזמנה מהצוות · הטבה בחודשים · סוג גישה (שילם / קופון / הטבה) ===== */
-const setupN = () => { const x = setup(); x.env.props.NOTICE_MODE = "office"; return x; };      // הזמנות דורשות ששירות ההודעה על טיסה אינו כבוי בשרת
+const setupN = () => { const x = setup(); x.env.props.NOTICE_MODE = "office"; vm.runInContext("CFG.NOTICE_BUY_URL = ''", x.env.sandbox); return x; };      // הבדיקות מניחות שכתובת הרכישה ריקה אלא אם הבדיקה מגדירה אותה; ברירת המחדל האמיתית נבדקת בנפרד      // הזמנות דורשות ששירות ההודעה על טיסה אינו כבוי בשרת
 const INV = "invited@example.com", BUY = "https://example.org/buy-notice", KEY = "team-invite-secret-0123456789";
 const codeFrom = m => /(\d{6})/.exec(m.subject)[1];
 const invite = (env, token, over) => env.call({ action: "inviteUser", token, email: INV, name: "דנה", months: 3, ...over });
@@ -888,4 +888,16 @@ test("מיילים למטיס: הקישור גלוי גם כשספק הדואר 
   const stripped = m.htmlBody.replace(/background(-color)?:[^;"]+;?/g, "").replace(/ bgcolor="[^"]*"/g, "").replace(/<img[^>]*>/g, "");
   assert.ok(stripped.includes(">" + url + "</a>"), "גם אחרי הסרת רקעים ותמונות הקישור קריא (טקסט כחול, לא לבן על לבן)");
   assert.ok(m.body.includes(url), "וגם בגרסת הטקסט"); assert.match(m.body, /הקישור למטה/);
+});
+
+test("הכרטיס השנתי (150 ₪) מחובר: מזהה האירוע ב-WIX_EVENT_IDS, ב-WIX_NOTICE_EVENT_IDS וב-TRIAL_EVENT_ID, והכתובת שלו ב-RENEW_URL_BY_EVENT וב-NOTICE_BUY_URL (https, באתר הארגון)", () => {
+  const { env } = setup(); const id = run(env, "CFG.TRIAL_EVENT_ID"), url = run(env, "CFG.NOTICE_BUY_URL");
+  assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.ok(run(env, "CFG.WIX_EVENT_IDS").includes(id) && run(env, "CFG.WIX_NOTICE_EVENT_IDS").includes(id), "הכרטיס פותח גישה להודעה על טיסה בלבד");
+  assert.ok(url.startsWith("https://www.icd.org.il/events-1/") && run(env, "CFG.RENEW_URL_BY_EVENT")[id] === url, "אותה כתובת בכל המקומות");
+  assert.equal(run(env, "noticeEvent_(" + JSON.stringify(id) + ")"), true);
+  assert.equal(run(env, "buyUrl_()"), url);
+  // רכישת הכרטיס השנתי פותחת חשבון להודעה על טיסה בלבד, ״שילם״, ל-12 חודשים
+  order(env, { eventId: id }); const r = register(env); assert.ok(r.ok, JSON.stringify(r));
+  const u = rec(env); assert.equal(u.acc, "paid"); assert.equal(!!u.noreq, true); assert.equal(u.nu, run(env, "addMonths_(" + Number(u.nu - 0) + ", 0)")); assert.ok(u.nu - env.now() > 360 * DAY && u.nu - env.now() < 372 * DAY, "12 חודשים");
 });
