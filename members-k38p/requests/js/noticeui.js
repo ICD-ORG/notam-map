@@ -25,7 +25,8 @@
     sat: "תצלום אוויר", street: "מפת רחובות", outside: "הנקודה מחוץ לתחום ישראל והסביבה",
     acNew: "כלי טיס אחר (דגם)", acAdd: "הוספה", acDel: "הסרה", acEmpty: "יש להקליד את דגם כלי הטיס.", acMax: "אפשר לבחור עד 6 כלי טיס בהודעה אחת.", acKeep: "אפשר לשמור עד 12 כלי טיס נוספים. הסירו אחד כדי להוסיף.",
     acHint: "לא ברשימה? הקלידו את הדגם ולחצו ״הוספה״ — הוא יישמר במכשיר הזה להודעות הבאות.",
-    purposePh: "למשל: צילום אירוע, מיפוי חקלאי, בדיקת תשתית — אפשר לפרט", purposePick: "בחירה מהירה:"
+    purposePh: "למשל: צילום אירוע, מיפוי חקלאי, בדיקת תשתית — אפשר לפרט", purposePick: "בחירה מהירה:", purposeFull: "השדה מלא — מחקו חלק מהטקסט כדי להוסיף.",
+    locateRough: "המיקום משוער — דיוק של כ-{m} מטר. גררו את הסמן אל המקום המדויק."
   };
   const HELP = "אחרי השליחה מוצג כאן הסיכום, והוא נשלח גם למייל שבחשבון. הסיכום מציין מה נבדק, מתי, ומה נמצא. אם נמצא משהו בטווח הבדיקה — הוא מסומן ״חובה לנקוט זהירות משנה״.";
   const AC_MAX = 6, AC_KEEP = 12;   // AC_MAX זהה לשרת ול-notice.js (עד 6 כלי טיס בהודעה); AC_KEEP — כמה כלי טיס נוספים נשמרים במכשיר
@@ -33,6 +34,8 @@
   const ESRI = "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", OSM = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
   const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
   const $ = id => (typeof document !== "undefined" ? document.getElementById(id) : null);
+  // שדות השגיאה e_* קיימים גם בטופס בקשת הטיסה שבאותו דף — מחפשים רק בתוך טופס ההודעה
+  const errEl = f => { const fm = $("ntForm"); return fm ? fm.querySelector("#e_" + f) : null; };
   const A_ = () => (typeof window !== "undefined" && window.ReqAuth) || null;
   const ST = { hooks: null, seq: 0, modal: null, busy: false, last: null };
   const NM = { map: null, marker: null, circle: null, sat: null, osm: null, base: "sat", locating: false };
@@ -53,24 +56,25 @@
   const todayYmd = () => C.ilToday(new Date());
 
   /* ---------- כלי טיס: רשימת התצורה + מה שהמטיס הוסיף (נשמר במכשיר, לפי משתמש) ---------- */
-  const acKey = () => "ReqNoticeAc:" + String((A_() && A_().user) || "");
+  const acKey = () => C.userKey("ReqNoticeAc", (A_() && A_().user) || "");   // כמו שאר האחסון במכשיר: שם המשתמש אינו נכתב במפתח, ובלי משתמש — אין מפתח
   const sameAc = (a, b) => String(a).toLowerCase() === String(b).toLowerCase();
   function loadMyAc(cfgList) {
     try {
-      const raw = JSON.parse((typeof localStorage !== "undefined" && localStorage.getItem(acKey())) || "[]"), out = [];
-      (Array.isArray(raw) ? raw : []).forEach(x => { const n = N.clean(x, N.LIMITS.aircraft); if (n && !out.some(o => sameAc(o, n)) && !cfgList.some(o => sameAc(o, n))) out.push(n); });
-      return out.slice(0, AC_KEEP);
+      const k = acKey(); if (!k || typeof localStorage === "undefined") return [];
+      const raw = JSON.parse(localStorage.getItem(k) || "[]"), out = [];
+      (Array.isArray(raw) ? raw : []).slice(0, 100).forEach(x => { if (typeof x !== "string" || out.length >= AC_KEEP) return; const n = N.clean(x, N.LIMITS.aircraft); if (n && !out.some(o => sameAc(o, n)) && !cfgList.some(o => sameAc(o, n))) out.push(n); });
+      return out;
     } catch (e) { return []; }
   }
   function saveMyAc() {
     const list = Array.prototype.map.call(document.querySelectorAll('#ntAcList input[data-my="1"]'), i => i.value).slice(0, AC_KEEP);
-    try { if (typeof localStorage !== "undefined") localStorage.setItem(acKey(), JSON.stringify(list)); } catch (e) { /* פרטיות/חסימה: הרשימה נשארת עד סגירת הדף */ }
+    try { const k = acKey(); if (k && typeof localStorage !== "undefined") localStorage.setItem(k, JSON.stringify(list)); } catch (e) { /* פרטיות/חסימה: הרשימה נשארת עד סגירת הדף */ }
   }
   function acItemHtml(name, checked, mine) {
     return '<span class="ntAcW"><label><input type="checkbox" name="ntAc" value="' + esc(name) + '"' + (mine ? ' data-my="1"' : "") + (checked ? " checked" : "") + "> " + esc(name) + "</label>" +
       (mine ? '<button type="button" class="ntAcDel" data-ac="' + esc(name) + '" aria-label="' + esc(STR.acDel + " " + name) + '" title="' + esc(STR.acDel) + '">×</button>' : "") + "</span>";
   }
-  const acMsg = t => { const e = $("e_aircraft"); if (e) e.textContent = t || ""; };
+  const acMsg = t => { const e = errEl("aircraft"); if (e) e.textContent = t || ""; if (!t) { const n = $("ntAcNew"); if (n) n.classList.remove("bad"); } };
   const acChecked = () => document.querySelectorAll('input[name="ntAc"]:checked').length;
   function acAdd() {
     const inp = $("ntAcNew"), list = $("ntAcList"); if (!inp || !list) return;
@@ -83,6 +87,7 @@
     list.insertAdjacentHTML("beforeend", acItemHtml(name, mark, true));
     inp.value = ""; acMsg(mark ? "" : STR.acMax); saveMyAc();
   }
+  function acChange(ev) { if (ev.target && ev.target.name === "ntAc") acMsg(""); }   // סימון/ביטול סימון — השגיאה הקודמת כבר לא רלוונטית
   function acClick(ev) {
     const b = ev.target && ev.target.closest ? ev.target.closest(".ntAcDel") : null;
     if (!b) return;
@@ -94,7 +99,7 @@
   const inIl = p => !!p && isFinite(p.lat) && isFinite(p.lon) && p.lat >= IL.latMin && p.lat <= IL.latMax && p.lon >= IL.lonMin && p.lon <= IL.lonMax;
   const fmtLL = (lat, lon) => lat.toFixed(6) + ", " + lon.toFixed(6);
   const mapMsg = t => { const e = $("ntMapMsg"); if (e) e.textContent = t || ""; };
-  const coordErr = t => { const e = $("e_coord"); if (e) e.textContent = t || ""; const c = $("ntCoord"); if (c && !t) c.classList.remove("bad"); };
+  const coordErr = t => { const e = errEl("coord"); if (e) e.textContent = t || ""; const c = $("ntCoord"); if (c && !t) c.classList.remove("bad"); };
   function radiusNow() {
     const lim = cfgOf().defaults || {}, v = $("ntRadius") ? Number($("ntRadius").value) : NaN;
     return v > 0 && isFinite(v) ? Math.min(v, 50000) : (Number(lim.radius_m) > 0 ? Number(lim.radius_m) : 100);
@@ -122,10 +127,15 @@
     if (inIl({ lat, lon })) { coordErr(""); mapMsg(STR.mapPicked); } else { coordErr(STR.outside); const el = $("ntCoord"); if (el) el.classList.add("bad"); mapMsg(""); }
   }
   // מהשדה למפה: הקלדה מזיזה את הסמן; סיום ההקלדה (change) גם מרכז את המפה אליו
+  function mapClear() {
+    if (NM.marker) { try { NM.marker.remove(); } catch (e) { /* ignore */ } NM.marker = null; }
+    if (NM.circle) { try { NM.circle.remove(); } catch (e) { /* ignore */ } NM.circle = null; }
+  }
   function mapFromField(final) {
     if (!NM.map) return;
-    const c = $("ntCoord"), p = c ? C.parseCoordInput(String(c.value || "").slice(0, 120)) : null;
+    const c = $("ntCoord"), p = c ? C.parseCoordInput(N.clean(c.value, 120)) : null;   // אותו ניקוי כמו בשליחה (סימני כיוון נעלמים)
     if (inIl(p)) mapPlace(p.lat, p.lon, { view: final ? "fit" : "none" });
+    else if (NM.marker) { mapClear(); mapMsg(STR.mapHint); }   // השדה ריק או לא תקין — המפה לא מציגה נקודה שאינה בטופס
   }
   function setBase(which) {
     if (!NM.map || !NM.sat || !NM.osm) return;
@@ -139,22 +149,26 @@
     if (!NM.map || NM.locating) return;
     if (typeof navigator === "undefined" || !navigator.geolocation) { mapMsg(STR.locateNo); return; }
     NM.locating = true; mapMsg(STR.locating);
-    const done = () => { NM.locating = false; };
+    let fin = false;
+    const tm = setTimeout(() => { if (!fin) { fin = true; NM.locating = false; mapMsg(STR.locateFail); } }, 20000);   // הדפדפן לא תמיד קורא לאף פונקציה (חלון ההרשאה נסגר בלי תשובה)
+    const done = () => { clearTimeout(tm); const was = fin; fin = true; NM.locating = false; return was; };
     try {
       navigator.geolocation.getCurrentPosition(pos => {
-        done(); if (!NM.map) return;
-        const lat = pos.coords.latitude, lon = pos.coords.longitude;
+        if (done() || !NM.map) return;
+        const lat = pos.coords.latitude, lon = pos.coords.longitude, acc = Number(pos.coords.accuracy);
         if (!inIl({ lat, lon })) { mapMsg(STR.outside); return; }
         mapPicked(lat, lon, { view: "none" }); NM.map.setView([lat, lon], 17);
-      }, () => { done(); mapMsg(STR.locateFail); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+        if (isFinite(acc) && acc > 300) mapMsg(STR.locateRough.replace("{m}", String(Math.round(acc))));   // איתור גס (אינטרנט/רשת) — לא להציג אותו כמדויק
+      }, () => { if (done()) return; mapMsg(STR.locateFail); }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
     } catch (e) { done(); mapMsg(STR.locateFail); }
   }
   function mapInit() {
     mapDestroy();
     const box = $("ntMap"); if (!box) return false;
-    if (typeof L === "undefined" || !L || typeof L.map !== "function") { box.textContent = STR.mapNo; box.style.minHeight = "0"; box.style.height = "auto"; box.style.padding = "12px"; return false; }
+    const noMap = () => { box.textContent = STR.mapNo; box.style.minHeight = "0"; box.style.height = "auto"; box.style.padding = "12px"; box.style.direction = "rtl"; box.style.textAlign = "right"; const bar = box.parentNode && box.parentNode.querySelector(".ntMapBar"); if (bar) bar.style.display = "none"; mapMsg(""); return false; };
+    if (typeof L === "undefined" || !L || typeof L.map !== "function") return noMap();
     try {
-      const m = L.map(box, { attributionControl: true }).setView([IL.lat, IL.lon], IL.zoom);
+      const m = L.map(box, { attributionControl: true, scrollWheelZoom: false }).setView([IL.lat, IL.lon], IL.zoom);
       NM.map = m;
       NM.sat = L.tileLayer(ESRI, { maxZoom: 19, attribution: "Esri World Imagery" }); NM.osm = L.tileLayer(OSM, { maxZoom: 19, attribution: "OpenStreetMap" });
       NM.sat.addTo(m);
@@ -168,7 +182,7 @@
       const fix = () => { if (NM.map === m) { try { m.invalidateSize(); } catch (e) { /* ignore */ } } };
       setTimeout(fix, 0); setTimeout(fix, 350);   // החלון/הכיסוי נפתחים אחרי היצירה: מידות המכל מתעדכנות
       return true;
-    } catch (e) { mapDestroy(); box.textContent = STR.mapNo; return false; }
+    } catch (e) { mapDestroy(); return noMap(); }
   }
 
   function formHtml(cfg) {
@@ -201,11 +215,16 @@
     const add = $("ntAcAdd"), nw = $("ntAcNew"), list = $("ntAcList"), chips = $("ntChips");
     if (add) add.onclick = acAdd;
     if (nw) nw.addEventListener("keydown", ev => { if (ev.key === "Enter") { ev.preventDefault(); acAdd(); } });   // Enter בשדה ההוספה מוסיף כלי טיס, ולא שולח את הטופס
-    if (list) list.addEventListener("click", acClick);
+    if (list) { list.addEventListener("click", acClick); list.addEventListener("change", acChange); }
     if (chips) chips.addEventListener("click", ev => {
       const b = ev.target && ev.target.closest ? ev.target.closest(".ntChip") : null, p = $("ntPurpose");
       if (!b || !p) return;
-      p.value = b.getAttribute("data-p") || ""; const e = $("e_purpose"); if (e) e.textContent = ""; p.classList.remove("bad"); try { p.focus(); } catch (e2) { /* ignore */ }
+      const pick = b.getAttribute("data-p") || "", cur = N.clean(p.value, N.LIMITS.purpose), isChip = Array.prototype.some.call(chips.querySelectorAll(".ntChip"), x => x.getAttribute("data-p") === cur), e = errEl("purpose");
+      if (!cur || isChip) p.value = pick;                                  // ריק, או שהטקסט הוא בחירה קודמת — מחליפים
+      else if (cur.toLowerCase().indexOf(pick.toLowerCase()) >= 0) { /* כבר כלול */ }
+      else if ((cur + ", " + pick).length <= N.LIMITS.purpose) p.value = cur + ", " + pick;   // יש טקסט שהמטיס כתב — מוסיפים אחריו
+      else { if (e) e.textContent = STR.purposeFull; try { p.focus(); } catch (e3) { /* ignore */ } return; }
+      if (e) e.textContent = ""; p.classList.remove("bad"); try { p.focus(); } catch (e2) { /* ignore */ }
     });
     $("ntForm").onsubmit = submit;
     mapInit();
@@ -220,7 +239,7 @@
     document.querySelectorAll(".nt input.bad,.nt select.bad,.nt textarea.bad").forEach(e => e.classList.remove("bad"));
     const map = { date: "ntDate", from: "ntFrom", to: "ntTo", coord: "ntCoord", radius: "ntRadius", height: "ntHeight", vlos: "ntVlos", aircraft: "ntAcNew", purpose: "ntPurpose", phone: "ntPhone", ack: "ntAck" };
     let first = null;
-    errs.forEach(e => { const m = $("e_" + e.field); if (m) m.textContent = e.text; const el = $(map[e.field]); if (el) { el.classList.add("bad"); first = first || el; } });
+    errs.forEach(e => { const m = errEl(e.field); if (m) m.textContent = e.text; const el = $(map[e.field]); if (el) { el.classList.add("bad"); first = first || el; } });
     if (first) { try { first.focus(); } catch (e) { /* ignore */ } }
   }
   const stat = t => { const e = $("ntStat"); if (e) e.textContent = t || ""; };
@@ -294,8 +313,9 @@
     wireForm();
     return true;
   }
-  function reset() { ST.seq++; ST.modal = null; ST.last = null; ST.busy = false; mapDestroy(); }
+  function resetState() { ST.seq++; ST.modal = null; ST.last = null; ST.busy = false; }
+  function reset() { resetState(); mapDestroy(); }
   function hook(h) { ST.hooks = h && typeof h === "object" ? h : null; }
-  if (typeof document !== "undefined") { document.addEventListener("req-logout", reset); document.addEventListener("req-auth", reset); }
+  if (typeof document !== "undefined") { document.addEventListener("req-logout", reset); document.addEventListener("req-auth", resetState); }   // req-auth נשלח גם אחרי שהאפליקציה כבר הציגה את הטופס — המפה נהרסת רק ביציאה
   return { STR, HELP, hook, open, mount, reset, formHtml, state: () => ({ seq: ST.seq, busy: ST.busy, hasLast: !!ST.last, map: !!NM.map }), _map: () => NM.map };   // _map: לבדיקות בלבד
 });

@@ -175,6 +175,18 @@ test("noticeui: מגבלות — עד 6 כלי טיס (כמו השרת), Enter �
   assert.ok(!/\\u[0-9a-fA-F]{4}/.test(src), "אין \\uXXXX בקובץ");
   assert.equal(N.LIMITS.aircraft, 80); assert.equal(N.LIMITS.purpose, 200);
 });
+test("noticeui: המפה לא נהרסת באירוע ההתחברות (האפליקציה מציגה את הטופס לפניו) — רק ביציאה; כלי הטיס נשמרים במפתח מגובב; שגיאות מחופשות בתוך הטופס", () => {
+  const src = fs.readFileSync(JS("noticeui.js"), "utf8");
+  assert.ok(/function resetState\(\) \{[^}]*\}/.test(src) && !/function resetState\(\) \{[^}]*mapDestroy/.test(src), "resetState בלי הרס המפה");
+  assert.ok(/function reset\(\) \{ resetState\(\); mapDestroy\(\); \}/.test(src), "reset (יציאה) הורס את המפה");
+  assert.ok(/addEventListener\("req-logout", reset\)/.test(src) && /addEventListener\("req-auth", resetState\)/.test(src), "req-logout מאפס ומוחק; req-auth רק מאפס מצב");
+  assert.ok(/C\.userKey\("ReqNoticeAc"/.test(src) && !/"ReqNoticeAc:" \+/.test(src), "מפתח האחסון מגובב לפי המשתמש (אותה מוסכמה כמו שאר האחסון)");
+  assert.equal(C.userKey("ReqNoticeAc", ""), "", "בלי משתמש אין מפתח");
+  const k = C.userKey("ReqNoticeAc", "dana.pilot"); assert.ok(/^ReqNoticeAc:[0-9a-f]{16}$/.test(k) && !k.includes("dana"), k);
+  assert.ok(/typeof x !== "string"/.test(src) && /if \(!k \|\| typeof localStorage === "undefined"\) return \[\]/.test(src), "אחסון פגום/זר נסנן, ובלי מפתח לא קוראים ולא כותבים");
+  assert.ok(/errEl = f =>/.test(src) && !/\$\("e_"/.test(src), "שדות השגיאה e_* נשלפים מתוך טופס ההודעה בלבד (אותם מזהים קיימים בטופס בקשת הטיסה)");
+  assert.ok(/N\.clean\(c\.value, 120\)/.test(src), "המפה מנתחת את אותו טקסט ש-parseForm מנתח");
+});
 test("שם השולח במיילים: Code.gs ותצוגת חלון השליחה (ui.js) זהים, ושם הגורם המבקש בטופס (org_defaults) לא השתנה", () => {
   const gs = fs.readFileSync(path.join(ROOT, "apps-script/Code.gs"), "utf8"), ui = fs.readFileSync(JS("ui.js"), "utf8"), auth = fs.readFileSync(JS("auth.js"), "utf8");
   const m = /SENDER_NAME: '([^']+)'/.exec(gs); assert.ok(m, "SENDER_NAME ב-Code.gs");
