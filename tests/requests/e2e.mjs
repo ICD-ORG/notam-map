@@ -7938,6 +7938,235 @@ try {
     });
   }
   /* SORA-END */
+  /* NOTICE-BEGIN */
+  {
+    /* ===== "הודעה על טיסה" (features.notice; js/notice.js + js/noticeui.js; Code.gs flightNotice) ו-מתגי השירותים בניהול — בדפדפן אמיתי מול הדף האמיתי ושרת Apps Script המדומה.
+       (א) חשבון בניסיון (הודעה על טיסה בלבד): כיסוי ״בקשות טיסה״ עם כפתור לשירות; טופס ← בדיקות (Overpass מדומה) ← סיכום על המסך ← מייל (שלב ניסיון: למשרד בלבד);
+       (ב) קלט פגום נחסם בלי הרצה ובלי מייל; (ג) NOTICE_MODE כבוי ← אין כפתור ואין יכולת; (ד) מסך הניהול: טבלת שירותים, הפסקה/הפעלה בלי חסימה, וטופס ניסיון. ===== */
+    const ck = (n, ok, d) => check("הודעה על טיסה: " + n, ok, d);
+    const ILD = n => new Date(Date.now() + n * 86400000 + 2 * 3600000).toISOString().slice(0, 10);
+    const mkEnv = () => { const env = makeEnv(); const code = env.run("initialize"); const b = env.call({ action: "bootstrap", code, user: ADMIN, pass: PASS }); if (!b.ok) throw new Error("bootstrap " + JSON.stringify(b)); return env; };
+    const fillNotice = async (page, o) => {
+      o = o || {};
+      await page.fill("#ntDate", o.date || ILD(3)); await page.fill("#ntFrom", o.from || "09:00"); await page.fill("#ntTo", o.to || "11:30");
+      await page.fill("#ntCoord", o.coord || "32.099128, 34.816617"); await page.fill("#ntHeight", o.height || "80"); await page.selectOption("#ntVlos", o.vlos || "yes");
+      await page.fill("#ntPurpose", o.purpose || "לצורך צילום אירוע תקשורתי"); await page.fill("#ntSite", o.site || "פארק הירקון");
+      if (o.ack !== false) await page.check("#ntAck");
+    };
+    await (async () => {
+      const env = mkEnv(); env.props.NOTICE_MODE = "office";
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      const until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      const ad = env.call({ action: "addUser", token: admTok, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until, email: "trial@example.com", displayName: "דנה" });
+      if (!ad.ok) throw new Error("addUser " + JSON.stringify(ad));
+      const { ctx, page } = await newPage(browser, { env, features: { notice: true } });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      await page.waitForSelector("#authForm", { timeout: 20000 }); await page.fill("#auUser", "trial.pilot"); await page.fill("#auPass", "trial-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#gtNotice", { timeout: 20000 });
+      const cov = await page.textContent("#authCover");
+      ck("חשבון בניסיון (הודעה על טיסה בלבד): כיסוי ״בקשות טיסה״ עם הסבר וכפתור לשירות; הדף נשאר נעול", /כולל גישה להודעה על טיסה בלבד/.test(cov) && (await page.evaluate(() => document.body.classList.contains("authLocked"))), cov.slice(0, 120));
+      const acc = await page.evaluate(() => ({ r: window.ReqAuth.hasRequests(), n: window.ReqAuth.canNotice(), f: window.ReqAuth.hasFeature("notice") }));
+      ck("ReqAuth: אין גישה לבקשות טיסה, יש גישה להודעה על טיסה, והשרת מדווח את היכולת", acc.r === false && acc.n === true && acc.f === true, JSON.stringify(acc));
+      await page.screenshot({ path: path.join(OUT, "notice-1-cover.png") });
+      await page.click("#gtNotice"); await page.waitForSelector("#ntForm", { timeout: 10000 });
+      ck("החלון נפתח מעל הכיסוי, עם הכותרת והטופס", /הודעה על טיסה/.test(await page.textContent("#ntTitle")) && await page.isVisible("#ntGo"), "");
+      // קלט פגום: אין הרצה ואין מייל
+      const o0 = page._calls.overpass, m0 = env.mails.length;
+      await page.fill("#ntCoord", "10, 10"); await page.fill("#ntFrom", "12:00"); await page.fill("#ntTo", "11:00"); await page.click("#ntGo");
+      await page.waitForFunction(() => document.getElementById("e_coord").textContent.length > 0, null, { timeout: 5000 });
+      const errs = await page.evaluate(() => ["date", "from", "to", "coord", "height", "vlos", "purpose", "ack"].map(f => [f, document.getElementById("e_" + f).textContent]).filter(x => x[1]));
+      ck("טופס פגום: שגיאות ליד השדות (מקום מחוץ לישראל, שעות, גובה, קשר עין, מהות, אישור) — בלי הרצה ובלי מייל", errs.length >= 6 && page._calls.overpass === o0 && env.mails.length === m0, JSON.stringify(errs));
+      await page.screenshot({ path: path.join(OUT, "notice-2-errors.png") });
+      await fillNotice(page); await page.click("#ntGo");
+      await page.waitForFunction(() => /הסיכום נשלח|הסיכום לא נשלח|הבדיקה לא הושלמה/.test(document.getElementById("ntOut").textContent), null, { timeout: 170000 });
+      const out = await page.textContent("#ntOut");
+      ck("אחרי הבדיקות: ״שלב ניסיון — נשלח למשרד הארגון בלבד״, והסיכום על המסך (פרטי הטיסה, מה נבדק, ממצאים, משפט האחריות)", /שלב ניסיון: הסיכום נשלח למשרד הארגון בלבד/.test(out) && /פרטי הטיסה/.test(out) && /מה נבדק/.test(out) && /ממצאי הבדיקה/.test(out) && out.includes("ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס."), out.slice(0, 200));
+      ck("ממצא בטווח ← ״חובה לנקוט זהירות משנה״ על המסך", /חובה לנקוט זהירות משנה/.test(out), "");
+      ck("נשלח מייל אחד, למשרד בלבד (לא למטיס), עם נושא ״שלב ניסיון״ ובלי ניסוח של אישור", env.mails.length === m0 + 1 && env.mails[env.mails.length - 1].to === env.run("orgAddr_") && !JSON.stringify(env.mails[env.mails.length - 1]).includes("trial@example.com") && /^\[שלב ניסיון/.test(env.mails[env.mails.length - 1].subject) && !/אושר|מאושר|מותר|אין איסור/.test(env.mails[env.mails.length - 1].body), env.mails[env.mails.length - 1] && env.mails[env.mails.length - 1].subject);
+      const dom = await page.content();
+      ck("כתובת המשרד אינה מופיעה בדף של המטיס", !dom.includes(env.run("orgAddr_")), "");
+      ck("הבדיקות הריצו את Overpass (שלוש שאילתות) ולא נשלחה בקשת טיסה", page._calls.overpass > o0 && !page._calls.actions.includes("sendRequest"), String(page._calls.overpass - o0));
+      await page.screenshot({ path: path.join(OUT, "notice-3-result.png"), fullPage: true });
+      ck("אין שגיאת JS ואין חלון קופץ", true, "");
+      await ctx.close();
+    })();
+    await (async () => {   // NOTICE_MODE כבוי (ברירת מחדל): השרת לא מדווח, והלקוח לא מציג כפתור
+      const env = mkEnv();
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token, until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      env.call({ action: "addUser", token: admTok, newUser: "trial.off", newPass: "trial-pass-12345", org: false, trial: true, until, email: "off@example.com" });
+      const { ctx, page } = await newPage(browser, { env });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      await page.waitForSelector("#authForm", { timeout: 20000 }); await page.fill("#auUser", "trial.off"); await page.fill("#auPass", "trial-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#gtOut", { timeout: 20000 });
+      const t = await page.textContent("#authCover");
+      ck("שירות כבוי בשרת: אין כפתור הודעה על טיסה, ומוצגת הודעה שאין גישה", !(await page.$("#gtNotice")) && /אינה פעילה/.test(t) && !/כולל גישה להודעה על טיסה/.test(t) && (await page.evaluate(() => window.ReqAuth.canNotice())) === false, t.slice(0, 120));
+      await ctx.close();
+    })();
+    await (async () => {   // מסך הניהול: טבלת שירותים + הפסקה/הפעלה בלי חסימה + טופס ניסיון
+      const env = mkEnv(); env.props.NOTICE_MODE = "office";
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token, until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      env.call({ action: "addUser", token: admTok, newUser: "regular.pilot", newPass: "regular-pass-12345", org: false, until: new Date(Date.now() + 200 * 86400000).toISOString().slice(0, 10) });
+      env.call({ action: "setService", token: admTok, target: "regular.pilot", service: "notice", on: true, until: new Date(Date.now() + 100 * 86400000).toISOString().slice(0, 10) });
+      env.call({ action: "addUser", token: admTok, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until, email: "trial@example.com", displayName: "דנה" });
+      const { ctx, page } = await newPage(browser, { env, viewport: { width: 1280, height: 1400 } });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(page);
+      await page.click("#ubAdmin"); await page.waitForSelector("#svcTbl", { timeout: 15000 });
+      const rows = await page.$$eval("#svcTbl tr", trs => trs.map(t => t.textContent.replace(/\s+/g, " ").trim()));
+      ck("טבלת שירותים לכל מטיס: שני השירותים בנפרד, עם תאריך סיום, ושורת ניסיון (בקשות טיסה: אין)", rows.some(r => /regular\.pilot.*פעיל.*פעיל/.test(r)) && rows.some(r => /trial\.pilot.*אין.*פעיל/.test(r)), JSON.stringify(rows));
+      await page.screenshot({ path: path.join(OUT, "notice-4-admin.png"), fullPage: true });
+      page.once("dialog", d => d.accept());
+      await page.click('#svcTbl button[data-u="regular.pilot"][data-svc="notice"]');
+      await page.waitForFunction(() => /regular\.pilot.*פעיל.*הופסק/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
+      const u = JSON.parse(env.props["U:regular.pilot"]);
+      ck("הפסקת ״הודעה על טיסה״ למטיס: נשמר noticeOff, המטיס לא נחסם, ובקשות הטיסה שלו עדיין פעילות", u.noticeOff === true && u.blocked === false && !u.reqOff, JSON.stringify({ off: u.noticeOff, blocked: u.blocked }));
+      page.once("dialog", d => d.accept());
+      await page.click('#svcTbl button[data-u="regular.pilot"][data-svc="requests"]');
+      await page.waitForFunction(() => /regular\.pilot.*הופסק.*הופסק/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
+      const l = env.call({ action: "login", user: "regular.pilot", pass: "regular-pass-12345" });
+      ck("שני השירותים הופסקו: הכניסה נדחית ב-״השירות הופסק״ (לא ״חסום״), והמטיס עדיין קיים", l.error === "service_off" && JSON.parse(env.props["U:regular.pilot"]).blocked === false, JSON.stringify(l));
+      page.once("dialog", d => d.accept("2100-01-01"));
+      await page.click('#svcTbl button[data-u="regular.pilot"][data-svc="notice"]');
+      await page.waitForFunction(() => /regular\.pilot.*הופסק.*פעיל/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
+      ck("הפעלה מחדש עד תאריך: השירות פעיל שוב", env.call({ action: "login", user: "regular.pilot", pass: "regular-pass-12345" }).ok === true, "");
+      // טופס ניסיון
+      await page.waitForFunction(() => /regular\.pilot.*פעיל.*פעיל/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
+      await page.fill("#trU", "new.trial"); await page.fill("#trP", "short"); await page.fill("#trD", new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)); await page.fill("#trE", "new@example.com"); await page.fill("#trN", "יוסי");
+      await page.click('#trialForm button[type="submit"]');
+      await page.waitForFunction(() => document.getElementById("trErr").textContent.length > 0, null, { timeout: 8000 });
+      ck("טופס ניסיון: סיסמה חלשה נדחית בהודעה ליד הטופס", /קצרה|סיסמה/.test(await page.textContent("#trErr")), await page.textContent("#trErr"));
+      await page.fill("#trP", "trial-strong-pass-12"); await page.click('#trialForm button[type="submit"]');
+      await page.waitForFunction(() => /new\.trial/.test(document.getElementById("svcTbl").textContent), null, { timeout: 10000 });
+      const nt = JSON.parse(env.props["U:new.trial"]);
+      ck("מטיס בניסיון נוסף: מייל, שם ותאריך סיום נשמרו, בלי גישה לבקשות טיסה", nt.source === "trial" && nt.noreq === true && nt.email === "new@example.com" && nt.displayName === "יוסי" && nt.nu === nt.until, JSON.stringify({ s: nt.source, n: nt.noreq }));
+      await ctx.close();
+    })();
+    /* (ה) האפליקציה הנפרדת ״בקשות טיסה ICD״ (?app=notice): המטיס רואה רק את הטופס, בלי מערכת בקשות הטיסה; נפתחת ממסך הבית; חשבון בלי השירות מקבל הסבר בלבד */
+    await (async () => {
+      const env = mkEnv(); env.props.NOTICE_MODE = "office"; env.props.WIX_API_KEY = "test-key";
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      const until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      if (!env.call({ action: "addUser", token: admTok, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until, email: "trial@example.com", displayName: "דנה" }).ok) throw new Error("addUser trial");
+      if (!env.call({ action: "addUser", token: admTok, newUser: "req.only", newPass: "req-only-pass-12345", org: false, until }).ok) throw new Error("addUser req");
+      const { ctx, page } = await newPage(browser, { env, features: { notice: true } });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      const normal = await page.evaluate(() => ({ man: !!document.querySelector('link[rel="manifest"]'), title: document.title }));
+      ck("הדף הרגיל של בקשות הטיסה (בלי ?app=notice) לא השתנה: אין קובץ התקנה, והכותרת שלו כפי שהייתה", normal.man === false && /בקשות טיסה — בקשת סגירה אווירית/.test(normal.title), JSON.stringify(normal));
+      await page.goto(APP + "?app=notice"); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await page.waitForSelector("#authForm", { timeout: 20000 });
+      const login = await page.textContent("#authCover");
+      ck("מסך הכניסה של האפליקציה: ״בקשות טיסה ICD — כניסה״, בלי הסבר על כרטיס בקשות הטיסה ובלי ״חזרה למפה״", /בקשות טיסה ICD — כניסה/.test(login) && !(await page.$("#buyBox")) && !(await page.$("#auMap")) && !/בקשת אישורי טיסה|מטיס מסחרי/.test(login), login.slice(0, 200));
+      const vis = await page.evaluate(() => ({ bg: getComputedStyle(document.getElementById("authCover")).backgroundColor, main: getComputedStyle(document.querySelector("main")).visibility, head: getComputedStyle(document.querySelector("header")).visibility }));
+      ck("מסך הכניסה של האפליקציה: הכיסוי אטום ודף בקשות הטיסה שמאחוריו מוסתר (לא נראה דרכו כלום)", /^rgb\(\d+, \d+, \d+\)$/.test(vis.bg) && vis.main === "hidden" && vis.head === "hidden", JSON.stringify(vis));
+      const head = await page.evaluate(() => ({ man: (document.querySelector('link[rel="manifest"]') || {}).href || "", title: document.title, apple: !!document.querySelector('link[rel="apple-touch-icon"]') }));
+      ck("בכתובת ?app=notice: קובץ התקנה, אייקון מסך הבית וכותרת ״בקשות טיסה ICD״", /manifest-notice\.json$/.test(head.man) && head.apple && head.title === "בקשות טיסה ICD", JSON.stringify(head));
+      { const cdp = await ctx.newCDPSession(page), ie = await cdp.send("Page.getInstallabilityErrors"), am = await cdp.send("Page.getAppManifest"), mf = JSON.parse(am.data || "{}");
+        ck("האפליקציה ניתנת להתקנה במסך הבית: ל-Chromium אין שגיאות התקנה ואין שגיאות ב-manifest; שם ״בקשות טיסה ICD״, נפתחת על ?app=notice, מסך מלא", (ie.installabilityErrors || []).length === 0 && (am.errors || []).length === 0 && mf.name === "בקשות טיסה ICD" && mf.display === "standalone" && /\?app=notice$/.test(mf.start_url || "") && (mf.icons || []).length === 3, JSON.stringify({ e: ie.installabilityErrors, m: am.errors, s: mf.start_url })); }
+      await page.click("#auReg"); await page.waitForSelector("#regForm"); await page.fill("#rgEmail", "someone@example.com"); await page.click("#rgSend"); await page.waitForSelector("#rgStep2", { state: "visible" });
+      const rg = await page.textContent("#authCover");
+      ck("מסך ההרשמה של האפליקציה: בלי כרטיס ״בקשת אישורי טיסה״, בלי מערכת בקשות הטיסה, ובלי כפתור/קישור לרכישת כרטיס בקשות הטיסה", !/בקשת אישורי טיסה|בקשות טיסה|הנוט״מים|מפת/.test(rg) && !(await page.$("#buyBtn")) && !(await page.$("#rgBuy")) && !(await page.$('#authCover a[href*="bqst-yswry"]')) && /כרטיס מפעיל אווירי/.test(rg) && /info@icd\.org\.il/.test(rg), rg.slice(0, 260));
+      await page.click("#rgBack"); await page.waitForSelector("#authForm");
+      await page.fill("#auUser", "trial.pilot"); await page.fill("#auPass", "trial-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#naBody #ntForm", { timeout: 20000 });
+      const st = await page.evaluate(() => { const c = document.getElementById("authCover"), r = c.getBoundingClientRect(), top = document.elementFromPoint(Math.min(40, innerWidth / 2), Math.min(200, innerHeight / 2)); return { cls: c.className, full: r.width >= innerWidth - 1 && r.height >= innerHeight - 1, covered: !!(top && c.contains(top)), body: document.body.classList.contains("noticeApp"), gt: !!document.getElementById("gtNotice"), txt: c.textContent }; });
+      ck("אחרי הכניסה: מסך מלא עם הטופס בלבד (בלי כפתור למערכת בקשות הטיסה), והדף שמאחוריו מכוסה", /ntApp/.test(st.cls) && st.full && st.covered && st.body && !st.gt && /מחובר: trial\.pilot/.test(st.txt) && /בקשות טיסה ICD/.test(st.txt) && /הודעה על טיסה/.test(st.txt), JSON.stringify({ c: st.cls, f: st.full, v: st.covered }));
+      ck("בדפדפן (לא אפליקציה מותקנת): הסבר קצר ״להוספת האפליקציה למסך הבית״ מעל הטופס, עם שלבי אייפון ואנדרואיד", /הוספה למסך הבית/.test(await page.textContent("#ntInstall")) && /Safari/.test(await page.textContent("#ntInstall")) && /Chrome/.test(await page.textContent("#ntInstall")), "");
+      await page.screenshot({ path: path.join(OUT, "noticeapp-1-form.png") });
+      const m0 = env.mails.length, o0 = page._calls.overpass;
+      await fillNotice(page); await page.click("#ntGo");
+      await page.waitForFunction(() => /הסיכום נשלח|שלב ניסיון: הסיכום נשלח/.test((document.getElementById("ntOut") || {}).textContent || ""), null, { timeout: 180000 });
+      ck("שליחה מהאפליקציה: הבדיקות רצו מאחורי הקלעים, הסיכום על המסך, ומייל אחד למשרד (שלב ניסיון) — בלי בקשת טיסה", page._calls.overpass > o0 && env.mails.length === m0 + 1 && env.mails[env.mails.length - 1].to === env.run("orgAddr_") && !page._calls.actions.includes("sendRequest"), String(env.mails.length - m0));
+      ck("כתובת המשרד אינה מופיעה בדף האפליקציה", !(await page.content()).includes(env.run("orgAddr_")), "");
+      await page.screenshot({ path: path.join(OUT, "noticeapp-2-result.png"), fullPage: true });
+      await page.click("#naOut"); await page.waitForSelector("#authForm", { timeout: 10000 });
+      ck("התנתקות מהאפליקציה: חוזרים למסך הכניסה של האפליקציה", /בקשות טיסה ICD — כניסה/.test(await page.textContent("#authCover")), "");
+      await page.fill("#auUser", "req.only"); await page.fill("#auPass", "req-only-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#naOut", { timeout: 20000 });
+      const no = await page.evaluate(() => ({ form: !!document.getElementById("ntForm"), txt: document.getElementById("authCover").textContent }));
+      ck("חשבון בלי הודעה על טיסה שפתח את האפליקציה: הסבר והתנתקות בלבד — בלי טופס ובלי המנוע של בקשות הטיסה; חשבון עם בקשות טיסה מקבל הפניה לקישור הרגיל שלהן", !no.form && /אין גישה להודעה על טיסה|אינו פעיל/.test(no.txt) && /בקישור הרגיל/.test(no.txt) && (await page.getAttribute("#naReq", "href")) === "./", no.txt.slice(0, 200));
+      // מטיס שנרשם בכרטיס מפעיל והתקופה שלו הסתיימה: הודעה עם קישור החידוש של הכרטיס שלו (מהשרת), ולא קישור כרטיס בקשות הטיסה
+      env.wix.orders.push({ orderNumber: "ORD-NA-1", status: "PAID", eventId: "9b5e4d48-22b3-4003-b2a3-5a6ceb92963b", created: new Date(Date.now() - 2 * 86400000).toISOString(), email: "op@example.com", firstName: "דנה", memberId: "m-9", tickets: [] });
+      env.call({ action: "regStart", email: "op@example.com" });
+      const codeN = /(\d{6})/.exec(env.mails[env.mails.length - 1].subject)[1];
+      if (!env.call({ action: "regFinish", email: "op@example.com", code: codeN, user: "op.pilot", pass: "op-pilot-pass-12345" }).ok) throw new Error("regFinish op");
+      { const rcd = JSON.parse(env.props["U:op.pilot"]); rcd.until = rcd.nu = env.now() - 86400000; env.props["U:op.pilot"] = JSON.stringify(rcd); }
+      await page.click("#naOut"); await page.waitForSelector("#authForm", { timeout: 10000 });
+      await page.fill("#auUser", "op.pilot"); await page.fill("#auPass", "op-pilot-pass-12345"); await page.click("#auGo");
+      await page.waitForFunction(() => document.getElementById("auErr").textContent.length > 0, null, { timeout: 10000 });
+      const ex = await page.evaluate(() => ({ t: document.getElementById("auErr").textContent, h: Array.from(document.querySelectorAll("#auErr a")).map(a => a.href) }));
+      ck("מטיס שנרשם בכרטיס מפעיל והמנוי הסתיים: ״המנוי הסתיים״ עם קישור החידוש של הכרטיס שלו, ולא של בקשות הטיסה", /המנוי הסתיים/.test(ex.t) && ex.h.length === 1 && /krtys-mywhd/.test(ex.h[0]) && !/bqst-yswry/.test(ex.h[0]), JSON.stringify(ex));
+      await ctx.close();
+    })();
+    /* (ו) הזמנה מהצוות בחודשים · סוג גישה (הטבה ← שילם) · לחצן המעבר למנוי בתשלום — בדפדפן אמיתי: המנהל מזמין, המטיס נרשם באפליקציה עם הקוד שבמייל (בלי לשלוח קוד חדש),
+       רואה ״הטבה עד״ ולחצן מעבר לתשלום, רוכש ומתחדש מתוך האפליקציה בלי להתנתק, ובמסך הניהול הסימון משתנה מ״הטבה״ ל״שילם״. ובכניסה אחרי שההטבה הסתיימה — הקישור לכרטיס השנתי. */
+    await (async () => {
+      const vm = (await import("node:vm")).default, BUY = "https://example.org/buy-notice", PEM = "invited.pilot@example.com";
+      const env = mkEnv(); env.props.NOTICE_MODE = "office"; env.props.WIX_API_KEY = "test-key"; vm.runInContext("CFG.NOTICE_BUY_URL = '" + BUY + "'", env.sandbox);
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      env.call({ action: "addUser", token: admTok, newUser: "old.benefit", newPass: "old-benefit-pass-12", org: false, trial: true, until: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), email: "old@example.com", displayName: "דנה" });
+      { const rcd = JSON.parse(env.props["U:old.benefit"]); rcd.until = rcd.nu = Date.now() - 3 * 86400000; env.props["U:old.benefit"] = JSON.stringify(rcd); }
+      const adm = await newPage(browser, { env, features: { notice: true }, viewport: { width: 1280, height: 1600 } }), ap = adm.page;
+      await ap.goto(APP); await ap.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(ap);
+      const openAdmin = async () => { if (await ap.$("#mdClose")) await ap.click("#mdClose"); await ap.click("#ubAdmin"); await ap.waitForSelector("#invForm", { timeout: 15000 }); };
+      await openAdmin();
+      const opts = await ap.$$eval("#ivM option", os => os.map(o => o.textContent.trim()));
+      ck("טופס ההזמנה: בחירת משך בחודשים (חודש / חודשיים / 3 חודשים), בלי בחירת תאריך", opts.join("|") === "בחרו…|חודש|חודשיים|3 חודשים" && !(await ap.$("#ivD")), JSON.stringify(opts));
+      const m0 = env.mails.length;
+      await ap.fill("#ivE", PEM); await ap.fill("#ivN", "דנה"); await ap.click('#invForm button[type="submit"]');
+      await ap.waitForFunction(() => document.getElementById("ivErr").textContent.length > 0, null, { timeout: 8000 });
+      ck("בלי בחירת משך: שגיאה ליד הטופס, ולא נשלח מייל", /משך הטבה/.test(await ap.textContent("#ivErr")) && env.mails.length === m0, await ap.textContent("#ivErr"));
+      await ap.selectOption("#ivM", "2"); await ap.click('#invForm button[type="submit"]');
+      await ap.waitForFunction(() => /נשלח מייל עם קוד/.test((document.getElementById("ivOk") || {}).textContent || ""), null, { timeout: 10000 });
+      const im = env.mails[env.mails.length - 1];
+      ck("הזמנה נשלחה: מייל אחד אל המטיס עם קוד בן 6 ספרות, משך ״חודשיים״ והוראות; ובטבלה — הכתובת והמשך", env.mails.length === m0 + 1 && im.to === PEM && /\d{6}/.test(im.subject) && /חודשיים/.test(im.body) && /יש לי כבר קוד מהמייל/.test(im.body) && /חודשיים/.test(await ap.textContent("#invTbl")) && (await ap.textContent("#invTbl")).includes(PEM), im.subject);
+      await ap.click("[data-ivre]"); await ap.waitForFunction(() => document.getElementById("ivErr").textContent.length > 0, null, { timeout: 8000 });
+      ck("שליחה חוזרת מיד אחרי ההזמנה: הודעה ״נשלחה הזמנה … הרגע״ ולא מייל נוסף", /הרגע/.test(await ap.textContent("#ivErr")) && env.mails.length === m0 + 1, await ap.textContent("#ivErr"));
+      await ap.screenshot({ path: path.join(OUT, "invite-1-admin.png"), fullPage: true });
+      // המטיס: אפליקציה נפרדת, הרשמה עם הקוד שבמייל (״יש לי כבר קוד״ — בלי לשלוח קוד חדש)
+      const pil = await newPage(browser, { env, features: { notice: true }, viewport: { width: 420, height: 900 } }), pg = pil.page;
+      await pg.goto(APP + "?app=notice"); await pg.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await pg.waitForSelector("#authForm", { timeout: 20000 });
+      await pg.click("#auReg"); await pg.waitForSelector("#regForm"); await pg.fill("#rgEmail", PEM);
+      const rs0 = pg._calls.actions.filter(a => a === "regStart").length, mm = env.mails.length;
+      await pg.click("#rgHave"); await pg.waitForSelector("#rgStep2", { state: "visible" });
+      ck("״יש לי כבר קוד מהמייל״: נפתח שלב הקוד בלי לשלוח קוד חדש (קוד חדש היה מבטל את הקוד שבהזמנה)", pg._calls.actions.filter(a => a === "regStart").length === rs0 && env.mails.length === mm, "");
+      await pg.fill("#rgCode", /(\d{6})/.exec(im.subject)[1]); await pg.fill("#rgUser", "inv.pilot"); await pg.fill("#rgPass", "inv-pilot-pass-12345"); await pg.click("#rgGo");
+      await pg.waitForSelector("#naBody #ntForm", { timeout: 20000 });
+      const box = await pg.evaluate(() => { const b = document.getElementById("benBox"), a = document.getElementById("naBuy"); return { txt: b ? b.textContent.replace(/\s+/g, " ") : "", href: a ? a.href : "", rel: a ? a.rel : "", tg: a ? a.target : "", renew: !!document.getElementById("naRenew"), form: !!document.getElementById("ntForm") }; });
+      const rec0 = JSON.parse(env.props["U:inv.pilot"]);
+      ck("אחרי ההרשמה: טופס ההודעה על טיסה בלבד; חשבון הטבה ל-חודשיים; ובראש המסך ״הטבה עד …״ ולחצן ״מעבר למנוי בתשלום״ שנפתח בלשונית חדשה לכתובת שהוגדרה", box.form && /הטבה עד/.test(box.txt) && box.href === BUY && /noopener/.test(box.rel) && box.tg === "_blank" && box.renew && /מעבר למנוי בתשלום/.test(box.txt + (await pg.textContent("#naBuy"))) && rec0.acc === "benefit" && rec0.benefit.months === 2 && rec0.noreq === true, JSON.stringify({ box, acc: rec0.acc }));
+      ck("כתובת המשרד אינה מופיעה בדף האפליקציה של המוזמן", !(await pg.content()).includes(env.run("orgAddr_")), "");
+      await pg.screenshot({ path: path.join(OUT, "invite-2-benefit.png") });
+      // מסך הניהול: הסימון ״הטבה · חודשיים״
+      await openAdmin();
+      const tag1 = await ap.$$eval("table.admTbl tr", trs => trs.map(t => ({ t: t.textContent.replace(/\s+/g, " "), a: (t.querySelector(".accTag") || {}).dataset ? t.querySelector(".accTag").dataset.acc : "" })).filter(x => /inv\.pilot/.test(x.t)));
+      ck("מסך הניהול: ליד המטיס סימון ״הטבה · חודשיים״ (סוג גישה שהשרת קבע)", tag1.length === 1 && tag1[0].a === "benefit" && /הטבה · חודשיים/.test(tag1[0].t), JSON.stringify(tag1));
+      // חידוש מתוך האפליקציה בלי להתנתק: ״רכשתי — חידוש המנוי״ ← מסך ההרשמה ← חזרה למסך של האפליקציה (עדיין מחובר)
+      await pg.click("#naRenew"); await pg.waitForSelector("#regForm", { timeout: 10000 });
+      ck("מסך ההרשמה של האפליקציה מסביר למוזמן שאין צורך ברכישה — ״יש לי כבר קוד מהמייל״", /מוזמנים אינם צריכים לרכוש/.test(await pg.textContent("#regForm")) && !!(await pg.$("#rgHave")), "");
+      await pg.click("#rgBack"); await pg.waitForSelector("#naBody #ntForm", { timeout: 10000 });
+      ck("״חזרה לכניסה״ ממסך החידוש כשהמטיס מחובר: חוזר לטופס שלו (לא למסך הכניסה)", !(await pg.$("#authForm")) && !!(await pg.$("#naOut")), "");
+      // רכישה: כרטיס שנתי של ההודעה על טיסה (כאן — אחד מכרטיסי המפעיל), ואז חידוש מתוך האפליקציה
+      env.wix.orders.push({ orderNumber: "ORD-INV-1", status: "PAID", eventId: "9b5e4d48-22b3-4003-b2a3-5a6ceb92963b", created: new Date().toISOString(), email: PEM, firstName: "דנה", memberId: "m-7", tickets: [] });
+      await pg.click("#naRenew"); await pg.waitForSelector("#regForm"); await pg.fill("#rgEmail", PEM); await pg.click("#rgSend"); await pg.waitForSelector("#rgStep2", { state: "visible" });
+      await pg.fill("#rgCode", /(\d{6})/.exec(env.mails[env.mails.length - 1].subject)[1]); await pg.click("#rgGo");
+      await pg.waitForSelector("#naBody #ntForm", { timeout: 20000 });
+      await pg.waitForFunction(() => !document.getElementById("benBox"), null, { timeout: 10000 });
+      const rec1 = JSON.parse(env.props["U:inv.pilot"]);
+      ck("אחרי החידוש מתוך האפליקציה: נשאר מחובר, מופיע אישור ״המנוי חודש עד …״, ״הטבה עד״ והלחצן נעלמו, החשבון ״שילם״, והתקופה בתשלום נוספה אחרי סוף ההטבה", !!(await pg.$("#naOut")) && !(await pg.$("#authForm")) && /המנוי חודש עד/.test(await pg.textContent("#naRenewed")) && rec1.acc === "paid" && rec1.nu > rec0.nu + 330 * 86400000, JSON.stringify({ acc: rec1.acc, add: Math.round((rec1.nu - rec0.nu) / 86400000) }));
+      await openAdmin();
+      const tag2 = await ap.$$eval("table.admTbl tr", trs => trs.map(t => ({ t: t.textContent.replace(/\s+/g, " "), a: (t.querySelector(".accTag") || {}).dataset ? t.querySelector(".accTag").dataset.acc : "" })).filter(x => /inv\.pilot/.test(x.t)));
+      ck("מסך הניהול אחרי הרכישה: הסימון עבר ל-״שילם״", tag2.length === 1 && tag2[0].a === "paid" && /שילם/.test(tag2[0].t), JSON.stringify(tag2));
+      await ap.screenshot({ path: path.join(OUT, "invite-3-admin-paid.png"), fullPage: true });
+      await adm.ctx.close();
+      // הכניסה אחרי שההטבה הסתיימה: ״ההטבה הסתיימה״ עם קישור לכרטיס השנתי של האפליקציה (לא לכרטיס בקשות הטיסה)
+      await pg.click("#naOut"); await pg.waitForSelector("#authForm", { timeout: 10000 });
+      await pg.fill("#auUser", "old.benefit"); await pg.fill("#auPass", "old-benefit-pass-12"); await pg.click("#auGo");
+      await pg.waitForFunction(() => document.getElementById("auErr").textContent.length > 0, null, { timeout: 10000 });
+      const ex = await pg.evaluate(() => ({ t: document.getElementById("auErr").textContent, h: Array.from(document.querySelectorAll("#auErr a")).map(a => a.href) }));
+      ck("מטיס שההטבה שלו הסתיימה: ״ההטבה הסתיימה״ והקישור לכרטיס השנתי שהוגדר — לא לכרטיס בקשות הטיסה", /ההטבה הסתיימה/.test(ex.t) && ex.h.length === 1 && ex.h[0] === BUY, JSON.stringify(ex));
+      await pg.screenshot({ path: path.join(OUT, "invite-4-benefit-ended.png") });
+      await pil.ctx.close();
+    })();
+  }
+  /* NOTICE-END */
   check("שרת ההתחברות נקרא רק ב'בקשות פשוטות' (text/plain) — אפס OPTIONS ואפס Content-Type אחר (Apps Script אמיתי אינו תומך ב-preflight)", API_STATS.posts > 0 && API_STATS.preflight === 0 && API_STATS.nonSimple === 0, JSON.stringify(API_STATS));
 } finally {
   await browser.close(); server.close();

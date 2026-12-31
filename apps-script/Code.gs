@@ -114,7 +114,30 @@ var CFG = {
   // --- מנוי מטיס מסחרי: כרטיס "בקשת אישורי טיסה" באתר הארגון (Wix Events). הרשמה רק למי שיש לו הזמנה ששולמה בפועל.
   WIX_SITE_ID: '29dca6d8-08d4-4679-a6e5-c5f4f3317d90',        // icd.org.il
   WIX_EVENT_ID: 'fbcb2cc1-4dc7-4545-b9d5-08febf9f8153',       // האירוע "בקשת אישורי טיסה"
+  // כל הכרטיסים שמזכים בגישה: "בקשת אישורי טיסה", ו"כרטיס מיוחד" של מפעיל אווירי — למוסדות ציבוריים ולמטיס מסחרי. כרטיס ששולם בכל אחד מהם פותח חשבון ומאריך תקופה.
+  WIX_EVENT_IDS: ['fbcb2cc1-4dc7-4545-b9d5-08febf9f8153', '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815'],
+  // מי מהכרטיסים פותח את האפליקציה החדשה ״הודעה על טיסה״ (ולא את מערכת בקשות הטיסה): שני כרטיסי המפעיל האווירי, וכרטיס השנתי לניסיון שהסתיים (TRIAL_EVENT_ID). "בקשת אישורי טיסה" נשאר למערכת בקשות הטיסה בלבד.
+  WIX_NOTICE_EVENT_IDS: ['9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815'],
+  VALID_MONTHS_BY_EVENT: {},    // חריג לפי אירוע (eventId → מספר חודשים). ברירת מחדל: VALID_MONTHS
   RENEW_URL: 'https://www.icd.org.il/events-1/bqst-yswry-tysh',
+  // כתובת החידוש לפי הכרטיס האחרון של המטיס (eventId → כתובת https). ברירת מחדל: RENEW_URL. אותו דפוס כתובת כמו RENEW_URL (events-1/<slug>); לאמת בדפדפן לפני העלייה לאוויר
+  RENEW_URL_BY_EVENT: {
+    '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-mshry-1',
+    '8fe82968-fac8-41d5-be67-f69947cdb815': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-hhwbb-1'
+  },
+  APP_URL: 'https://icd-org.github.io/notam-map/members-k38p/requests/',      // דף בקשות הטיסה (הקישור בהודעת הברוכים-הבאים)
+  TRIAL_EVENT_ID: '',           // כרטיס השנתי לניסיון שהסתיים (150 ₪). ריק = עד שייווצר ב-Wix; כשנוצר — להוסיף אותו גם ל-WIX_EVENT_IDS ול-RENEW_URL_BY_EVENT
+  INVITE_CODE_HOURS: 72,         // תוקף הקוד שבמייל ההזמנה (שעות); קוד שנשלח בהרשמה עצמית נשאר CODE_TTL_MIN
+  INVITE_MONTHS: [1, 2, 3],      // משכי הטבה שהמנהל יכול לבחור (חודשים). הספירה מתחילה ברגע ההרשמה בפועל
+  INVITE_VALID_DAYS: 30,         // הזמנה שלא נוצלה תוך כך פגה (אפשר לשלוח שוב)
+  NOTICE_BUY_URL: '',            // דף הכרטיס השנתי של ״הודעה על טיסה״ (150 ₪) באתר — לשם מוביל הלחצן באפליקציה, ובו מפנות ההודעות למטיס בהטבה. ריק = הלחצן מוסתר עד שהכרטיס נוצר
+  INVITE_RESEND_SEC: 60,         // הזמנה חוזרת לאותה כתובת — לא לפני שחלפה דקה (מניעת הצפה)
+  NOTICE_PER_HOUR: 6,           // הודעות על טיסה לשעה לכל מטיס (CacheService)
+  ENDED_NOTICE_DAYS: 14,        // הודעת "התקופה הסתיימה" נשלחת פעם אחת, ובתוך חלון הזה אחרי הסיום (לא למנויים שפקעו מזמן)
+  // --- וואטסאפ (Meta Cloud API). כבוי כברירת מחדל. ההפעלה: Script Properties — WA_TOKEN, WA_PHONE_ID, WA_MODE ('off' | 'test' | 'live'), WA_TEST_TO (מספר בדיקה, למצב test). המפתח לעולם לא בקוד ולא ביומן.
+  WA_API_VERSION: 'v21.0',
+  WA_LANG: 'he',
+  WA_TEMPLATES: { welcome: 'icd_pilot_welcome', remind: 'icd_pilot_remind', ended: 'icd_pilot_ended', summary: 'icd_flight_summary' },
   REQUIRE_MEMBER: true,         // הרוכש חייב להיות חבר רשום באתר (להזמנה memberId)
   VALID_MONTHS: 12,             // כל כרטיס ששולם מזכה בתקופה הזו, מיום הרכישה (ובחידוש מוקדם — מתווסף לסוף התקופה הנוכחית)
   REMIND_DAYS: [30, 3],         // תזכורות: חודש לפני הסיום, ו-3 ימים לפני
@@ -161,6 +184,18 @@ function countUsers_() { return Object.keys(users_()).length; }
 // הקמה ראשונה נדרשת כשאין אף מנהל *פעיל* (לא כשאין אף משתמש): מי ששכח את סיסמת המנהל מוחק רק את חשבון המנהל, ומאות המטיסים נשארים.
 // מנהל חסום או שפג תוקפו אינו נספר: הוא לא יכול להתחבר, ואם אין עוד מי שישחרר אותו הספירה שלו הייתה נועלת את השחזור ("כבר מאותחל ויש מנהל") בלי רמז.
 // אין בכך פתח לתוקף: הקמה דורשת את SETUP_CODE, שרק הבעלים מנפיק (initialize מהעורך, ואין לו מקבילה בשרת), ו-initialize מוחק קוד ישן כשיש מנהל פעיל. ראו גם bootstrap.
+// שתי זכויות נפרדות לכל חשבון: מערכת בקשות הטיסה (until; noreq = אין בה גישה בכלל; reqOff = המנהל הפסיק אותה) והאפליקציה ״הודעה על טיסה״ (nu; noticeOff = המנהל הפסיק אותה).
+// הפסקה על ידי המנהל אינה חסימה: המטיס נשאר רשום, והשירות השני שלו ממשיך. הפעלה מחדש מחזירה את השירות. (מפת הנוט״מים נשלטת באתר, ב-Wix — לא כאן.)
+// חשבון ישן (בלי אף אחד מהשדות) מתנהג בדיוק כמו תמיד. חשבון שיש לו רק גישה להודעה על טיסה מחזיק ב-until עותק של nu, כדי שהתזכורות והודעת הסיום ימשיכו לעבוד כרגיל.
+function hasReq_(u, t) { return !!u && !u.noreq && !u.reqOff && !(u.until && Number(u.until) < t); }
+function hasNotice_(u, t) { return !!u && !u.noticeOff && Number(u.nu) > t; }
+function accessOk_(u, t) { return hasReq_(u, t) || hasNotice_(u, t); }
+// הפסקה ידנית (service_off) או שהתקופה הסתיימה (sub_expired — רק כאן חידוש עוזר): אם אחד השירותים פשוט הסתיים, מציגים סיום
+function accessErr_(u) {
+  var t = now_(), reqExpired = !u.noreq && !u.reqOff && u.until && Number(u.until) < t, noteExpired = !u.noticeOff && u.nu && Number(u.nu) <= t;
+  return (reqExpired || noteExpired || !(u.reqOff || u.noticeOff)) ? 'sub_expired' : 'service_off';
+}
+function accessInfo_(u) { var t = now_(); return { requests: hasReq_(u, t), notice: hasNotice_(u, t) }; }
 function isActiveAdmin_(u) { return !!u && u.role === 'admin' && !u.blocked && !(u.until && Number(u.until) < now_()); }
 function countAdmins_() { var us = users_(), n = 0; for (var k in us) if (isActiveAdmin_(us[k])) n++; return n; }
 // כל מנהלי ה-U: (גם חסומים/שפג תוקפם) עם הסטטוס — להדפסה ביומן ההרצה של initialize, כדי שהבעלים יידע מה עוד מחזיק את הנעילה
@@ -192,7 +227,8 @@ function requesterEmail_(u) { return normEmail_(u && u.email); }
 // (נוצר ידנית עם org:false) מקבל copyTo ריק ו-false — לעולם לא את כתובת הארגון. adv = התצוגה המתקדמת בפועל (advOf_) של המשתמש עצמו בלבד — לא של אחרים.
 function mailInfo_(u) {
   var email = requesterEmail_(u), org = isOrg_(u), oa = org ? orgAddr_() : '';
-  return { email: email, copyTo: email || oa, copyToIsOwner: !email && !!oa, org: org, adv: advOf_(u), features: CFG.FEATURES.slice() };
+  var feats = CFG.FEATURES.slice(); if (noticeMode_() !== 'off') feats.push('notice');      // ״הודעה על טיסה״ מדווחת ללקוח רק כשהמנהל הדליק אותה (NOTICE_MODE)
+  return { email: email, copyTo: email || oa, copyToIsOwner: !email && !!oa, org: org, adv: advOf_(u), features: feats };
 }
 function withMailInfo_(o, u) { var m = mailInfo_(u); for (var k in m) o[k] = m[k]; return o; }
 // מוסיף כתובת לרשימה אם אינה ריקה ועדיין לא נכללה (השוואה באותיות קטנות) — אותה כתובת לא מופיעה פעמיים באותה הודעה
@@ -283,7 +319,7 @@ function auth_(token) {
   if (!u) return { error: 'auth' };
   if (u.blocked) return { error: 'blocked' };
   if (String(u.tv) !== f[2] || u.role !== f[1]) return { error: 'auth' };
-  if (u.until && Number(u.until) < now_()) return { error: 'sub_expired' };      // המנוי הסתיים: האסימון הקיים מפסיק לעבוד באותו רגע
+  if (!accessOk_(u, now_())) return { error: accessErr_(u) };      // המנוי הסתיים (או שירות ההודעה על טיסה הופסק): האסימון הקיים מפסיק לעבוד באותו רגע
   return { name: name, user: u };
 }
 
@@ -366,6 +402,7 @@ function doGet() {
   return json_({ ok: true, app: CFG.APP, needsBootstrap: countAdmins_() === 0 && !!props_().getProperty('SETUP_CODE') });
 }
 
+var NOTICE_OK_ = { bootstrap: 1, login: 1, me: 1, changePassword: 1, setPhone: 1, flightNotice: 1, regStart: 1, regFinish: 1, clientLog: 1 };
 function doPost(e) {
   var lock = LockService.getScriptLock();
   var locked = lock.tryLock(20000);
@@ -378,6 +415,8 @@ function doPost(e) {
     if (!req || typeof req !== 'object' || Array.isArray(req)) return fail_('bad_request');
     var h = (typeof req.action === 'string' && Object.prototype.hasOwnProperty.call(ACTIONS, req.action)) ? ACTIONS[req.action] : null;
     if (!h) return fail_('bad_action');
+    // חשבון שיש לו רק גישה להודעה על טיסה אינו משתמש במערכת בקשות הטיסה: כל פעולה שאינה ברשימה נדחית (האכיפה כאן, לא בדפדפן)
+    if (req.token && !NOTICE_OK_[req.action]) { var ga = auth_(req.token); if (ga.user && !hasReq_(ga.user, now_())) return fail_('no_requests_access'); }
     return json_(h(req));
   } catch (err) {
     return fail_('server', String(err && err.message || err));
@@ -390,6 +429,13 @@ function doPost(e) {
 // המפתח (API key של Wix עם הרשאת "Read Basic Events Order Info") נשמר ב-Script Properties בשם WIX_API_KEY — לא בקוד ולא ביומן.
 // כתובת אחת בלבד: בלי פסיק/נקודה-פסיק/סוגריים/מירכאות — כתובת כזו יכלה להפוך נמען אחד לכמה נמענים כשהיא משמשת בשדה to/cc
 function normEmail_(e) { e = String(e || '').trim().toLowerCase(); return (e.length <= 120 && /^[^\s@,;:<>()\[\]"\\]+@[^\s@,;:<>()\[\]"\\]+\.[^\s@,;:<>()\[\]"\\]{2,}$/.test(e)) ? e : ''; }
+// הטבה של N חודשים: אותו יום בחודש היעד, ובסוף חודש קצר — היום האחרון שלו (31.1 + חודש = 28.2 ולא 3.3)
+function addMonthsClamp_(ms, n) {
+  var d = new Date(ms), day = d.getUTCDate(); d.setUTCDate(1); d.setUTCMonth(d.getUTCMonth() + n);
+  var e = new Date(d.getTime()); e.setUTCMonth(e.getUTCMonth() + 1); e.setUTCDate(0);      // היום האחרון של חודש היעד
+  d.setUTCDate(Math.min(day, e.getUTCDate()));
+  return d.getTime();
+}
 function addMonths_(ms, n) { var d = new Date(ms); d.setUTCMonth(d.getUTCMonth() + n); return d.getTime(); }
 // YYYY-MM-DD (או מספר מילישניות) -> סוף אותו יום בשעון ישראל (בקירוב: 21:00 UTC)
 function parseUntil_(v) {
@@ -422,19 +468,28 @@ function couponFree_(o) {
 // כל ההזמנות שזכאיות באירוע, עבור כתובת מייל. אימות סגור: רק status=PAID בפועל, או FREE שהקופון הפך לחינם (couponFree_) — לא FREE בלי קופון ולא OFFLINE_PENDING;
 // הסינון לפי סטטוס נעשה כאן ולא בשאילתה (מסנן status חוזר ב-Wix אינו מובטח), והמייל חייב להיות זהה (לא חיפוש חלקי).
 // מחזיר [{orderNumber, created(ms), email, name, member(bool), status, coupon(bool)}]
+function noticeEvent_(eid) { return (CFG.WIX_NOTICE_EVENT_IDS || []).indexOf(eid) >= 0 || (!!CFG.TRIAL_EVENT_ID && eid === CFG.TRIAL_EVENT_ID); }
+function wixEventIds_() { var l = CFG.WIX_EVENT_IDS; return (l && l.length) ? l : [CFG.WIX_EVENT_ID]; }
+// eventId הוא פרמטר חוזר בשאילתה (עד 100): שאילתה אחת לכל הכרטיסים, כך שמספר הקריאות ל-Wix לא גדל עם מספר הכרטיסים
+function wixEventQuery_() { return wixEventIds_().map(function (e) { return 'eventId=' + encodeURIComponent(e); }).join('&'); }
 function wixPaidOrders_(email) {
-  var out = [], offset = 0;
+  var out = [], offset = 0, ids = wixEventIds_();
   for (var page = 0; page < CFG.WIX_MAX_PAGES; page++) {
-    var r = wixFetch_('/events/v1/orders?eventId=' + encodeURIComponent(CFG.WIX_EVENT_ID) + '&fieldset=DETAILS&fieldset=TICKETS&fieldset=INVOICE&searchPhrase=' + encodeURIComponent(email) + '&limit=100&offset=' + offset);
+    var r = wixFetch_('/events/v1/orders?' + wixEventQuery_() + '&fieldset=DETAILS&fieldset=TICKETS&fieldset=INVOICE&searchPhrase=' + encodeURIComponent(email) + '&limit=100&offset=' + offset);
     var list = (r && r.orders) || [];
     list.forEach(function (o) {
       if (!o || !o.orderNumber || !(o.status === 'PAID' || couponFree_(o))) return;
-      var mails = [o.email];
-      (o.tickets || []).forEach(function (t) { mails.push(t && t.guestDetails && t.guestDetails.email); });
+      var mails = [o.email], phone = '';
+      (o.tickets || []).forEach(function (t) {
+        var g = t && t.guestDetails;
+        mails.push(g && g.email);
+        if (!phone && g && g.phone && normEmail_(g.email) === email) phone = String(g.phone);     // טלפון הכרטיס של אותו מייל (לא של משתתף אחר באותה הזמנה)
+      });
       if (!mails.some(function (m) { return normEmail_(m) === email; })) return;
       var created = new Date(o.created).getTime();
       if (!(created > 0)) return;
-      out.push({ orderNumber: String(o.orderNumber), created: created, email: email, name: String(o.firstName || '').slice(0, 40), member: !!o.memberId, status: o.status, coupon: o.status === 'FREE' });
+      var eid = ids.indexOf(o.eventId) >= 0 ? o.eventId : (ids.length === 1 ? ids[0] : CFG.WIX_EVENT_ID);     // אירוע שאינו ברשימה לא מתקבל; תשובה בלי eventId נזקפת לאירוע הראשי
+      out.push({ orderNumber: String(o.orderNumber), created: created, email: email, name: String(o.firstName || '').slice(0, 40), member: !!o.memberId, status: o.status, coupon: o.status === 'FREE', eventId: eid, phone: phone, scope: noticeEvent_(eid) ? 'notice' : 'req' });
     });
     if (list.length < 100) break;
     offset += 100;
@@ -444,7 +499,7 @@ function wixPaidOrders_(email) {
 // שגיאת Wix -> קוד שהלקוח מבין: לא הוגדר מפתח / Wix לא זמין (בשני המקרים לא מאשרים כלום — נכשל סגור)
 function wixErr_(e) { return String(e && e.message || e) === 'not_configured' ? 'not_configured' : 'wix_down'; }
 function wixOrderStatus_(orderNumber) {
-  var r = wixFetch_('/events/v1/orders?eventId=' + encodeURIComponent(CFG.WIX_EVENT_ID) + '&orderNumber=' + encodeURIComponent(orderNumber) + '&fieldset=DETAILS&limit=1');
+  var r = wixFetch_('/events/v1/orders?' + wixEventQuery_() + '&orderNumber=' + encodeURIComponent(orderNumber) + '&fieldset=DETAILS&limit=1');
   var o = r && r.orders && r.orders[0];
   return o ? String(o.status || '') : '';
 }
@@ -464,6 +519,15 @@ function orderHolder_(orderNumber) {
   var u = getUser_(n);
   return (u && (u.orders || []).indexOf(String(orderNumber)) >= 0) ? n : '';
 }
+// רישום ההזמנות החדשות על רשומת המשתמש: אילו הזמנות (orders), הכרטיס האחרון (ev — לכתובת החידוש), והטלפון מהרכישה (phone) אם עוד אין לחשבון
+function noteOrders_(u, fresh) {
+  u.orders = (u.orders || []).concat(fresh.map(function (o) { return o.orderNumber; }));
+  var last = null;
+  fresh.forEach(function (o) { if (!last || o.created >= last.created) last = o; });
+  if (last && last.eventId) u.ev = last.eventId;
+  if (!u.phone) { var ph = waPhone_((fresh.filter(function (o) { return o.phone; })[0] || {}).phone); if (ph) u.phone = ph; }
+}
+function renewUrl_(u) { if (isBenefit_(u)) return buyUrl_(); var ev = u && u.ev; return (ev && CFG.RENEW_URL_BY_EVENT && CFG.RENEW_URL_BY_EVENT[ev]) || CFG.RENEW_URL; }
 // ההזמנות שזכאות להרשמה/חידוש: שולמו, הרוכש חבר (אם נדרש), ועדיין לא נוצלו ע"י אף חשבון קיים
 function eligibleOrders_(orders) {
   return orders.filter(function (o) { return (!CFG.REQUIRE_MEMBER || o.member) && !orderHolder_(o.orderNumber); });
@@ -534,7 +598,7 @@ function clearUserCounters_(name) {
 // תוקף חדש אחרי הוספת הזמנות: כל הזמנה מוסיפה VALID_MONTHS, מהמאוחר מבין (סוף התקופה הנוכחית, יום ההזמנה)
 function applyOrders_(until, orders) {
   var u = Number(until) || 0;
-  orders.forEach(function (o) { u = addMonths_(Math.max(u, o.created), CFG.VALID_MONTHS); });
+  orders.forEach(function (o) { u = addMonths_(Math.max(u, o.created), (CFG.VALID_MONTHS_BY_EVENT || {})[o.eventId] || CFG.VALID_MONTHS); });
   return u;
 }
 // כתובת https בלבד לכפתור: מארח (בלי פרטי משתמש) ונתיב ב-ASCII הניתן להדפסה, בלי רווחים, מירכאות, סוגריים משולשים ולוכסן הפוך. כל דבר אחר = '' (בלי כפתור; נכשל סגור)
@@ -544,7 +608,8 @@ function safeHttpsUrl_(u) {
 }
 // מייל "לא נמצא כרטיס" (regStart): נבנה אך ורק ממחרוזות קבועות בשרת וממה שבקונפיגורציה — שום טקסט מהלקוח, והנמען הוא הכתובת שהוקלדה בלבד.
 // כפתור אחד לכל היותר (<a> עם כתובת CFG.RENEW_URL אם היא https תקינה, אחרת בלי כפתור); כתובת הארגון אינה מופיעה בגוף (רק ב"השב ל"); כתובת התמיכה נדפסת רק אם היא לא כתובת הארגון.
-function noTicketMail_(email) {
+function noTicketMail_(email, app) {
+  if (app === 'notice') return noTicketNoticeMail_(email);
   var sup = normEmail_(CFG.SUPPORT_EMAIL), url = safeHttpsUrl_(CFG.RENEW_URL), label = 'לרכישת הכרטיס והצטרפות';
   if (sup && sup === orgAddr_()) sup = '';
   var head = ['שלום,', '',
@@ -557,7 +622,93 @@ function noTicketMail_(email) {
     body: head + '\n\n' + (url ? label + ': ' + url + '\n\n' : '') + tail,      // גיבוי טקסטואלי לקורא בלי HTML
     htmlBody: rtlWrap_(htmlLines_(head) + button + htmlLines_(tail)) };
 }
+// האפליקציה הנפרדת ״בקשות טיסה ICD״ (הלקוח שולח app: 'notice'): אין בה כרטיס בקשות הטיסה ואין לינק רכישה — רק מה שחסר ומה לבדוק; כתובת התשובה היא כתובת התמיכה הציבורית
+function noTicketNoticeMail_(email) {
+  var sup = normEmail_(CFG.SUPPORT_EMAIL);
+  var head = ['שלום,', '', 'ביקשתם להירשם לאפליקציית בקשות טיסה ICD בכתובת הזו. בדקנו את הרישומים ולא נמצא כרטיס מפעיל אווירי ששולם עבור הכתובת הזו.'];
+  var tail = 'אם כבר רכשתם את הכרטיס, ודאו שהמייל שהקלדתם הוא מייל הרכישה' + (CFG.REQUIRE_MEMBER ? ', ושהכרטיס נרכש כשאתם מחוברים כחברים רשומים באתר' : '') + '.' + (sup ? ' לשאלות: ' + sup : '');
+  return { to: email, name: CFG.SENDER_NAME, replyTo: sup || '', subject: 'לא נמצא כרטיס מפעיל אווירי על הכתובת הזו',
+    body: head.join('\n') + '\n\n' + tail, htmlBody: rtlWrap_(htmlLines_(head) + htmlLines_(tail)) };
+}
+/* ---------- הזמנה לשירות: מטיס שהמנהל בוחר (למשל נרשם אצלנו כבר במקום אחר) ---------- */
+// אותו מסלול כמו הרשמה עצמית: מייל עם קוד ← פותחים את האפליקציה ← קוד + שם משתמש וסיסמה (שהמטיס בוחר בעצמו) ← טופס ״הודעה על טיסה״.
+// ההבדל היחיד: הזכאות באה מהזמנה (רשומה I:) ולא מכרטיס ב-Wix. ההזמנה פותחת גישה להודעה על טיסה בלבד, עד התאריך שהמנהל קבע.
+function inviteKey_(email) { return 'I:' + sha256Hex_(email).slice(0, 30); }
+function readInvite_(email) { return readJsonProp_(inviteKey_(email)); }
+function activeInvite_(email, t) { var i = readInvite_(email); return (i && Number(i.exp) > t && CFG.INVITE_MONTHS.indexOf(Number(i.months)) >= 0) ? i : null; }
+function monthsWord_(n) { return n === 1 ? 'חודש' : n === 2 ? 'חודשיים' : n + ' חודשים'; }
+function invites_() {
+  var all = props_().getProperties(), out = [];
+  for (var k in all) if (k.indexOf('I:') === 0) { try { var o = JSON.parse(all[k]); if (o && o.email) out.push(o); } catch (e) { /* מדלגים על רשומה פגומה */ } }
+  return out;
+}
+// סוג גישה לכל חשבון (נקבע בשרת בלבד): paid = הזמנה ששולמה בפועל ב-Wix · coupon = כרטיס שהקופון הפך לחינם · benefit = הטבה של המנהל (בלי כרטיס).
+// מי שהיה בהטבה והזמנה ששולמה מאומתת מול Wix נכנסה — עובר ל-paid. אין דרך לסמן ״שילם״ בלי הזמנה.
+var ACC_RANK_ = { paid: 3, coupon: 2, benefit: 1 };
+function accOfOrders_(fresh) { return fresh.some(function (o) { return o.status === 'PAID'; }) ? 'paid' : 'coupon'; }
+function accUp_(cur, next) { return (ACC_RANK_[next] || 0) > (ACC_RANK_[cur] || 0) ? next : (cur || next); }
+function isBenefit_(u) { return !!u && (u.acc === 'benefit' || ((u.source === 'trial' || u.source === 'invite') && !u.acc && !(u.orders || []).length)); }
+function buyUrl_() { return safeHttpsUrl_(CFG.NOTICE_BUY_URL) || ''; }
+function accInfo_(u) { return { acc: u.acc || (isBenefit_(u) ? 'benefit' : ''), buyUrl: isBenefit_(u) ? buyUrl_() : '' }; }
+function inviteMail_(inv, code) {
+  var lines = ['שלום' + (inv.name ? ' ' + inv.name : '') + ',', '',
+    'הארגון הישראלי לרחפנים פתח לך גישה בהטבה לאפליקציית בקשות טיסה ICD (מסך ״הודעה על טיסה״), למשך ' + monthsWord_(inv.months) + ' מרגע ההרשמה. ההזמנה תקפה עד ' + fmtDate_(inv.exp) + '.', '',
+    'הקוד שלך להרשמה: ' + code + ' (תקף ל-' + Math.round(CFG.INVITE_CODE_HOURS / 24) + ' ימים).', '',
+    'איך מתחילים:',
+    '1. פותחים את האפליקציה (הכפתור למטה).',
+    '2. לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את כתובת המייל הזו.',
+    '3. לוחצים ״יש לי כבר קוד מהמייל״ ומקלידים את הקוד שלמעלה. אם הקוד כבר לא תקף — לוחצים ״שלחו לי קוד״ ומקבלים חדש.',
+    '4. בוחרים שם משתמש וסיסמה לבחירתכם, ולוחצים ״אישור״ — והאפליקציה נפתחת על טופס ההודעה על טיסה.',
+    '5. אחרי ההרשמה אפשר להוסיף את האפליקציה למסך הבית (ההסבר מופיע בתוך האפליקציה).', '',
+    'ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס.'];
+  var sup = normEmail_(CFG.SUPPORT_EMAIL); if (sup) lines.push('', 'לשאלות: ' + sup);
+  return pilotMail_({ email: inv.email }, 'הזמנה לאפליקציית בקשות טיסה ICD — קוד הרשמה: ' + code, lines, 'פתיחת האפליקציה', noticeAppUrl_());
+}
+// יוצר (או מחדש) הזמנה ושולח את המייל עם הקוד. by = מי הזמין (שם מנהל / מערכת הצוות)
+function inviteCore_(r, by) {
+  var t = now_(), em = normEmail_(r.email);
+  if (!em) return { ok: false, error: 'bad_email' };
+  if (noticeMode_() === 'off') return { ok: false, error: 'notice_off' };       // השירות כבוי בשרת: הזמנה הייתה מתחילה לספור הטבה ולשלוח הבטחה למטיס בלי שיש מה לפתוח
+  var mo = r.months;        // מספר שלם מהרשימה בלבד (או ספרות בלבד במחרוזת). true / מערך / 1.5 / ״0x2״ — נדחים
+  if (typeof mo === 'string' && /^\s*\d{1,2}\s*$/.test(mo)) mo = Number(mo);
+  var months = (typeof mo === 'number' && isFinite(mo) && Math.floor(mo) === mo) ? mo : 0;
+  if (CFG.INVITE_MONTHS.indexOf(months) < 0) return { ok: false, error: 'bad_months' };
+  if (emailUser_(em)) return { ok: false, error: 'email_exists' };      // כבר יש חשבון על המייל הזה: משנים לו תוקף/שירות במסך המנהל, לא מזמינים שוב
+  var ph = '';
+  if (r.phone != null && String(r.phone).trim() !== '') { ph = waPhone_(r.phone); if (!ph) return { ok: false, error: 'bad_phone' }; }
+  var name = (r.name != null) ? String(r.name).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim().slice(0, 40) : '';
+  var ik = inviteKey_(em), prevInvRaw = props_().getProperty(ik), prevInv = readJsonProp_(ik);
+  if (prevInv && t - (Number(prevInv.sentAt) || 0) < CFG.INVITE_RESEND_SEC * 1000) return { ok: false, error: 'too_soon' };
+  if (!mailQuotaOk_(1, CFG.MAIL_QUOTA_RESERVE)) return quotaErr_();
+  var rk = regKey_(em), prevRegRaw = props_().getProperty(rk);
+  var code = ('000000' + (parseInt(randHex_(8), 16) % 1000000)).slice(-6), salt = randHex_(16);
+  var inv = { email: em, name: name, phone: ph, months: months, exp: t + CFG.INVITE_VALID_DAYS * 86400000, by: String(by || '').slice(0, 60), created: prevInv ? (Number(prevInv.created) || t) : t, sentAt: t };
+  props_().setProperty(rk, JSON.stringify({ h: sha256Hex_(salt + ':' + code), s: salt, exp: t + CFG.INVITE_CODE_HOURS * 3600000, tries: 0, f: 0, fx: 0 }));
+  props_().setProperty(ik, JSON.stringify(inv));
+  try { MailApp.sendEmail(inviteMail_(inv, code)); }
+  catch (err) {
+    Logger.log('invite: שליחת מייל נכשלה — ' + String(err && err.message || err));
+    try { if (prevRegRaw) props_().setProperty(rk, prevRegRaw); else props_().deleteProperty(rk); if (prevInvRaw) props_().setProperty(ik, prevInvRaw); else props_().deleteProperty(ik); } catch (e2) { /* שמרני: ממשיכים */ }
+    return { ok: false, error: 'mail_failed' };
+  }
+  return { ok: true, sent: true, months: months };
+}
 function subscriptionMail_(u, name, days, until) {
+  if (u && u.noreq) return noticeSubMail_(u, name, days, until);
+  return subscriptionMail0_(u, name, days, until);
+}
+// תזכורת סיום לחשבון של ״הודעה על טיסה״ בלבד (משלם או בהטבה): נוסח משלה, בלי אזכור של בקשות טיסה או אישורים; הקישור — לכרטיס של האפליקציה (ולמי שבהטבה: רק אם הוגדר NOTICE_BUY_URL)
+function noticeSubMail_(u, name, days, until) {
+  var hi = pilotHello_(u), date = fmtDate_(until), ben = isBenefit_(u), buy = renewUrl_(u), sup = normEmail_(CFG.SUPPORT_EMAIL);
+  var what = (ben ? 'ההטבה שלכם' : 'הגישה שלכם') + ' לאפליקציית ״הודעה על טיסה״';
+  var how = buy ? (ben ? 'להמשך השימוש — מנוי שנתי: ' : 'לחידוש: ') + buy + '\nאחרי הרכישה פותחים את האפליקציה (' + noticeAppUrl_() + '), לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את כתובת המייל שבה רכשתם. זה הכול — והתקופה החדשה מתווספת לסוף התקופה הנוכחית.'
+    : 'להמשך השימוש פנו אלינו' + (sup ? ': ' + sup : '') + '.';
+  if (days > CFG.REMIND_DAYS[CFG.REMIND_DAYS.length - 1]) {
+    return { subject: 'הגישה שלך להודעה על טיסה מסתיימת בעוד כחודש', body: [hi, '', 'רצינו לעדכן ש' + what + ' (שם משתמש: ' + name + ') מסתיימת ב-' + date + ' — בעוד ' + days + ' ימים.', '', how, '', 'צוות הארגון הישראלי לרחפנים'].join('\n') };
+  }
+  return { subject: 'תזכורת: הגישה שלך להודעה על טיסה מסתיימת בעוד ' + (days <= 1 ? 'יום' : days + ' ימים'), body: [hi, '', 'תזכורת קצרה: ' + what + ' (שם משתמש: ' + name + ') מסתיימת ב-' + date + '. אחרי התאריך הגישה נסגרת עד שתחודש.', '', how, '', 'אם כבר חידשתם — תודה, ואפשר להתעלם מהמייל.', 'צוות הארגון הישראלי לרחפנים'].join('\n') };
+}
+function subscriptionMail0_(u, name, days, until) {
   var first = String(u.displayName || '').trim(), hi = first ? 'שלום ' + first + ',' : 'שלום,', date = fmtDate_(until);
   var renew = 'לחידוש המנוי: ' + CFG.RENEW_URL + '\nאחרי הרכישה נכנסים לדף בקשות הטיסה, לוחצים על "הרשמה / חידוש מנוי" ומקלידים את כתובת המייל שבה קניתם את הכרטיס. זה הכול — והתקופה החדשה מתווספת לסוף התקופה הנוכחית, כך שלא מפסידים אף יום.';
   if (days > CFG.REMIND_DAYS[CFG.REMIND_DAYS.length - 1]) {
@@ -569,6 +720,177 @@ function subscriptionMail_(u, name, days, until) {
   return { subject: 'תזכורת: המנוי שלך לבקשות טיסה מסתיים בעוד ' + (days <= 1 ? 'יום' : days + ' ימים'), body: [hi, '',
     'תזכורת קצרה: המנוי שלך לבקשות טיסה (שם משתמש: ' + name + ') מסתיים ב-' + date + '. אחרי התאריך הזה לא יהיה אפשר להתחבר ולהגיש בקשות עד שהמנוי יחודש.', '',
     renew, '', 'אם כבר חידשת — תודה, ואפשר להתעלם מהמייל.', 'צוות הארגון הישראלי לרחפנים'].join('\n') };
+}
+// ====================== הודעות למטיס: וואטסאפ + מיילי הרשמה וסיום ======================
+// וואטסאפ דרך Meta Cloud API, בתבניות מאושרות מראש (CFG.WA_TEMPLATES). ההגדרה — אצל בעל הסקריפט בלבד, ב-Script Properties: WA_TOKEN, WA_PHONE_ID, WA_MODE.
+//  WA_MODE: 'off' (ברירת מחדל — לא נשלח כלום) · 'test' (הריצה היומית לא שולחת; רק waTest() שולחת הודעה אחת למספר WA_TEST_TO) · 'live' (שולח למטיסים בפועל).
+// המפתח והטלפון אינם נכתבים ליומן ואינם נשלחים לדפדפן. טלפון נלקח מכרטיס ה-Wix של המטיס (או שהמטיס מזין בעצמו), והוא יכול לבטל וואטסאפ (waOff).
+function waMode_() { var m = String(props_().getProperty('WA_MODE') || 'off').toLowerCase(); return (m === 'live' || m === 'test') ? m : 'off'; }
+// טלפון → ספרות בלבד בפורמט בינלאומי (972501234567), או '' אם אינו נראה כמספר תקין. מקומי ישראלי (050-1234567 / 501234567) מומר ל-972
+function waPhone_(raw) {
+  var t = String(raw == null ? '' : raw).trim();
+  if (!t) return '';
+  var plus = t.charAt(0) === '+', d = t.replace(/\D/g, '');
+  if (!d) return '';
+  if (d.indexOf('00') === 0) d = d.slice(2);
+  else if (!plus && d.charAt(0) === '0') d = '972' + d.slice(1);
+  else if (!plus && d.length === 9 && d.charAt(0) === '5') d = '972' + d;
+  if (d.length < 11 || d.length > 15) return '';
+  if (d.indexOf('972') === 0 && d.length !== 12 && d.length !== 11) return '';
+  return d;
+}
+function waMask_(phone) { var d = String(phone || ''); return d ? '***' + d.slice(-3) : ''; }
+// פרמטר בתבנית וואטסאפ: בלי שורות חדשות / טאבים / רווחים כפולים (דרישת Meta), ולא ריק
+function waText_(t) { return String(t == null ? '' : t).replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim().slice(0, 500) || '-'; }
+function waSend_(phone, kind, params) {
+  var pr = props_(), tok = pr.getProperty('WA_TOKEN'), pid = pr.getProperty('WA_PHONE_ID'), tpl = (CFG.WA_TEMPLATES || {})[kind];
+  if (!tok || !pid || !tpl || !phone) return { ok: false, error: 'not_configured' };
+  var payload = { messaging_product: 'whatsapp', to: String(phone), type: 'template', template: { name: tpl, language: { code: CFG.WA_LANG }, components: [{ type: 'body', parameters: (params || []).map(function (x) { return { type: 'text', text: waText_(x) }; }) }] } };
+  try {
+    var res = UrlFetchApp.fetch('https://graph.facebook.com/' + CFG.WA_API_VERSION + '/' + encodeURIComponent(pid) + '/messages',
+      { method: 'post', contentType: 'application/json', muteHttpExceptions: true, headers: { Authorization: 'Bearer ' + tok }, payload: JSON.stringify(payload) });
+    var code = res.getResponseCode();
+    return (code >= 200 && code < 300) ? { ok: true } : { ok: false, error: 'wa_http_' + code };
+  } catch (e) { return { ok: false, error: 'wa_fetch' }; }
+}
+// שליחה למטיס לפי מצב המערכת: off/test = לא שולחים. מי שאין לו טלפון, או שביטל וואטסאפ — לא שולחים
+function waSendUser_(u, kind, params) {
+  var mode = waMode_();
+  if (mode !== 'live') return { ok: false, skipped: mode };
+  if (!u || !u.phone) return { ok: false, skipped: 'no_phone' };
+  if (u.waOff) return { ok: false, skipped: 'opt_out' };
+  return waSend_(u.phone, kind, params);
+}
+// בדיקת חיבור: מריצים פעם אחת ידנית מעורך הסקריפט (אחרי שהוגדרו WA_TOKEN, WA_PHONE_ID, WA_TEST_TO). שולחת הודעה אחת, למספר הבדיקה בלבד
+function waTest() {
+  var to = waPhone_(props_().getProperty('WA_TEST_TO'));
+  if (!to) { Logger.log('חסר WA_TEST_TO תקין ב-Script Properties'); return { ok: false, error: 'no_test_number' }; }
+  var r = waSend_(to, 'welcome', ['בדיקה', appName_({ noreq: true }), fmtDate_(now_() + 365 * 86400000), appUrl_({ noreq: true })]);
+  Logger.log('waTest ' + JSON.stringify(r));
+  return r;
+}
+// ----- מיילים למטיס: אותו נוסח כמו בהודעות הקיימות (subscriptionMail_), כפתור אחד, ובלי כתובת המשרד בגוף -----
+// שם השירות בהודעות: חשבון שיש לו רק את ההודעה על טיסה — האפליקציה החדשה; אחרת מערכת בקשות הטיסה
+function appName_(u) { return (u && u.noreq) ? 'אפליקציית ״הודעה על טיסה״' : 'מערכת בקשות הטיסה'; }
+// מטיס בלי מערכת בקשות הטיסה מקבל קישור לאפליקציה הנפרדת שמציגה רק את טופס ״הודעה על טיסה״ (אותו דף, בכתובת ?app=notice — הלקוח מציג בה רק את הטופס)
+function noticeAppUrl_() { return CFG.APP_URL + '?app=notice'; }
+function appUrl_(u) { return (u && u.noreq) ? noticeAppUrl_() : CFG.APP_URL; }
+// "בעוד …" בעברית תקנית לתבנית התזכורת: יום אחד / יומיים / N ימים
+function daysPhrase_(days) { return days <= 1 ? 'יום אחד' : days === 2 ? 'יומיים' : days + ' ימים'; }
+function pilotHello_(u) { var first = String(u && u.displayName || '').trim(); return first ? 'שלום ' + first + ',' : 'שלום,'; }
+function pilotMail_(u, subject, lines, btnLabel, btnUrl) {
+  var url = safeHttpsUrl_(btnUrl), head = lines.join('\n');
+  var button = url ? '<div style="text-align:right;margin:12px 0"><a href="' + escapeHtml_(url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></div>' : '<br>';
+  return { to: u.email, name: CFG.SENDER_NAME, replyTo: normEmail_(CFG.SUPPORT_EMAIL) || orgAddr_() || '', subject: subject,      // מייל למטיס: כתובת התמיכה הציבורית, לא כתובת המשרד
+    body: head + (url ? '\n\n' + btnLabel + ': ' + url : ''), htmlBody: rtlWrap_(htmlLines_(head) + button) };
+}
+/* ---------- הודעה על טיסה: סיכום במייל ---------- */
+// NOTICE_MODE (Script Property): off = כבוי (ברירת מחדל) | office = שלב ניסיון: המייל נשלח למשרד הארגון בלבד | live = למטיס, עם עותק סמוי למשרד
+function noticeMode_() { var m = String(props_().getProperty('NOTICE_MODE') || '').toLowerCase(); return (m === 'office' || m === 'live') ? m : 'off'; }
+// טקסט נקי: בלי תווי בקרה וכיווניות נסתרים, רווחים מכווצים, חתוך. הערכים נכנסים למייל ולנושא — לעולם לא ל-HTML בלי escapeHtml_
+function noticeStr_(v, max) { return String(v == null ? '' : v).replace(/[\u0000-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max); }
+function noticeNum_(v, lo, hi) { var n = Number(v); return (typeof v !== 'boolean' && v !== '' && v != null && isFinite(n) && n >= lo && n <= hi) ? n : null; }
+function noticeDate_(ymd) { var v = String(ymd || ''); if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return ''; var d = new Date(v + 'T12:00:00Z'); return (d.getTime() > 0 && d.toISOString().slice(0, 10) === v) ? v : ''; }
+function noticeTime_(t) { var m = /^(\d{2}):(\d{2})$/.exec(String(t || '')); return (m && +m[1] < 24 && +m[2] < 60) ? String(t) : ''; }
+// בדיקה מחודשת של מה שהלקוח שולח; null = פגום. הסיכום (sections) הוא טקסט בלבד — השרת אינו מריץ את הבדיקות, ולכן אינו מוסיף ממצאים משלו
+function cleanNotice_(r) {
+  var n = r && r.notice, s = r && r.summary;
+  if (!n || typeof n !== 'object' || Array.isArray(n) || !s || typeof s !== 'object' || Array.isArray(s)) return null;
+  var today = Utilities.formatDate(new Date(now_()), 'Asia/Jerusalem', 'yyyy-MM-dd');
+  var date = noticeDate_(n.date), from = noticeTime_(n.from), to = noticeTime_(n.to), lat = noticeNum_(n.lat, 29, 34), lon = noticeNum_(n.lon, 34, 36.5);
+  var radius = noticeNum_(n.radius, 1, 20000), height = noticeNum_(n.height, 1, 20000);
+  if (!date || date < today || !from || !to || to <= from || lat == null || lon == null || radius == null || height == null) return null;
+  var out = { date: date, from: from, to: to, lat: lat, lon: lon, radius: radius, height: height, vlos: n.vlos === true,
+    aircraft: (Array.isArray(n.aircraft) ? n.aircraft : []).slice(0, 6).map(function (x) { return noticeStr_(x, 80); }).filter(Boolean),
+    purpose: noticeStr_(n.purpose, 200), site: noticeStr_(n.site, 80), name: noticeStr_(n.name, 60), phone: noticeStr_(n.phone, 30) };
+  if (!out.aircraft.length || !out.purpose) return null;
+  var secs = Array.isArray(s.sections) ? s.sections.slice(0, 10) : [];
+  if (!secs.length) return null;
+  out.sections = secs.map(function (x) {
+    var ls = x && Array.isArray(x.lines) ? x.lines.slice(0, 30) : [];
+    return { h: noticeStr_(x && x.h, 80), lines: ls.map(function (l) { return { k: (l && (l.k === 'ok' || l.k === 'warn')) ? l.k : 'info', t: noticeStr_(l && l.t, 240) }; }).filter(function (l) { return l.t; }) };
+  }).filter(function (x) { return x.h && x.lines.length; });
+  if (!out.sections.length) return null;
+  out.caution = (Array.isArray(s.caution) ? s.caution : []).slice(0, 8).map(function (t) { return noticeStr_(t, 160); }).filter(Boolean);
+  out.checked = noticeStr_(s.checked, 30); out.notams = noticeStr_(s.notams, 30);
+  return out;
+}
+function noticeMail_(u, userName, n, mode) {
+  var dt = n.date.split('-'), dd = dt[2] + '.' + dt[1] + '.' + dt[0];
+  var lines = [];
+  if (mode === 'office') lines.push('שלב ניסיון: זהו הסיכום שיישלח למטיס (' + userName + '). הוא נשלח למשרד בלבד.', '');
+  lines.push(pilotHello_(u), '', 'סיכום ההודעה על הטיסה ב-' + dd + ', ' + n.from + '–' + n.to + ':', '');
+  if (n.caution.length) { lines.push('⚠ חובה לנקוט זהירות משנה'); n.caution.forEach(function (t) { lines.push('\u2022 ' + t); }); lines.push(''); }
+  n.sections.forEach(function (x) {
+    lines.push(x.h + ':');
+    x.lines.forEach(function (l) { lines.push('\u2022 ' + (l.k === 'ok' ? '✔ ' : l.k === 'warn' ? '⚠ ' : '') + l.t); });
+    lines.push('');
+  });
+  lines.push(RESP_LINE_, '', 'צוות הארגון הישראלי לרחפנים');
+  var m = pilotMail_(u, (mode === 'office' ? '[שלב ניסיון — למשרד בלבד] ' : '') + 'סיכום הודעה על טיסה — ' + dd + (n.site ? ' — ' + n.site : ''), lines, '', '');
+  return m;
+}
+var RESP_LINE_ = 'ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס.';
+// הגישה נסגרה: איך מחדשים, במדויק כפי שהמערכת עובדת (אחרי הרכישה נדרשת פעולה אחת של המטיס)
+function endedMail_(u, name, until) {
+  var url = renewUrl_(u), app = appName_(u), notice = !!u.noreq, ben = isBenefit_(u), sup = normEmail_(CFG.SUPPORT_EMAIL);
+  var how = (ben && !url) ? ['להמשך השימוש פנו אלינו' + (sup ? ': ' + sup : '') + '.']
+    : ['איך מחדשים:', '1. רוכשים את הכרטיס באתר.', notice ? '2. פותחים את האפליקציה (' + noticeAppUrl_() + ') ולוחצים על "הרשמה / חידוש מנוי".' : '2. נכנסים לדף הכניסה ולוחצים על "הרשמה / חידוש מנוי".', '3. מקלידים את כתובת המייל שבה קניתם את הכרטיס.', '',
+      'הגישה נפתחת מיד אחרי החידוש, והתקופה החדשה נספרת מיום הרכישה.'];
+  return pilotMail_(u, 'הגישה שלך ל' + (notice ? 'הודעה על טיסה' : 'בקשות טיסה') + ' הסתיימה', [pilotHello_(u), '',
+    (ben ? 'ההטבה שלך אל ' : 'תקופת הגישה שלך אל ') + app + ' של הארגון הישראלי לרחפנים (שם משתמש: ' + name + ') הסתיימה ב-' + fmtDate_(until) + ', ולכן הגישה נסגרה.', ''].concat(how, ['', 'צוות הארגון הישראלי לרחפנים']), url ? 'לרכישת הכרטיס' : '', url);
+}
+// הודעת ברוכים הבאים אחרי הרשמה/חידוש — בוואטסאפ בלבד (במייל המטיס כבר קיבל את קוד ההרשמה והוא בתוך המערכת). כשל לעולם לא מכשיל את ההרשמה
+function welcomeNotify_(name, u) {
+  try {
+    if (!u || u.blocked) return;
+    if (u.noreq && noticeMode_() === 'off') return;       // השירות היחיד של החשבון (הודעה על טיסה) עדיין כבוי בשרת: אין מה לפתוח, ואסור להודיע ״הגישה נפתחה״
+    waSendUser_(u, 'welcome', [String(u.displayName || '').trim() || 'מטיס', appName_(u), fmtDate_(u.until), appUrl_(u)]);
+  } catch (e) { Logger.log('welcome wa failed'); }
+}
+/* ---------- מייל התקנה והוראות: נשלח כשנפתחת למטיס גישה לשירות ----------
+   מתי: הרשמה בכרטיס (חשבון חדש), רכישה שמוסיפה לחשבון קיים שירות שלא היה לו, הפעלת שירות על ידי מנהל, והוספת מטיס בניסיון.
+   מה: איך מתקינים את האפליקציה ״בקשות טיסה ICD״ (טופס ״הודעה על טיסה״ בלבד, בכתובת ?app=notice) במסך הבית (אייפון / אנדרואיד), ואיך משתמשים בה. בלי סיסמה במייל. נשלח רק למי שיש לו הודעה על טיסה.
+   WELCOME_MAIL (Script Property): off = כבוי (ברירת מחדל) | office = שלב ניסיון: המייל נשלח למשרד הארגון בלבד | live = למטיס. כשל בשליחה לעולם אינו מכשיל את ההרשמה / ההפעלה. */
+function installMode_() { var m = String(props_().getProperty('WELCOME_MAIL') || '').toLowerCase(); return (m === 'office' || m === 'live') ? m : 'off'; }
+function installMail_(u, name, mode) {
+  var t = now_(), nm = noticeMode_(), reqOn = hasReq_(u, t), sup = normEmail_(CFG.SUPPORT_EMAIL);
+  var pw = (u.source === 'ticket' || u.source === 'invite') ? 'הסיסמה היא זו שבחרתם בהרשמה.' : 'את הסיסמה קיבלתם מהארגון בנפרד.';
+  var lines = [];
+  if (mode === 'office') lines.push('שלב ניסיון: זהו המייל שיישלח למטיס (' + name + '). הוא נשלח למשרד בלבד.', '');
+  lines.push(pilotHello_(u), '', 'נפתחה לך גישה לאפליקציית בקשות טיסה ICD של הארגון הישראלי לרחפנים — טופס קצר להודעה על טיסה (בתוקף עד ' + fmtDate_(u.nu) + ').', '',
+    'שם משתמש: ' + name + '. ' + pw, '',
+    'האפליקציה נפתחת ישירות ממסך הבית בטלפון, בלי לחפש באתר. ההתקנה נעשית פעם אחת ולוקחת כחצי דקה:', '',
+    'באייפון:', '1. פותחים את הקישור שבהמשך ב-Safari.', '2. לוחצים על כפתור השיתוף (ריבוע עם חץ כלפי מעלה).', '3. בוחרים "הוספה למסך הבית" ולוחצים "הוספה".', '',
+    'באנדרואיד:', '1. פותחים את הקישור שבהמשך ב-Chrome.', '2. לוחצים על שלוש הנקודות בפינה העליונה.', '3. בוחרים "התקנת אפליקציה" (או "הוספה למסך הבית") ומאשרים.', '',
+    'אחרי ההתקנה יופיע במסך הבית אייקון בשם ״בקשות ICD״.', '',
+    'איך משתמשים:', '1. פותחים את האפליקציה ומתחברים.', '2. ממלאים את פרטי הטיסה: תאריך, שעות, מיקום (קואורדינטות), רדיוס, גובה ומהות הטיסה.',
+    '3. לוחצים על "בדיקה ושליחת סיכום". הבדיקה נעשית אוטומטית, ובתוך דקה מתקבלים כל הממצאים.',
+    nm === 'live' ? '4. הסיכום מוצג על המסך ונשלח אליכם במייל, ועותק ממנו נשלח לארגון.' : '4. הסיכום מוצג על המסך ונשלח לארגון.',
+    '5. צוות הארגון עובר על ההודעה, ואם צריך — חוזר אליכם.', '');
+  if (reqOn) lines.push('לחשבון שלך גם מערכת בקשות הטיסה המלאה: ' + CFG.APP_URL, '');
+  lines.push(RESP_LINE_, '');
+  if (sup) lines.push('לשאלות: ' + sup);
+  lines.push('צוות הארגון הישראלי לרחפנים');
+  var m = pilotMail_(u, (mode === 'office' ? '[שלב ניסיון — למשרד בלבד] ' : '') + 'הגישה שלך נפתחה — אפליקציית בקשות טיסה ICD', lines, 'פתיחת האפליקציה', noticeAppUrl_());
+  if (mode === 'office') m.to = orgAddr_();
+  return m;
+}
+// שולח לפי WELCOME_MAIL. כפילות מהירה (לחיצה כפולה של מנהל, באותו הרכב שירותים) נחסמת ל-12 שעות. מחזיר { ok } או { skipped }
+function installNotify_(name, u) {
+  try {
+    var mode = installMode_();
+    if (mode === 'off') return { ok: false, skipped: 'off' };
+    if (!u || !u.email || u.blocked) return { ok: false, skipped: 'no_email' };
+    var t = now_(), reqOn = hasReq_(u, t), noteOn = noticeMode_() !== 'off' && hasNotice_(u, t), sig = (reqOn ? 'r' : '') + 'n';
+    if (!noteOn) return { ok: false, skipped: 'no_service' };       // המייל מיועד לאפליקציית ״הודעה על טיסה״: בלי השירות הזה (או כשהוא כבוי בשרת) אין מה להתקין
+    if (mode === 'live' && u.imAt && u.imSig === sig && t - Number(u.imAt) < 12 * 3600000) return { ok: false, skipped: 'recent' };     // אותו הרכב שירותים בתוך 12 שעות = כפילות
+    var m = installMail_(u, name, mode);
+    if (!m.to) return { ok: false, skipped: 'no_target' };
+    MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, htmlBody: m.htmlBody, name: m.name, replyTo: m.replyTo });
+    if (mode === 'live') { u.imAt = t; u.imSig = sig; putUser_(name, u); }
+    return { ok: true };
+  } catch (e) { Logger.log('install mail failed'); return { ok: false, error: 'mail_failed' }; }
 }
 // בדיקה יומית (טריגר): תזכורות חודש ו-3 ימים לפני הסיום, וחסימת חשבון שהזמנתו בוטלה. להתקנה — להריץ פעם אחת installTrigger().
 // נעילת הסקריפט הגלובלית (שאותה לוקח כל doPost) אינה מוחזקת בזמן קריאות רשת: עד 200 שאילתות Wix ומאות מיילים הן דקות, ובהן כל מטיס היה מקבל "השרת עסוק".
@@ -584,6 +906,7 @@ function rotateFrom_(names, after) {
 }
 function dailyCheck() {
   var stat = { checked: 0, reminded: 0, blocked: 0, errors: 0, busy: 0 };
+  cleanInvites_();      // הזמנות שפגו ולא נוצלו
   var us = users_(), now = now_(), calls = 0, cut = false, lastDone = '', orgA = orgAddr_(), jobs = [];
   rotateFrom_(Object.keys(us).sort(), props_().getProperty('DC_CURSOR')).forEach(function (name) {
     var u = us[name], job = { name: name, bad: '', remind: false };
@@ -613,10 +936,24 @@ function dailyCheck() {
       var step = u.blocked ? '' : reminderStep_(u, now);
       if (step) {
         try {
-          var days = Math.ceil((u.until - now) / 86400000), rem = u.reminded || {}, m = subscriptionMail_(u, job.name, days, u.until);
-          MailApp.sendEmail({ to: u.email, subject: m.subject, body: m.body, name: CFG.SENDER_NAME, replyTo: orgA || '' });
+          var days = Math.ceil((u.until - now) / 86400000), rem = u.reminded || {};
+          if (step === 'end') {
+            var em = endedMail_(u, job.name, u.until);
+            MailApp.sendEmail({ to: em.to, subject: em.subject, body: em.body, htmlBody: em.htmlBody, name: em.name, replyTo: em.replyTo });
+          } else {
+            var m = subscriptionMail_(u, job.name, days, u.until);
+            MailApp.sendEmail({ to: u.email, subject: m.subject, body: m.body, name: CFG.SENDER_NAME, replyTo: (u.noreq ? normEmail_(CFG.SUPPORT_EMAIL) : '') || orgA || '' });      // חשבון של הודעה על טיסה בלבד: התמיכה הציבורית; חשבון בקשות הטיסה — כתובת הארגון, כמו תמיד
+          }
           rem[step] = now; if (step === 'd3') rem.d30 = rem.d30 || now;
           u.reminded = rem; changed = true; stat.reminded++;
+          // וואטסאפ — פעם אחת לכל שלב, ובנפרד מהמייל: כשל בו לא מבטל את המייל ולא נספר כתזכורת שלא נשלחה
+          if (!rem['w' + step]) {
+            var first = String(u.displayName || '').trim() || 'מטיס', wr = (isBenefit_(u) && !renewUrl_(u)) ? { ok: false, skipped: true }      // הטבה בלי כרטיס מכירה מוגדר: אין קישור לשלוח — בלי וואטסאפ (המייל כן יצא)
+              : step === 'end'
+              ? waSendUser_(u, 'ended', [first, appName_(u), fmtDate_(u.until), renewUrl_(u)])
+              : waSendUser_(u, 'remind', [first, appName_(u), fmtDate_(u.until), daysPhrase_(days), renewUrl_(u)]);
+            if (wr.ok) { rem['w' + step] = now; stat.wa = (stat.wa || 0) + 1; } else if (!wr.skipped) stat.waErrors = (stat.waErrors || 0) + 1;
+          }
         } catch (e) { stat.errors++; }
       }
       if (changed) putUser_(job.name, u);
@@ -625,13 +962,27 @@ function dailyCheck() {
   Logger.log('dailyCheck ' + JSON.stringify(stat));
   return stat;
 }
-// איזו תזכורת מגיעה למשתמש עכשיו ('d30' / 'd3'), או '' — יש כתובת מאומתת, המנוי לא הסתיים, החשבון פעיל והתזכורת הזו (או המאוחרת ממנה) עוד לא נשלחה
+// איזו הודעה מגיעה למשתמש עכשיו: 'd30' / 'd3' (לפני הסיום), 'end' (פעם אחת אחרי שהסתיים, בתוך ENDED_NOTICE_DAYS ימים), או '' — יש כתובת מאומתת, החשבון פעיל וההודעה הזו (או המאוחרת ממנה) עוד לא נשלחה
 function reminderStep_(u, now) {
-  if (!u || !u.email || !u.until || u.blocked) return '';
-  var days = Math.ceil((u.until - now) / 86400000), rem = u.reminded || {};
-  if (days < 0) return '';
+  if (!u || !u.email || !u.until || u.blocked || (u.noreq ? u.noticeOff : u.reqOff)) return '';      // שירות שהמנהל הפסיק — אין תזכורת לחידושו
+  var rem = u.reminded || {};
+  if (Number(u.until) < now) return (!rem.end && now - Number(u.until) <= CFG.ENDED_NOTICE_DAYS * 86400000) ? 'end' : '';
+  var days = Math.ceil((u.until - now) / 86400000);
   var step = days <= CFG.REMIND_DAYS[1] ? 'd3' : days <= CFG.REMIND_DAYS[0] ? 'd30' : '';
   return (step && !rem[step] && !(step === 'd30' && rem.d3)) ? step : '';
+}
+// הזמנות שפגו ולא נוצלו (ושארית הקוד שלהן): נמחקות, כדי שלא יצטברו ב-Script Properties
+function cleanInvites_() {
+  var t = now_(), n = 0;
+  try {
+    invites_().forEach(function (i) {
+      if (!i || !i.email || Number(i.exp) > t) return;
+      props_().deleteProperty(inviteKey_(i.email)); var rk = regKey_(i.email), rr = readReg_(rk);
+      if (!rr || Number(rr.exp) < t) props_().deleteProperty(rk);
+      n++;
+    });
+  } catch (e) { Logger.log('cleanInvites_ failed'); }
+  return n;
 }
 function installTrigger() {
   ScriptApp.getProjectTriggers().forEach(function (t) { if (t.getHandlerFunction() === 'dailyCheck') ScriptApp.deleteTrigger(t); });
@@ -740,7 +1091,7 @@ var ACTIONS = {
     var good = !!u && safeEq_(hashPass_(u.salt, String(r.pass || '')), u.hash);
     if (!good) { noteFail_(fk); return { ok: false, error: 'bad_login' }; }
     if (u.blocked) return { ok: false, error: 'blocked' };
-    if (u.until && Number(u.until) < now_()) { clearFails_(fk); return { ok: false, error: 'sub_expired', until: u.until, renewUrl: CFG.RENEW_URL }; }
+    if (!accessOk_(u, now_())) { clearFails_(fk); return { ok: false, error: accessErr_(u), until: u.until || u.nu || null, renewUrl: renewUrl_(u), acc: accInfo_(u).acc }; }
     clearFails_(fk);
     u.lastLogin = now_(); putUser_(name, u);
     return loginOk_(name, u);
@@ -748,7 +1099,7 @@ var ACTIONS = {
 
   me: function (r) {
     var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
-    var out = withMailInfo_({ ok: true, user: a.name, role: a.user.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: a.user.until || null, renewUrl: CFG.RENEW_URL }, a.user);
+    var out = withMailInfo_({ ok: true, user: a.name, role: a.user.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: a.user.until || null, renewUrl: renewUrl_(a.user), phone: waMask_(a.user.phone), wa: !a.user.waOff, access: accessInfo_(a.user), acc: accInfo_(a.user).acc, buyUrl: accInfo_(a.user).buyUrl }, a.user);
     if (a.user.role === 'admin') out.mailQuotaLeft = mailQuotaLeft_();      // מכסת המייל היומית שנותרה (נמענים): למנהל בלבד; null = לא ידוע
     return out;
   },
@@ -779,7 +1130,7 @@ var ACTIONS = {
     var out = withMailInfo_({ ok: true, mailMode: mailMode_(), logError: logError, totals: totals, users: Object.keys(us).sort().map(function (k) {
       var u = us[k], s = st[k] || { requests: 0, sent: 0, lastRequest: 0, lastSent: 0 };
       return { user: k, role: u.role, org: isOrg_(u), blocked: !!u.blocked, created: u.created, changed: u.changed, lastLogin: u.lastLogin || null, requests: s.requests, sent: s.sent, lastRequest: s.lastRequest || null, lastSent: s.lastSent || null,
-        email: u.email || '', until: u.until || null, source: u.source || 'manual', blockedWhy: u.blockedWhy || '', adv: advOf_(u), advExplicit: advExplicit_(u) };
+        email: u.email || '', until: u.until || null, source: u.source || 'manual', acc: accInfo_(u).acc, benefitMonths: (u.benefit && u.benefit.months) || null, blockedWhy: u.blockedWhy || '', reqOn: hasReq_(u, now_()), reqOff: !!u.reqOff, noReq: !!u.noreq, notice: hasNotice_(u, now_()), noticeUntil: u.nu || null, noticeOff: !!u.noticeOff, wa: u.phone ? (u.waOff ? 'off' : 'on') : 'none', adv: advOf_(u), advExplicit: advExplicit_(u) };
     }) }, a.user);
     out.mailQuotaLeft = mailQuotaLeft_();      // מכסת המייל היומית שנותרה (נמענים), למנהל בלבד; null = לא ידוע
     return out;
@@ -815,8 +1166,53 @@ var ACTIONS = {
     var nu = { role: role, org: role === 'admin' || r.org !== false, blocked: false, tv: now_(),   // tv=זמן יצירה: משתמש שנמחק ונוצר מחדש באותו שם לא מחייה אסימונים ישנים
       salt: salt, hash: hashPass_(salt, r.newPass), created: now_(), changed: now_(), source: 'manual' };
     if (r.until) { var ut = parseUntil_(r.until); if (!ut) return { ok: false, error: 'bad_date' }; nu.until = ut; }
+    // מטיס בניסיון (הטבה): מייל (לחידוש ולהודעות), טלפון לוואטסאפ ושם לברכה — כולם אופציונליים. מייל שכבר שייך לחשבון אחר נדחה.
+    var em = '';
+    if (r.email != null && String(r.email).trim() !== '') {
+      em = normEmail_(r.email); if (!em) return { ok: false, error: 'bad_email' };
+      if (emailUser_(em)) return { ok: false, error: 'email_exists' };
+      nu.email = em;
+    }
+    if (r.phone != null && String(r.phone).trim() !== '') { var ph = waPhone_(r.phone); if (!ph) return { ok: false, error: 'bad_phone' }; nu.phone = ph; }
+    if (r.displayName != null && String(r.displayName).trim() !== '') nu.displayName = String(r.displayName).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim().slice(0, 40);
+    if (r.trial === true) {
+      if (!nu.until) return { ok: false, error: 'trial_needs_date' };      // ניסיון בלי תאריך סיום אינו ניסיון
+      nu.source = 'trial'; nu.acc = 'benefit'; nu.noreq = true; nu.nu = nu.until; if (CFG.TRIAL_EVENT_ID) nu.ev = CFG.TRIAL_EVENT_ID;     // ניסיון: גישה להודעה על טיסה בלבד, עד התאריך
+    }
     putUser_(r.newUser, nu);
+    if (em) props_().setProperty(emailKey_(em), r.newUser);       // כך רכישה ו"הרשמה / חידוש מנוי" באותו מייל מאריכות את אותו חשבון, ולא פותחות חדש
+    if (em && role === 'user') installNotify_(r.newUser, nu);       // מטיס שנוסף עם מייל (בניסיון): מייל התקנה והוראות
     return { ok: true };
+  },
+
+  // מנהל: הזמנת מטיס להודעה על טיסה. המטיס מקבל מייל עם קוד, ונרשם בעצמו (שם משתמש וסיסמה שהוא בוחר) — כמו מי שרכש כרטיס
+  inviteUser: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    return inviteCore_(r, a.name);
+  },
+  // אפליקציית הצוות (שרת לשרת): אותה הזמנה, בלי התחברות מנהל — עם מפתח סודי (Script Property בשם TEAM_INVITE_KEY, לפחות 24 תווים). בלי המפתח ב-Script Properties הפעולה כבויה
+  teamInvite: function (r) {
+    var key = String(props_().getProperty('TEAM_INVITE_KEY') || ''), given = String(r.key || '');
+    if (key.length < 24 || !safeEq_(given, key)) return { ok: false, error: 'unauthorized' };
+    var by = 'מערכת הצוות' + (r.by ? ' (' + String(r.by).replace(/[<>\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 40) + ')' : '');
+    return inviteCore_(r, by);
+  },
+  listInvites: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var t = now_();
+    return { ok: true, invites: invites_().filter(function (i) { return Number(i.exp) > t; }).sort(function (x, y) { return (y.sentAt || 0) - (x.sentAt || 0); })
+      .map(function (i) { return { email: i.email, name: i.name || '', phone: waMask_(i.phone), months: i.months, exp: i.exp, created: i.created || null, sentAt: i.sentAt || null, by: i.by || '' }; }) };
+  },
+  cancelInvite: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var em = normEmail_(r.email); if (!em || !readInvite_(em)) return { ok: false, error: 'no_invite' };
+    props_().deleteProperty(inviteKey_(em)); props_().deleteProperty(regKey_(em));      // גם הקוד שנשלח אליו מפסיק לעבוד
+    return { ok: true };
+  },
+  resendInvite: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var em = normEmail_(r.email), inv = em ? readInvite_(em) : null; if (!inv) return { ok: false, error: 'no_invite' };
+    return inviteCore_({ email: em, name: inv.name, phone: inv.phone, months: inv.months }, a.name);
   },
 
   setBlocked: function (r) {
@@ -909,6 +1305,66 @@ var ACTIONS = {
   //  1. מכסה לכתובת (REG_PER_EMAIL_HOUR) — נספרת בכל בקשה תקינה, גם בלי כרטיס (ספירה רק של מיילים שנשלחו הייתה מגלה בעלי כרטיס).
   //  2. מכסת המייל היומית של גוגל (עם רזרבה למשרד נוטאם) · 3. תקציב מיילי ההרשמה הכללי (נספר רק על מיילים שיצאו) · 4. שאילתות Wix (REG_WIX_PER_HOUR) — כולן כלליות.
   // בקשות זבל לכתובות שרירותיות אינן צורכות את תקציב המיילים, ולכן אינן חוסמות מטיס אמיתי; הן צורכות רק שאילתות Wix (מאות בשעה).
+  // הודעה על טיסה (מטיס): הלקוח מריץ את הבדיקות ושולח את הסיכום; השרת בודק את הקלט מחדש, בונה את המייל מטקסט מנוקה בלבד ושולח.
+  // NOTICE_MODE: off (ברירת מחדל) = נדחה | office = המייל למשרד הארגון בלבד (שלב ניסיון) | live = למטיס, עם עותק סמוי למשרד. כתובת המשרד אינה חוזרת ללקוח.
+  flightNotice: function (r) {
+    var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
+    var mode = noticeMode_();
+    if (mode === 'off') return { ok: false, error: 'notice_off' };
+    if (!hasNotice_(a.user, now_())) return { ok: false, error: 'no_notice_access' };
+    var n = cleanNotice_(r); if (!n) return { ok: false, error: 'bad_notice' };
+    var org = orgAddr_();
+    if (mode === 'office' && !org) return { ok: false, error: 'not_configured' };
+    if (mode === 'live' && !a.user.email) return { ok: false, error: 'no_email' };
+    if (readRateHit_('notice', a.name, CFG.NOTICE_PER_HOUR)) return { ok: false, error: 'rate', scope: 'user', kind: 'notice', message: 'יותר מדי הודעות על טיסה בשעה האחרונה — נסו שוב בעוד זמן מה' };
+    var m = noticeMail_(a.user, a.name, n, mode);
+    try {
+      var o = { name: CFG.SENDER_NAME, replyTo: m.replyTo, subject: m.subject, body: m.body, htmlBody: m.htmlBody };
+      if (mode === 'office') o.to = org; else { o.to = a.user.email; if (org && org.toLowerCase() !== String(a.user.email).toLowerCase()) o.bcc = org; }
+      MailApp.sendEmail(o);
+    } catch (e) { return { ok: false, error: 'mail_failed' }; }
+    var u = getUser_(a.name); if (u) { u.lastNotice = now_(); putUser_(a.name, u); }
+    var wa = mode === 'live' ? waSendUser_(a.user, 'summary', [String(a.user.displayName || '').trim() || 'מטיס', fmtDate_(new Date(n.date + 'T12:00:00Z').getTime())]) : { skipped: true };
+    return { ok: true, mode: mode, wa: !!(wa && wa.ok) };
+  },
+
+  // מנהל: מפעיל או מפסיק שירות אחד למטיס מסוים — בלי לחסום אותו ובלי לגעת בשירות האחר.
+  // service: 'requests' (מערכת בקשות הטיסה) | 'notice' (הודעה על טיסה). on:true = מפעיל (until = תאריך סיום YYYY-MM-DD; חובה אם אין תקופה בתוקף); on:false = מפסיק (גם אם שולם).
+  setService: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var u = getUser_(String(r.target || ''));
+    if (!u) return { ok: false, error: 'no_user' };
+    if (r.service !== 'requests' && r.service !== 'notice') return { ok: false, error: 'bad_service' };
+    if (typeof r.on !== 'boolean') return { ok: false, error: 'bad_on' };
+    var t = now_(), isReq = r.service === 'requests', offKey = isReq ? 'reqOff' : 'noticeOff', wasOn = isReq ? hasReq_(u, t) : hasNotice_(u, t);
+    if (r.on) {
+      var cur = isReq ? (u.noreq ? 0 : Number(u.until)) : Number(u.nu);
+      if (r.until != null && String(r.until).trim() !== '') {
+        var ut = parseUntil_(r.until); if (!ut) return { ok: false, error: 'bad_date' };
+        if (isReq) { u.until = ut; delete u.noreq; } else { u.nu = ut; if (u.noreq) u.until = ut; }
+        u.reminded = {};
+      } else if (!(cur > t) && !(isReq && !u.noreq && !u.until)) return { ok: false, error: 'need_date' };   // מערכת בקשות הטיסה בלי תאריך סיום כלל = ללא הגבלה, ומפעילים בלי תאריך
+      delete u[offKey];
+    } else u[offKey] = true;
+    putUser_(String(r.target), u);
+    if (r.on && !wasOn && !isReq && hasNotice_(u, t)) installNotify_(String(r.target), u);     // הפעלה על ידי מנהל של שירות שלא היה פעיל: מייל התקנה והוראות
+    return { ok: true, service: r.service, active: isReq ? hasReq_(u, t) : hasNotice_(u, t), off: !!u[offKey], until: (isReq ? (u.noreq ? null : u.until) : u.nu) || null };
+  },
+
+  // מטיס: טלפון לוואטסאפ (ברירת מחדל נלקח מכרטיס ה-Wix) וביטול/חידוש וואטסאפ. phone ריק = מוחקים. מחזיר טלפון מוסתר בלבד
+  setPhone: function (r) {
+    var a = auth_(r.token); if (a.error) return { ok: false, error: a.error };
+    var u = a.user;
+    if (r.phone !== undefined) {
+      var raw = String(r.phone == null ? '' : r.phone).trim(), ph = waPhone_(raw);
+      if (raw && !ph) return { ok: false, error: 'bad_phone' };
+      if (ph) u.phone = ph; else delete u.phone;
+    }
+    if (r.wa !== undefined) { if (r.wa) delete u.waOff; else u.waOff = 1; }
+    putUser_(a.name, u);
+    return { ok: true, phone: waMask_(u.phone), wa: !u.waOff };
+  },
+
   regStart: function (r) {
     var email = normEmail_(r.email);
     if (!email) return { ok: false, error: 'bad_email' };
@@ -926,8 +1382,9 @@ var ACTIONS = {
     if (regLocked_(prev)) return regOk_();
     // 'noticket' = שאילתת Wix הצליחה (כשל כבר חזר למעלה) ואין כרטיס זכאי ואין חשבון: הודעה מנומסת שמסבירה מה חסר (ראו noTicketMail_). כל ענף שלא נדחה בשקט שולח בדיוק מייל אחד
     var eu = emailUser_(email), fresh = eligibleOrders_(orders), mode = '';
+    var invOk = !(eu && eu.user) && !!activeInvite_(email, t0);       // הזמנה פעילה של המנהל (בלי חשבון): זכאי להירשם גם בלי כרטיס
     if (eu && eu.user) mode = fresh.length ? 'renew' : 'exists';
-    else mode = fresh.length ? 'register' : 'noticket';
+    else mode = (fresh.length || invOk) ? 'register' : 'noticket';
     var mk = mailRecKey_(email), mrec = readJsonProp_(mk), day = dayKey_(), codes = (mrec && mrec.d === day) ? Number(mrec.n) || 0 : 0, lastExists = Number(mrec && mrec.x) || 0;
     var msg, wroteReg = false, ntWrote = false, ntRaw = null;
     try {
@@ -937,10 +1394,15 @@ var ACTIONS = {
         if (!noTicketOk_(ntLog, ntH, t0) || !mailQuotaOk_(1, CFG.MAIL_QUOTA_RESERVE)) return regOk_();
         ntRaw = props_().getProperty(NOTICKET_PROP_);
         noTicketWrite_(ntLog, ntH, t0); ntWrote = true;       // נרשם לפני השליחה (נכשל סגור: אם הרישום נכשל לא שולחים) ומוחזר אם השליחה נכשלה — נספרים רק מיילים שיצאו
-        msg = noTicketMail_(email);
+        msg = noTicketMail_(email, r.app);
       } else if (mode === 'exists') {
         // הודעת נימוס בלבד: פעם ב-REG_EXISTS_HOURS לכתובת (בלי להפריע לקודים), ומשאירה את הרזרבה של עותקים; אחרת מדלגים בשקט
         if (t0 - lastExists < CFG.REG_EXISTS_HOURS * 3600000 || !mailQuotaOk_(1, CFG.MAIL_QUOTA_RESERVE)) return regOk_();
+        if (eu.user.noreq) {       // חשבון של ״הודעה על טיסה״ בלבד (כרטיס מפעיל אווירי / הטבה): נוסח משלו, כתובת התשובה — התמיכה הציבורית, והקישור לכרטיס שלו (בהטבה בלי כרטיס שהוגדר: פנייה לתמיכה)
+          var supN = normEmail_(CFG.SUPPORT_EMAIL), buyN = renewUrl_(eu.user);
+          msg = { to: email, name: CFG.SENDER_NAME, replyTo: supN || '', subject: 'כבר קיים חשבון להודעה על טיסה בכתובת הזו',
+            body: 'שלום,\n\nכבר קיים חשבון באפליקציית ״הודעה על טיסה״ המשויך לכתובת הזו. שם המשתמש: ' + eu.name + (Number(eu.user.nu || eu.user.until) >= t0 ? '\nהגישה בתוקף עד ' + fmtDate_(eu.user.nu || eu.user.until) + '.' : '') + '\n\nאם שכחתם את הסיסמה — פנו לתמיכה' + (supN ? ' (' + supN + ')' : '') + ' ונאפס אותה.\n' + (buyN ? 'לרכישה או לחידוש: ' + buyN : 'להמשך השימוש לאחר סיום התקופה — פנו לתמיכה.') + '\n\nצוות הארגון הישראלי לרחפנים' };
+        } else
         msg = { to: email, name: CFG.SENDER_NAME, replyTo: orgAddr_() || '', subject: 'כבר קיים חשבון לבקשות טיסה בכתובת הזו',
           body: 'שלום,\n\nכבר קיים חשבון בבקשות טיסה המשויך לכתובת הזו. שם המשתמש: ' + eu.name + (eu.user.until && Number(eu.user.until) >= t0 ? '\nהמנוי בתוך תוקף עד ' + fmtDate_(eu.user.until) + '.' : '') + '\n\nאם שכחת את הסיסמה — פנה לתמיכה' + (normEmail_(CFG.SUPPORT_EMAIL) ? ' (' + normEmail_(CFG.SUPPORT_EMAIL) + ')' : '') + ' ונאפס אותה.\nלחידוש מנוי: ' + CFG.RENEW_URL + '\n\nצוות הארגון הישראלי לרחפנים' };
       } else {
@@ -948,8 +1410,9 @@ var ACTIONS = {
         var code = ('000000' + (parseInt(randHex_(8), 16) % 1000000)).slice(-6), salt = randHex_(16);
         var carry = (prev && prev.fx > t0) ? { f: Number(prev.f) || 0, fx: prev.fx } : { f: 0, fx: 0 };   // מונה הכשלונות עובר לקוד החדש — לא מתאפס
         props_().setProperty(rk, JSON.stringify({ h: sha256Hex_(salt + ':' + code), s: salt, exp: t0 + CFG.CODE_TTL_MIN * 60000, tries: 0, f: carry.f, fx: carry.fx })); wroteReg = true;
-        msg = { to: email, name: CFG.SENDER_NAME, replyTo: orgAddr_() || '', subject: (mode === 'renew' ? 'קוד לחידוש המנוי לבקשות טיסה' : 'קוד הרשמה לבקשות טיסה') + ': ' + code,
-          body: 'שלום,\n\nהקוד שלך ' + (mode === 'renew' ? 'לחידוש המנוי' : 'להרשמה לבקשות טיסה') + ': ' + code + '\nהקוד תקף ל-' + CFG.CODE_TTL_MIN + ' דקות. אם לא ביקשת — אפשר להתעלם מהמייל.\n\nצוות הארגון הישראלי לרחפנים' };
+        var nApp = r.app === 'notice' || (mode === 'register' && !fresh.length), appWord = nApp ? 'לאפליקציית בקשות טיסה ICD' : 'לבקשות טיסה';       // האפליקציה הנפרדת: בלי ״בקשות טיסה״ כשם המערכת; כתובת התשובה — התמיכה הציבורית
+        msg = { to: email, name: CFG.SENDER_NAME, replyTo: nApp ? (normEmail_(CFG.SUPPORT_EMAIL) || '') : (orgAddr_() || ''), subject: (mode === 'renew' ? 'קוד לחידוש המנוי ' + appWord : 'קוד הרשמה ' + appWord) + ': ' + code,
+          body: 'שלום,\n\nהקוד שלך ' + (mode === 'renew' ? 'לחידוש המנוי' : 'להרשמה ' + appWord) + ': ' + code + '\nהקוד תקף ל-' + CFG.CODE_TTL_MIN + ' דקות. אם לא ביקשת — אפשר להתעלם מהמייל.\n\nצוות הארגון הישראלי לרחפנים' };
       }
       MailApp.sendEmail(msg);
       wroteReg = false; ntWrote = false;
@@ -984,28 +1447,52 @@ var ACTIONS = {
     var orders;
     try { orders = wixPaidOrders_(email); } catch (e) { return { ok: false, error: wixErr_(e) }; }
     var eu = emailUser_(email), fresh = eligibleOrders_(orders);
-    if (!fresh.length) { props_().deleteProperty(rk); return { ok: false, error: 'no_ticket' }; }
+    var inv0 = (eu && eu.user) ? null : activeInvite_(email, now_());     // הזמנה פעילה של המנהל (רק לכתובת שעדיין בלי חשבון)
+    if (!fresh.length && !inv0) { props_().deleteProperty(rk); return { ok: false, error: 'no_ticket' }; }
     var t = now_();
     if (eu && eu.user) {                                              // חידוש
-      var u = eu.user, nu = applyOrders_(u.until, fresh);
-      if (nu <= t) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
-      u.until = nu; u.orders = (u.orders || []).concat(fresh.map(function (o) { return o.orderNumber; })); u.reminded = {}; u.renewed = t;
+      var u = eu.user, reqF = fresh.filter(function (o) { return o.scope !== 'notice'; }), noteF = fresh.filter(function (o) { return o.scope === 'notice'; });
+      var newSvc = noteF.length && !Number(u.nu);          // שירות שלא היה לחשבון עד עכשיו — נשלח לו מייל התקנה והוראות
+      var nu = reqF.length ? applyOrders_(u.noreq ? 0 : u.until, reqF) : 0, nn = noteF.length ? applyOrders_(u.nu, noteF) : 0;
+      if ((reqF.length && nu <= t) || (noteF.length && nn <= t)) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
+      if (reqF.length) { u.until = nu; delete u.noreq; delete u.reqOff; }                   // כרטיס של מערכת בקשות הטיסה: מאריך (או פותח) אותה
+      if (noteF.length) { u.nu = nn; delete u.noticeOff; if (u.noreq) u.until = nn; }     // כרטיס של ההודעה על טיסה: מאריך אותה בלבד; רכישה חדשה מחזירה את השירות שהמנהל הפסיק
+      noteOrders_(u, fresh); u.acc = accUp_(u.acc, accOfOrders_(fresh)); u.reminded = {}; u.renewed = t;
       fresh.forEach(function (o) { props_().setProperty(orderKey_(o.orderNumber), eu.name); });
       putUser_(eu.name, u); props_().deleteProperty(rk);
-      return { ok: true, renewed: true, until: nu };
+      welcomeNotify_(eu.name, u);
+      if (newSvc) installNotify_(eu.name, u);
+      return { ok: true, renewed: true, until: (noteF.length && !reqF.length) ? (u.nu || u.until) : (u.until || u.nu) };     // התאריך של השירות שחודש (רכישת הודעה על טיסה בלבד — תאריך ההודעה על טיסה)
     }
     var name = String(r.user || '').trim(), pass = String(r.pass || '');
     if (!name || !pass) return { ok: false, error: 'need_credentials' };     // הקוד נשאר תקף
     if (!validName_(name)) return { ok: false, error: 'bad_user' };
     if (!validPass_(pass)) return { ok: false, error: 'weak_pass' };
     if (getUser_(name)) return { ok: false, error: 'exists' };
-    var until = applyOrders_(0, fresh);
-    if (until <= t) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
-    var salt = randHex_(24), nu2 = { role: 'user', org: false, blocked: false, tv: t, salt: salt, hash: hashPass_(salt, pass), created: t, changed: t, source: 'ticket', email: email, displayName: fresh[0].name || '', until: until, orders: fresh.map(function (o) { return o.orderNumber; }), reminded: {}, lastLogin: t };
+    if (!fresh.length) {                       // הזמנה של המנהל (אין כרטיס): חשבון להודעה על טיסה בלבד, עד תאריך ההזמנה; שם המשתמש והסיסמה — שהמטיס בחר
+      var si = randHex_(24), ni = { role: 'user', org: false, blocked: false, tv: t, salt: si, hash: hashPass_(si, pass), created: t, changed: t, source: 'invite', acc: 'benefit', benefit: { months: inv0.months, from: t, by: inv0.by || '' }, email: email, displayName: inv0.name || '', until: addMonthsClamp_(t, inv0.months), nu: addMonthsClamp_(t, inv0.months), noreq: true, orders: [], reminded: {}, lastLogin: t };
+      if (inv0.phone) ni.phone = inv0.phone;
+      if (CFG.TRIAL_EVENT_ID) ni.ev = CFG.TRIAL_EVENT_ID;
+      putUser_(name, ni);
+      props_().setProperty(emailKey_(email), name);
+      props_().deleteProperty(inviteKey_(email)); props_().deleteProperty(rk);
+      welcomeNotify_(name, ni);
+      installNotify_(name, ni);
+      return loginOk_(name, ni);
+    }
+    var reqN = fresh.filter(function (o) { return o.scope !== 'notice'; }), noteN = fresh.filter(function (o) { return o.scope === 'notice'; });
+    var untilR = reqN.length ? applyOrders_(0, reqN) : 0, untilN = noteN.length ? applyOrders_(0, noteN) : 0, until = reqN.length ? untilR : untilN;
+    if ((reqN.length && untilR <= t) || (noteN.length && untilN <= t)) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
+    var salt = randHex_(24), nu2 = { role: 'user', org: false, blocked: false, tv: t, salt: salt, hash: hashPass_(salt, pass), created: t, changed: t, source: 'ticket', acc: accOfOrders_(fresh), email: email, displayName: fresh[0].name || '', until: until, orders: [], reminded: {}, lastLogin: t };
+    if (!reqN.length) nu2.noreq = true;                  // כרטיס של ההודעה על טיסה בלבד: אין גישה למערכת בקשות הטיסה
+    if (noteN.length) nu2.nu = untilN;
+    noteOrders_(nu2, fresh);
     putUser_(name, nu2);
     props_().setProperty(emailKey_(email), name);
     fresh.forEach(function (o) { props_().setProperty(orderKey_(o.orderNumber), name); });
-    props_().deleteProperty(rk);
+    props_().deleteProperty(rk); props_().deleteProperty(inviteKey_(email));      // נרשם בכרטיס: גם הזמנה שהייתה לכתובת הזו הסתיימה
+    welcomeNotify_(name, nu2);
+    installNotify_(name, nu2);
     return loginOk_(name, nu2);
   },
 
@@ -1016,9 +1503,28 @@ var ACTIONS = {
     if (!u) return { ok: false, error: 'no_user' };
     var ut = r.until ? parseUntil_(r.until) : 0;
     if (r.until && !ut) return { ok: false, error: 'bad_date' };
+    if (u.noreq && Number(u.nu)) {              // חשבון של ״הודעה על טיסה״ בלבד (הטבה/כרטיס שלה): התוקף האמיתי הוא nu, ו-until עותק שלו. בלי תאריך אין תוקף — לא מוחקים
+      if (!ut) return { ok: false, error: 'need_date' };
+      u.nu = ut;
+    }
     if (ut) u.until = ut; else delete u.until;
     u.reminded = {}; putUser_(r.target, u);
     return { ok: true, until: ut || null };
+  },
+
+  // מנהל: קביעת סוג הגישה של חשבון ישן (נרשם לפני שהסימון נוסף) לפי ההזמנות שלו ב-Wix: שולם בפועל = paid, כרטיס שהקופון הפך לחינם = coupon. לא משנה דבר אם ההזמנות לא נמצאו. אין דרך לקבוע ״שילם״ בלי הזמנה ששולמה
+  verifyAcc: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var target = String(r.target || ''), u = getUser_(target);
+    if (!u) return { ok: false, error: 'no_user' };
+    if (u.role === 'admin' || !u.email || !(u.orders || []).length) return { ok: false, error: 'no_orders' };
+    if (u.acc) return { ok: true, acc: u.acc };       // כבר מסווג: הסוג רק עולה (בהרשמה / חידוש), לא נקבע מחדש כאן
+    var orders;
+    try { orders = wixPaidOrders_(normEmail_(u.email)); } catch (e) { return { ok: false, error: wixErr_(e) }; }
+    var mine = orders.filter(function (o) { return u.orders.indexOf(o.orderNumber) >= 0; });
+    if (!mine.length) return { ok: false, error: 'not_found' };
+    u.acc = accOfOrders_(mine); putUser_(target, u);
+    return { ok: true, acc: u.acc };
   },
 
   // מנהל: אבחון — מה Wix מחזיר עבור כתובת מייל (לבדיקת ההגדרה אחרי הפעלה ולתמיכה). לא משנה דבר.
@@ -1717,7 +2223,7 @@ function openRequests_(log, user, t) {
 
 function loginOk_(name, u) {
   var t = makeToken_(name, u);
-  return withMailInfo_({ ok: true, token: t.token, exp: t.exp, user: name, role: u.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: u.until || null, renewUrl: CFG.RENEW_URL }, u);
+  return withMailInfo_({ ok: true, token: t.token, exp: t.exp, user: name, role: u.role, mailMode: mailMode_(), mailTo: CFG.MAIL_TO, until: u.until || null, renewUrl: renewUrl_(u), access: accessInfo_(u), acc: accInfo_(u).acc, buyUrl: accInfo_(u).buyUrl }, u);
 }
 function admin_(r) {
   var a = auth_(r.token);
