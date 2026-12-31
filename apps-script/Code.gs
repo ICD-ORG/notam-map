@@ -669,8 +669,10 @@ function inviteCore_(r, by) {
   var t = now_(), em = normEmail_(r.email);
   if (!em) return { ok: false, error: 'bad_email' };
   if (noticeMode_() === 'off') return { ok: false, error: 'notice_off' };       // השירות כבוי בשרת: הזמנה הייתה מתחילה לספור הטבה ולשלוח הבטחה למטיס בלי שיש מה לפתוח
-  var months = Number(r.months);        // מספר שלם מהרשימה בלבד (1.5 או מחרוזת לא מספרית — נדחים)
-  if (!isFinite(months) || Math.floor(months) !== months || CFG.INVITE_MONTHS.indexOf(months) < 0) return { ok: false, error: 'bad_months' };
+  var mo = r.months;        // מספר שלם מהרשימה בלבד (או ספרות בלבד במחרוזת). true / מערך / 1.5 / ״0x2״ — נדחים
+  if (typeof mo === 'string' && /^\s*\d{1,2}\s*$/.test(mo)) mo = Number(mo);
+  var months = (typeof mo === 'number' && isFinite(mo) && Math.floor(mo) === mo) ? mo : 0;
+  if (CFG.INVITE_MONTHS.indexOf(months) < 0) return { ok: false, error: 'bad_months' };
   if (emailUser_(em)) return { ok: false, error: 'email_exists' };      // כבר יש חשבון על המייל הזה: משנים לו תוקף/שירות במסך המנהל, לא מזמינים שוב
   var ph = '';
   if (r.phone != null && String(r.phone).trim() !== '') { ph = waPhone_(r.phone); if (!ph) return { ok: false, error: 'bad_phone' }; }

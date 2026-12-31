@@ -588,7 +588,7 @@ test("הזמנה → הרשמה: אותו מסלול כמו כרטיס; חשבו
     const t0 = env.now(), r = finishInvite(env); assert.ok(r.ok && r.token, JSON.stringify(r));
     const u = rec(env, "inv.pilot");
     assert.equal(u.source, "invite"); assert.equal(u.acc, "benefit"); assert.equal(u.noreq, true); assert.equal(u.nu, u.until); assert.equal(u.email, INV); assert.equal(u.displayName, "דנה"); assert.equal(u.benefit.months, months);
-    const days = (u.nu - t0) / DAY; assert.ok(days >= 28 * months && days <= 31 * months, months + " חודשים = " + days + " ימים");
+    assert.equal(u.nu, run(env, "addMonthsClamp_(" + t0 + ", " + months + ")"), "ההטבה נספרת מרגע ההרשמה (לא מההזמנה, יומיים קודם)");
     assert.deepEqual(plain(r.access), { requests: false, notice: true }); assert.equal(r.acc, "benefit"); assert.equal(r.buyUrl, "");
     assert.equal(env.call({ action: "myRequests", token: r.token }).error, "no_requests_access");
     assert.equal(propKeys(env, "I:").length, 0, "ההזמנה נסגרה"); assert.equal(propKeys(env, "R:").length, 0, "הקוד נסגר");
@@ -647,7 +647,7 @@ test("מטיס בהטבה שרוכש את הכרטיס השנתי: אותו חש
   order(env, { eventId: EV.comm, email: INV, created: iso(env.now()) });
   assert.ok(env.call({ action: "regStart", email: INV }).ok);
   const r = env.call({ action: "regFinish", email: INV, code: codeOf(env) }); assert.ok(r.ok && r.renewed, JSON.stringify(r));
-  const u = rec(env, "inv.pilot"); assert.equal(u.acc, "paid"); assert.equal(u.until, u.nu); assert.ok(u.nu > before.nu + 330 * DAY, "נוסף אחרי סוף ההטבה");
+  const u = rec(env, "inv.pilot"); assert.equal(u.acc, "paid"); assert.equal(u.until, u.nu); assert.equal(u.nu, run(env, "addMonths_(" + before.nu + ", 12)"), "12 חודשים מתווספים בדיוק אחרי סוף ההטבה");
   assert.equal(Object.keys(env.props).filter(k => k.startsWith("U:")).length, 2, "לא נפתח חשבון שני");
   const row = plain(env.call({ action: "listUsers", token }).users).find(x => x.user === "inv.pilot"); assert.equal(row.acc, "paid");
   assert.equal(env.call({ action: "me", token: env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" }).token }).buyUrl, "", "מי ששילם לא מקבל כפתור מעבר לתשלום");
@@ -690,6 +690,13 @@ test("כתובת הרכישה למטיס בהטבה (NOTICE_BUY_URL): רק https
   const closed = env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" });
   assert.equal(closed.error, "sub_expired"); assert.equal(closed.acc, "benefit"); assert.equal(closed.renewUrl, BUY);
   run(env, "CFG.NOTICE_BUY_URL = ''"); assert.equal(env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" }).renewUrl, "");
+});
+
+test("כתובת הרכישה מוחזרת רק למי שבהטבה: מטיס ששילם, מטיס בכרטיס קופון ומטיס בכרטיס בקשות הטיסה לא מקבלים אותה, גם כשהיא מוגדרת", () => {
+  for (const [label, over] of [["שילם", { eventId: EV.comm }], ["קופון", { eventId: EV.comm, status: "FREE", invoice: { discount: { amount: { value: "150.00" }, code: "X", couponId: "c-1" } } }], ["בקשות טיסה", { eventId: EV.main }]]) {
+    const { env } = setup(); run(env, "CFG.NOTICE_BUY_URL = '" + BUY + "'"); order(env, over); const r = register(env); assert.ok(r.ok, label);
+    assert.equal(r.buyUrl, "", label); assert.equal(login(env).buyUrl, "", label); assert.equal(env.call({ action: "me", token: r.token }).buyUrl, "", label);
+  }
 });
 
 test("תזכורות וסיום למטיס בהטבה: נוסח ״הודעה על טיסה״ בלבד, הקישור לכרטיס השנתי; בלי כתובת רכישה — פנייה לתמיכה ובלי וואטסאפ", () => {
@@ -796,4 +803,64 @@ test("כתובת התשובה במייל התזכורת: חשבון בקשות �
   const b = setup().env; order(b, { eventId: EV.comm, created: iso(b.now() - 340 * DAY) }); assert.ok(register(b).ok);
   setRec(b, u => { u.nu = u.until = b.now() + 20 * DAY; }); assert.equal(b.run("dailyCheck").reminded, 1);
   assert.equal(b.mails[b.mails.length - 1].replyTo, run(b, "normEmail_(CFG.SUPPORT_EMAIL)"), "הודעה על טיסה בלבד: התמיכה");
+});
+
+const noOffice = (m, org, what) => { assert.ok(org && org.includes("@"), "כתובת משרד מוגדרת"); assert.ok(!JSON.stringify(m).includes(org), what + ": כתובת המשרד לא בשום שדה של המייל (כתובת תשובה, גוף, HTML)"); assert.ok(m.replyTo && m.replyTo.includes("@"), what + ": יש כתובת תשובה"); };
+
+test("פרטיות המיילים של מטיס בהטבה: הזמנה, תזכורת חודש, תזכורת 3 ימים והודעת סיום — בלי כתובת המשרד באף שדה, ובנוסח של ״הודעה על טיסה״ בלבד", () => {
+  const { env, token } = setupN(); run(env, "CFG.NOTICE_BUY_URL = '" + BUY + "'"); const org = run(env, "orgAddr_()");
+  assert.ok(invite(env, token, { months: 2 }).ok); noOffice(env.mails[env.mails.length - 1], org, "הזמנה");
+  assert.ok(finishInvite(env).ok);
+  const steps = [[20, "תזכורת חודש", /מסתיימת בעוד/], [18, "תזכורת 3 ימים", /מסתיימת בעוד (\d+ ימים|יום)/], [5, "הודעת סיום", /הסתיימה/]];
+  for (const [adv, what, subj] of steps) {
+    if (what === "תזכורת חודש") setRec(env, u => { u.nu = u.until = env.now() + 20 * DAY; }, "inv.pilot");
+    if (what === "תזכורת 3 ימים") setRec(env, u => { u.nu = u.until = env.now() + 2 * DAY; u.reminded = { d30: 1 }; }, "inv.pilot");
+    if (what === "הודעת סיום") env.advance(5 * DAY);
+    const n = env.mails.length; assert.equal(env.run("dailyCheck").reminded, 1, what); const m = env.mails[env.mails.length - 1]; assert.equal(env.mails.length, n + 1, what);
+    assert.match(m.subject, subj, what); assert.doesNotMatch(m.subject + m.body, /בקשות הטיסה|לבקשות טיסה|אישורים/, what); noOffice(m, org, what);
+  }
+});
+
+test("הזמנה: כשל בשליחת המייל / מכסה — לא נשמרת הזמנה ולא קוד (והזמנה קודמת נשמרת); מפתח הצוות: 24 תווים בדיוק מספיקים, 23 לא; ולא נכתב ליומן", () => {
+  const { env, token } = setupN(); env.fail.mail = true;
+  assert.equal(invite(env, token).error, "mail_failed"); assert.equal(propKeys(env, "I:").length, 0); assert.equal(propKeys(env, "R:").length, 0);
+  env.fail.mail = false; assert.ok(invite(env, token, { name: "דנה" }).ok); const rk0 = env.props[propKeys(env, "R:")[0]], ik0 = env.props[propKeys(env, "I:")[0]]; env.advance(2 * 60000);
+  env.fail.mail = true; assert.equal(invite(env, token, { name: "אחר" }).error, "mail_failed"); env.fail.mail = false;
+  assert.equal(env.props[propKeys(env, "R:")[0]], rk0, "הקוד הקודם נשמר"); assert.equal(env.props[propKeys(env, "I:")[0]], ik0, "ההזמנה הקודמת נשמרה");
+  env.mailQuota.left = 0; env.advance(2 * 60000); assert.equal(invite(env, token, { name: "אחר" }).error, "mail_quota"); env.mailQuota.left = 100000;
+  const k23 = "a".repeat(23), k24 = "b".repeat(24);
+  env.props.TEAM_INVITE_KEY = k23; assert.equal(env.call({ action: "teamInvite", key: k23, email: "k@example.com", months: 1 }).error, "unauthorized");
+  env.props.TEAM_INVITE_KEY = k24; assert.ok(env.call({ action: "teamInvite", key: k24, email: "k@example.com", months: 1, by: "<b>x</b>\n\u0007יוסי", name: "<i>ד</i>\u0001נה" }).ok);
+  const inv = JSON.parse(env.props[propKeys(env, "I:").find(k => JSON.parse(env.props[k]).email === "k@example.com")]);
+  assert.ok(!/[<>\u0000-\u001f]/.test(inv.by), "המזמין נוקה מתגיות ותווי בקרה: " + inv.by); assert.ok(!/[\u0000-\u001f]/.test(inv.name), "השם נוקה מתווי בקרה");
+  const im = env.mails[env.mails.length - 1]; assert.ok(!im.htmlBody.includes("<i>"), "שם עם תגית לא נכנס כ-HTML למייל");
+  assert.ok(!JSON.stringify(env.logs).includes(k24) && !JSON.stringify(env.logs).includes(k23), "המפתח לא ביומן");
+});
+
+test("מוזמן שנרשם בכרטיס: ההזמנה נסגרת והחשבון ״שולם״; הזמנה שפגה (גם כשהקוד עוד תקף) לא פותחת חשבון; שליחה חוזרת שומרת שם וטלפון", () => {
+  const a = setupN(); assert.ok(invite(a.env, a.token, { phone: "050-7654321" }).ok); order(a.env, { eventId: EV.comm, email: INV });
+  assert.ok(a.env.call({ action: "regStart", email: INV }).ok); const r = a.env.call({ action: "regFinish", email: INV, code: codeOf(a.env), user: "inv.pilot", pass: "inv-pass-12345" }); assert.ok(r.ok, JSON.stringify(r));
+  assert.equal(propKeys(a.env, "I:").length, 0, "ההזמנה נסגרה בהרשמה בכרטיס"); assert.equal(rec(a.env, "inv.pilot").acc, "paid"); assert.equal(rec(a.env, "inv.pilot").source, "ticket");
+  const b = setupN(); assert.ok(invite(b.env, b.token).ok); const code = codeFrom(b.env.mails[0]);
+  const ik = propKeys(b.env, "I:")[0], ir = JSON.parse(b.env.props[ik]); ir.exp = b.env.now() - 1; b.env.props[ik] = JSON.stringify(ir);
+  assert.equal(b.env.call({ action: "regFinish", email: INV, code, user: "inv.pilot", pass: "inv-pass-12345" }).error, "no_ticket", "הקוד תקף אבל ההזמנה פגה");
+  const c = setupN(); assert.ok(invite(c.env, c.token, { phone: "050-7654321", name: "דנה" }).ok); c.env.advance(2 * 60000);
+  assert.ok(c.env.call({ action: "resendInvite", token: c.token, email: INV }).ok); const i2 = JSON.parse(c.env.props[propKeys(c.env, "I:")[0]]); assert.equal(i2.name, "דנה"); assert.equal(i2.phone, "972507654321");
+});
+
+test("מוזמן שנרשם: מייל ההתקנה וברוכים הבאים (WELCOME_MAIL=live) נשלחים, והסיסמה היא זו שבחר; סוג הגישה אינו נקבע מהבקשה; חשבון ששילם שחודש בקופון נשאר ״שולם״", () => {
+  const { env, token } = setupN(); env.props.WELCOME_MAIL = "live"; env.props.NOTICE_MODE = "live";
+  assert.ok(invite(env, token).ok); assert.ok(finishInvite(env, { acc: "paid", source: "ticket" }).ok);
+  assert.equal(rec(env, "inv.pilot").acc, "benefit", "acc לא נקבע מהבקשה"); assert.equal(rec(env, "inv.pilot").source, "invite");
+  const inst = env.mails.filter(m => m.to === INV && /אפליקציית בקשות טיסה ICD/.test(m.subject) && !/קוד/.test(m.subject)); assert.equal(inst.length, 1, "מייל התקנה אחד"); assert.match(inst[0].body, /בחרתם בהרשמה/);
+  assert.ok(env.call({ action: "addUser", token: env.call({ action: "login", user: "itzik", pass: PASS }).token, newUser: "manual.one", newPass: "manual-pass-12345", org: false, acc: "paid" }).ok); assert.equal(rec(env, "manual.one").acc, undefined, "הוספה ידנית: בלי סוג גישה מהבקשה");
+  const e2 = setupN().env; order(e2, { eventId: EV.comm }); assert.ok(register(e2).ok); assert.equal(rec(e2).acc, "paid");
+  order(e2, { eventId: EV.comm, status: "FREE", created: iso(e2.now()), invoice: { discount: { amount: { value: "150.00" }, code: "X", couponId: "c-1" } } });
+  assert.ok(e2.call({ action: "regStart", email: MAIL }).ok); assert.ok(e2.call({ action: "regFinish", email: MAIL, code: codeOf(e2) }).renewed); assert.equal(rec(e2).acc, "paid", "קופון לא מוריד מ״שולם״");
+});
+
+test("הזמנה: months מתקבל כמספר שלם (או ספרות בלבד), ולא true / מערך / עשרוני / הקסה", () => {
+  const { env, token } = setupN();
+  for (const bad of [true, [2], 1.5, "0x2", "2.5", "", null, {}, -1, "٢"]) assert.equal(invite(env, token, { months: bad }).error, "bad_months", JSON.stringify(bad));
+  assert.ok(invite(env, token, { months: "3" }).ok);
 });
