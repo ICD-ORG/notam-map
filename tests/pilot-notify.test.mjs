@@ -397,7 +397,7 @@ test("הודעה על טיסה: טקסט עוין מנוקה — HTML בורח, 
   assert.ok(res.ok, JSON.stringify(res)); const m = env.mails[0];
   assert.ok(!/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u202e]/.test(m.subject + m.body), "בלי תווי בקרה");
   assert.ok(!/[\r\n]/.test(m.subject), "הנושא בשורה אחת");
-  assert.ok(!m.htmlBody.includes("<img") && m.htmlBody.includes("&lt;img"), "HTML בורח");
+  assert.equal(m.htmlBody.split("<img").length - 1, 1, "רק תמונת הלוגו; ערך מהמשתמש לא נכנס כ-HTML"); assert.ok(m.htmlBody.includes("&lt;img"), "HTML בורח");
   assert.ok(m.body.length < 4000, "אורך נחתך");
   assert.equal(m.to, MAIL); assert.ok(!JSON.stringify(m).includes("x@evil.test") || !m.bcc.includes("evil"));
 });
@@ -506,7 +506,7 @@ test("מייל התקנה: כשל במייל לא מכשיל הוספה / הפע
   env.fail.mail = false;
   assert.ok(trialAdd(env, token, { newUser: "trial.evil", email: "evil@example.com", displayName: "<img src=x onerror=alert(1)>" }).ok);
   const m = installMails(env).find(x => x.to === "evil@example.com"); assert.ok(m);
-  assert.ok(!m.htmlBody.includes("<img") && m.htmlBody.includes("&lt;img"), "HTML בורח");
+  assert.equal(m.htmlBody.split("<img").length - 1, 1, "רק תמונת הלוגו; ערך מהמשתמש לא נכנס כ-HTML"); assert.ok(m.htmlBody.includes("&lt;img"), "HTML בורח");
 });
 
 /* ===== אפליקציה נפרדת: ניסוח הרשמה, ברוכים הבאים, וחידוש ===== */
@@ -554,7 +554,7 @@ test("חידוש מכרטיס הודעה על טיסה בלבד, בחשבון ש
 });
 
 /* ===== הזמנה מהצוות · הטבה בחודשים · סוג גישה (שילם / קופון / הטבה) ===== */
-const setupN = () => { const x = setup(); x.env.props.NOTICE_MODE = "office"; return x; };      // הזמנות דורשות ששירות ההודעה על טיסה אינו כבוי בשרת
+const setupN = () => { const x = setup(); x.env.props.NOTICE_MODE = "office"; vm.runInContext("CFG.NOTICE_BUY_URL = ''", x.env.sandbox); return x; };      // הבדיקות מניחות שכתובת הרכישה ריקה אלא אם הבדיקה מגדירה אותה; ברירת המחדל האמיתית נבדקת בנפרד      // הזמנות דורשות ששירות ההודעה על טיסה אינו כבוי בשרת
 const INV = "invited@example.com", BUY = "https://example.org/buy-notice", KEY = "team-invite-secret-0123456789";
 const codeFrom = m => /(\d{6})/.exec(m.subject)[1];
 const invite = (env, token, over) => env.call({ action: "inviteUser", token, email: INV, name: "דנה", months: 3, ...over });
@@ -863,4 +863,41 @@ test("הזמנה: months מתקבל כמספר שלם (או ספרות בלבד)
   const { env, token } = setupN();
   for (const bad of [true, [2], 1.5, "0x2", "2.5", "", null, {}, -1, "٢"]) assert.equal(invite(env, token, { months: bad }).error, "bad_months", JSON.stringify(bad));
   assert.ok(invite(env, token, { months: "3" }).ok);
+});
+
+test("מיילים למטיס: לוגו הארגון בראש המייל, עם קישור לאתר; הקישור והתמונה https בלבד; בלי כתובת המשרד; ובלי לוגו כשההגדרה ריקה או לא תקינה", () => {
+  const { env, token } = setupN(); const org = run(env, "orgAddr_()"), logo = run(env, "CFG.LOGO_URL"), site = run(env, "CFG.SITE_URL");
+  assert.ok(logo.startsWith("https://") && site === "https://www.icd.org.il");
+  assert.ok(invite(env, token).ok); const m = env.mails[env.mails.length - 1];
+  assert.ok(m.htmlBody.indexOf("<img") >= 0 && m.htmlBody.indexOf("<img") < m.htmlBody.indexOf("שלום"), "הלוגו לפני הטקסט");
+  assert.ok(m.htmlBody.includes('<a href="' + site + '" target="_blank" rel="noopener noreferrer"><img src="' + logo + '"'), "הלוגו עטוף בקישור לאתר");
+  assert.match(m.htmlBody, /alt="הארגון הישראלי לרחפנים"/); assert.ok(m.body.includes("הארגון הישראלי לרחפנים: " + site), "גם בגרסת הטקסט");
+  assert.ok(!JSON.stringify(m).includes(org), "כתובת המשרד לא במייל");
+  for (const bad of ["", "http://example.org/a.png", 'https://example.org/"onerror="x', "javascript:alert(1)"]) {
+    run(env, "CFG.LOGO_URL = " + JSON.stringify(bad)); env.advance(2 * 60000); assert.ok(env.call({ action: "resendInvite", token, email: INV }).ok);
+    assert.ok(!env.mails[env.mails.length - 1].htmlBody.includes("<img"), "בלי לוגו: " + bad);
+  }
+  run(env, "CFG.LOGO_URL = " + JSON.stringify(logo)); run(env, "CFG.SITE_URL = ''"); env.advance(2 * 60000); assert.ok(env.call({ action: "resendInvite", token, email: INV }).ok);
+  const n = env.mails[env.mails.length - 1]; assert.ok(n.htmlBody.includes("<img") && !n.htmlBody.includes("<a href=\"" + logo), "בלי כתובת אתר — לוגו בלי קישור"); assert.ok(!n.body.includes("הארגון הישראלי לרחפנים: "));
+});
+
+test("מיילים למטיס: הקישור גלוי גם כשספק הדואר מסיר רקע ותמונות — כפתור בטבלה עם צבע רקע, וקישור כחול עם הכתובת עצמה כטקסט", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token).ok); const m = env.mails[env.mails.length - 1], url = run(env, "noticeAppUrl_()");
+  assert.ok(m.htmlBody.includes('<td bgcolor="#0b5cad" style="background-color:#0b5cad;'), "כפתור עם רקע בתא טבלה");
+  assert.ok(m.htmlBody.includes('style="color:#0b5cad;text-decoration:underline">' + url + "</a>"), "קישור גלוי: הכתובת עצמה כטקסט כחול");
+  const stripped = m.htmlBody.replace(/background(-color)?:[^;"]+;?/g, "").replace(/ bgcolor="[^"]*"/g, "").replace(/<img[^>]*>/g, "");
+  assert.ok(stripped.includes(">" + url + "</a>"), "גם אחרי הסרת רקעים ותמונות הקישור קריא (טקסט כחול, לא לבן על לבן)");
+  assert.ok(m.body.includes(url), "וגם בגרסת הטקסט"); assert.match(m.body, /הקישור למטה/);
+});
+
+test("הכרטיס השנתי (150 ₪) מחובר: מזהה האירוע ב-WIX_EVENT_IDS, ב-WIX_NOTICE_EVENT_IDS וב-TRIAL_EVENT_ID, והכתובת שלו ב-RENEW_URL_BY_EVENT וב-NOTICE_BUY_URL (https, באתר הארגון)", () => {
+  const { env } = setup(); const id = run(env, "CFG.TRIAL_EVENT_ID"), url = run(env, "CFG.NOTICE_BUY_URL");
+  assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
+  assert.ok(run(env, "CFG.WIX_EVENT_IDS").includes(id) && run(env, "CFG.WIX_NOTICE_EVENT_IDS").includes(id), "הכרטיס פותח גישה להודעה על טיסה בלבד");
+  assert.ok(url.startsWith("https://www.icd.org.il/events-1/") && run(env, "CFG.RENEW_URL_BY_EVENT")[id] === url, "אותה כתובת בכל המקומות");
+  assert.equal(run(env, "noticeEvent_(" + JSON.stringify(id) + ")"), true);
+  assert.equal(run(env, "buyUrl_()"), url);
+  // רכישת הכרטיס השנתי פותחת חשבון להודעה על טיסה בלבד, ״שילם״, ל-12 חודשים
+  order(env, { eventId: id }); const r = register(env); assert.ok(r.ok, JSON.stringify(r));
+  const u = rec(env); assert.equal(u.acc, "paid"); assert.equal(!!u.noreq, true); assert.equal(u.nu, run(env, "addMonths_(" + Number(u.nu - 0) + ", 0)")); assert.ok(u.nu - env.now() > 360 * DAY && u.nu - env.now() < 372 * DAY, "12 חודשים");
 });

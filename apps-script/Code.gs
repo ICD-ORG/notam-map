@@ -38,6 +38,9 @@ var CFG = {
   ADMIN_COPY_TO: 'office@icd.org.il',
   // כתובת התמיכה שמוצגת למטיסים בגוף המיילים (זהה ל-support_email ב-config.json). כתובת הארגון עצמה לעולם לא מודפסת למטיס
   SUPPORT_EMAIL: 'info@icd.org.il',
+  // לוגו הארגון בראש מיילים למטיסים (תמונה שמתארחת ב-Wix — אותה תמונה כמו בלוגו של המפה) והקישור שהוא פותח. https בלבד; ריק = בלי לוגו
+  SITE_URL: 'https://www.icd.org.il',
+  LOGO_URL: 'https://static.wixstatic.com/media/3ae480_bd1aa7403fb5415ca03a36a0b07933b3~mv2.png/v1/crop/x_230,y_546,w_6464,h_3101/fill/w_300,h_144,al_c,q_95/logo%20new22-07.png',
   // תיקיות הדרייב החדשות מתחת ל-ROOT_FOLDER_ID: בקשות ארגוניות ב-ORG_FOLDER_NAME, בקשות מטיסים ב-PILOTS_FOLDER_NAME/<שם המשתמש>. נוצרות לפי דרישה; תיקיות בקשה ישנות (ישירות תחת התיקייה הראשית) נשארות במקומן
   ORG_FOLDER_NAME: 'הארגון',
   PILOTS_FOLDER_NAME: 'מטיסים',
@@ -115,22 +118,23 @@ var CFG = {
   WIX_SITE_ID: '29dca6d8-08d4-4679-a6e5-c5f4f3317d90',        // icd.org.il
   WIX_EVENT_ID: 'fbcb2cc1-4dc7-4545-b9d5-08febf9f8153',       // האירוע "בקשת אישורי טיסה"
   // כל הכרטיסים שמזכים בגישה: "בקשת אישורי טיסה", ו"כרטיס מיוחד" של מפעיל אווירי — למוסדות ציבוריים ולמטיס מסחרי. כרטיס ששולם בכל אחד מהם פותח חשבון ומאריך תקופה.
-  WIX_EVENT_IDS: ['fbcb2cc1-4dc7-4545-b9d5-08febf9f8153', '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815'],
+  WIX_EVENT_IDS: ['fbcb2cc1-4dc7-4545-b9d5-08febf9f8153', '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815', '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5'],
   // מי מהכרטיסים פותח את האפליקציה החדשה ״הודעה על טיסה״ (ולא את מערכת בקשות הטיסה): שני כרטיסי המפעיל האווירי, וכרטיס השנתי לניסיון שהסתיים (TRIAL_EVENT_ID). "בקשת אישורי טיסה" נשאר למערכת בקשות הטיסה בלבד.
-  WIX_NOTICE_EVENT_IDS: ['9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815'],
+  WIX_NOTICE_EVENT_IDS: ['9b5e4d48-22b3-4003-b2a3-5a6ceb92963b', '8fe82968-fac8-41d5-be67-f69947cdb815', '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5'],
   VALID_MONTHS_BY_EVENT: {},    // חריג לפי אירוע (eventId → מספר חודשים). ברירת מחדל: VALID_MONTHS
   RENEW_URL: 'https://www.icd.org.il/events-1/bqst-yswry-tysh',
   // כתובת החידוש לפי הכרטיס האחרון של המטיס (eventId → כתובת https). ברירת מחדל: RENEW_URL. אותו דפוס כתובת כמו RENEW_URL (events-1/<slug>); לאמת בדפדפן לפני העלייה לאוויר
   RENEW_URL_BY_EVENT: {
     '9b5e4d48-22b3-4003-b2a3-5a6ceb92963b': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-mshry-1',
-    '8fe82968-fac8-41d5-be67-f69947cdb815': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-hhwbb-1'
+    '8fe82968-fac8-41d5-be67-f69947cdb815': 'https://www.icd.org.il/events-1/krtys-mywhd-lmtys-hhwbb-1',
+    '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5': 'https://www.icd.org.il/events-1/mnwy-snty-plyqzyyt-hwdh-l-tysh'
   },
   APP_URL: 'https://icd-org.github.io/notam-map/members-k38p/requests/',      // דף בקשות הטיסה (הקישור בהודעת הברוכים-הבאים)
-  TRIAL_EVENT_ID: '',           // כרטיס השנתי לניסיון שהסתיים (150 ₪). ריק = עד שייווצר ב-Wix; כשנוצר — להוסיף אותו גם ל-WIX_EVENT_IDS ול-RENEW_URL_BY_EVENT
+  TRIAL_EVENT_ID: '2efd7cdc-03d9-43bf-ba25-0dfac5d5bec5',           // כרטיס המנוי השנתי להודעה על טיסה (150 ₪, נוצר ב-Wix; נמצא גם ב-WIX_EVENT_IDS ו-RENEW_URL_BY_EVENT)
   INVITE_CODE_HOURS: 72,         // תוקף הקוד שבמייל ההזמנה (שעות); קוד שנשלח בהרשמה עצמית נשאר CODE_TTL_MIN
   INVITE_MONTHS: [1, 2, 3],      // משכי הטבה שהמנהל יכול לבחור (חודשים). הספירה מתחילה ברגע ההרשמה בפועל
   INVITE_VALID_DAYS: 30,         // הזמנה שלא נוצלה תוך כך פגה (אפשר לשלוח שוב)
-  NOTICE_BUY_URL: '',            // דף הכרטיס השנתי של ״הודעה על טיסה״ (150 ₪) באתר — לשם מוביל הלחצן באפליקציה, ובו מפנות ההודעות למטיס בהטבה. ריק = הלחצן מוסתר עד שהכרטיס נוצר
+  NOTICE_BUY_URL: 'https://www.icd.org.il/events-1/mnwy-snty-plyqzyyt-hwdh-l-tysh',            // דף הכרטיס השנתי של ״הודעה על טיסה״ (150 ₪) באתר — לשם מוביל הלחצן באפליקציה, ובו מפנות ההודעות למטיס בהטבה. ריק = הלחצן מוסתר
   INVITE_RESEND_SEC: 60,         // הזמנה חוזרת לאותה כתובת — לא לפני שחלפה דקה (מניעת הצפה)
   NOTICE_PER_HOUR: 6,           // הודעות על טיסה לשעה לכל מטיס (CacheService)
   ENDED_NOTICE_DAYS: 14,        // הודעת "התקופה הסתיימה" נשלחת פעם אחת, ובתוך חלון הזה אחרי הסיום (לא למנויים שפקעו מזמן)
@@ -655,7 +659,7 @@ function inviteMail_(inv, code) {
     'הארגון הישראלי לרחפנים פתח לך גישה בהטבה לאפליקציית בקשות טיסה ICD (מסך ״הודעה על טיסה״), למשך ' + monthsWord_(inv.months) + ' מרגע ההרשמה. ההזמנה תקפה עד ' + fmtDate_(inv.exp) + '.', '',
     'הקוד שלך להרשמה: ' + code + ' (תקף ל-' + Math.round(CFG.INVITE_CODE_HOURS / 24) + ' ימים).', '',
     'איך מתחילים:',
-    '1. פותחים את האפליקציה (הכפתור למטה).',
+    '1. פותחים את האפליקציה (הקישור למטה).',
     '2. לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את כתובת המייל הזו.',
     '3. לוחצים ״יש לי כבר קוד מהמייל״ ומקלידים את הקוד שלמעלה. אם הקוד כבר לא תקף — לוחצים ״שלחו לי קוד״ ומקבלים חדש.',
     '4. בוחרים שם משתמש וסיסמה לבחירתכם, ולוחצים ״אישור״ — והאפליקציה נפתחת על טופס ההודעה על טיסה.',
@@ -779,10 +783,15 @@ function appUrl_(u) { return (u && u.noreq) ? noticeAppUrl_() : CFG.APP_URL; }
 function daysPhrase_(days) { return days <= 1 ? 'יום אחד' : days === 2 ? 'יומיים' : days + ' ימים'; }
 function pilotHello_(u) { var first = String(u && u.displayName || '').trim(); return first ? 'שלום ' + first + ',' : 'שלום,'; }
 function pilotMail_(u, subject, lines, btnLabel, btnUrl) {
-  var url = safeHttpsUrl_(btnUrl), head = lines.join('\n');
-  var button = url ? '<div style="text-align:right;margin:12px 0"><a href="' + escapeHtml_(url) + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></div>' : '<br>';
+  var url = safeHttpsUrl_(btnUrl), head = lines.join('\n'), site = safeHttpsUrl_(CFG.SITE_URL), logo = safeHttpsUrl_(CFG.LOGO_URL);
+  var img = logo ? '<img src="' + escapeHtml_(logo) + '" alt="הארגון הישראלי לרחפנים" width="150" height="72" style="display:block;border:0;width:150px;height:auto">' : '';
+  var top = img ? '<div style="text-align:right;margin:0 0 16px">' + (site ? '<a href="' + escapeHtml_(site) + '" target="_blank" rel="noopener noreferrer">' + img + '</a>' : img) + '</div>' : '';
+  // כפתור + קישור גלוי מתחתיו: ספק שמסיר רקע (כפתור לבן על לבן) משאיר קישור כחול קריא, כך שהקישור נראה בכל מכשיר ובכל תוכנת דואר
+  var ue = escapeHtml_(url);
+  var button = url ? '<table role="presentation" cellpadding="0" cellspacing="0" border="0" align="right" style="margin:12px 0"><tr><td bgcolor="#0b5cad" style="background-color:#0b5cad;border-radius:6px"><a href="' + ue + '" target="_blank" rel="noopener noreferrer" style="display:inline-block;padding:10px 22px;background-color:#0b5cad;color:#ffffff;text-decoration:none;border-radius:6px;font-weight:bold">' + escapeHtml_(btnLabel) + '</a></td></tr></table><div style="clear:both"></div>'
+    + '<div style="text-align:right;font-size:13px;margin:4px 0 12px">' + escapeHtml_(btnLabel) + ': <a href="' + ue + '" target="_blank" rel="noopener noreferrer" style="color:#0b5cad;text-decoration:underline">' + ue + '</a></div>' : '<br>';
   return { to: u.email, name: CFG.SENDER_NAME, replyTo: normEmail_(CFG.SUPPORT_EMAIL) || orgAddr_() || '', subject: subject,      // מייל למטיס: כתובת התמיכה הציבורית, לא כתובת המשרד
-    body: head + (url ? '\n\n' + btnLabel + ': ' + url : ''), htmlBody: rtlWrap_(htmlLines_(head) + button) };
+    body: head + (url ? '\n\n' + btnLabel + ': ' + url : '') + (site ? '\n\nהארגון הישראלי לרחפנים: ' + site : ''), htmlBody: rtlWrap_(top + htmlLines_(head) + button) };
 }
 /* ---------- הודעה על טיסה: סיכום במייל ---------- */
 // NOTICE_MODE (Script Property): off = כבוי (ברירת מחדל) | office = שלב ניסיון: המייל נשלח למשרד הארגון בלבד | live = למטיס, עם עותק סמוי למשרד
