@@ -940,7 +940,7 @@ function dailyCheck() {
             MailApp.sendEmail({ to: em.to, subject: em.subject, body: em.body, htmlBody: em.htmlBody, name: em.name, replyTo: em.replyTo });
           } else {
             var m = subscriptionMail_(u, job.name, days, u.until);
-            MailApp.sendEmail({ to: u.email, subject: m.subject, body: m.body, name: CFG.SENDER_NAME, replyTo: normEmail_(CFG.SUPPORT_EMAIL) || orgA || '' });
+            MailApp.sendEmail({ to: u.email, subject: m.subject, body: m.body, name: CFG.SENDER_NAME, replyTo: (u.noreq ? normEmail_(CFG.SUPPORT_EMAIL) : '') || orgA || '' });      // חשבון של הודעה על טיסה בלבד: התמיכה הציבורית; חשבון בקשות הטיסה — כתובת הארגון, כמו תמיד
           }
           rem[step] = now; if (step === 'd3') rem.d30 = rem.d30 || now;
           u.reminded = rem; changed = true; stat.reminded++;

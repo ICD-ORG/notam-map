@@ -788,3 +788,12 @@ test("הזמנות שפגו ולא נוצלו נמחקות בריצה היומי
   assert.equal(propKeys(env, "I:").length, 1, "רק הטרייה נשארה"); assert.equal(propKeys(env, "R:").length, 1);
   assert.equal(env.call({ action: "listInvites", token: tk }).invites.length, 1);
 });
+
+test("כתובת התשובה במייל התזכורת: חשבון בקשות הטיסה — כתובת הארגון כמו תמיד; חשבון של הודעה על טיסה בלבד — התמיכה הציבורית", () => {
+  const a = setup().env; order(a, { eventId: EV.main, created: iso(a.now() - 340 * DAY) }); assert.ok(register(a).ok);
+  setRec(a, u => { u.until = a.now() + 20 * DAY; }); assert.equal(a.run("dailyCheck").reminded, 1);
+  assert.equal(a.mails[a.mails.length - 1].replyTo, run(a, "orgAddr_()"), "חשבון בקשות טיסה: כתובת הארגון");
+  const b = setup().env; order(b, { eventId: EV.comm, created: iso(b.now() - 340 * DAY) }); assert.ok(register(b).ok);
+  setRec(b, u => { u.nu = u.until = b.now() + 20 * DAY; }); assert.equal(b.run("dailyCheck").reminded, 1);
+  assert.equal(b.mails[b.mails.length - 1].replyTo, run(b, "normEmail_(CFG.SUPPORT_EMAIL)"), "הודעה על טיסה בלבד: התמיכה");
+});
