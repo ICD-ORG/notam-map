@@ -19,7 +19,7 @@
     ticket_expired: "הכרטיס ישן מדי (מעבר לתקופת המנוי) — יש לרכוש כרטיס חדש.", not_configured: "ההרשמה עדיין לא הופעלה במערכת. יש לפנות למשרד הארגון.", wix_down: "לא ניתן לאמת כרגע את הכרטיס מול האתר — נסו שוב בעוד כמה דקות.", bad_date: "תאריך לא תקין (YYYY-MM-DD).", bad_name: "שם התיקייה אינו תקין.", bad_rid: "מזהה הבקשה אינו תקין — רעננו את הדף.", not_ready: "הבקשה לא נשמרה בשרת כמוכנה לשליחה — יש להשלים את הבדיקות ולשמור שוב בדרייב.", mode_changed: "מצב השליחה בשרת השתנה.", server: "שגיאת שרת.", bad_request: "בקשה לא תקינה.", bad_org: "סוג החשבון אינו תקין.", is_admin: "חשבון מנהל הוא תמיד חשבון ארגוני — לא ניתן לשנות את הסוג שלו.", bad_adv: "ערך התצוגה המתקדמת אינו תקין.", is_admin_adv: "חשבון מנהל תמיד רואה את התצוגה המתקדמת — לא ניתן לשנות אותה.", bad_action: "פעולה לא מוכרת.",
     service_off: "השירות הופסק על ידי הארגון. לפרטים פנו לתמיכה.", no_requests_access: "לחשבון הזה אין גישה למערכת בקשות הטיסה.", bad_service: "שירות לא מוכר.", bad_on: "פעולה לא תקינה.",
     notice_off: "שירות ההודעה על טיסה אינו פעיל כרגע.", no_notice_access: "אין לחשבון הזה גישה להודעה על טיסה.", no_email: "אין כתובת מייל בחשבון, ולכן אי אפשר לשלוח סיכום. יש לפנות לתמיכה.", bad_notice: "פרטי ההודעה אינם תקינים.",
-    need_date: "יש לבחור תאריך סיום.", trial_needs_date: "מטיס בניסיון חייב תאריך סיום.", bad_email: "כתובת מייל לא תקינה.", email_exists: "כתובת המייל כבר שייכת לחשבון אחר.", bad_phone: "מספר טלפון לא תקין.",
+    need_date: "יש לבחור תאריך סיום.", date_past: "תאריך הסיום חייב להיות בעתיד.", date_far: "תאריך הסיום רחוק מדי.", too_soon: "נשלחה הזמנה לכתובת הזו הרגע — נסו שוב בעוד דקה.", mail_failed: "המייל לא נשלח. נסו שוב.", no_invite: "ההזמנה כבר לא קיימת.", trial_needs_date: "מטיס בניסיון חייב תאריך סיום.", bad_email: "כתובת מייל לא תקינה.", email_exists: "כתובת המייל כבר שייכת לחשבון אחר.", bad_phone: "מספר טלפון לא תקין.",
   };
   // הודעות שמפנות לפעולה של מנהל (שמירה בדרייב, README, שרת) מוצגות רק למנהל; למטיס רגיל — ניסוח ניטרלי שמפנה לתמיכה
   const ERR_PILOT = {
@@ -203,7 +203,7 @@
       '<p class="small">' + (NOTICE_APP ? "האפליקציה מיועדת למטיסים שרכשו באתר הארגון כרטיס מפעיל אווירי." : "לבקשות טיסה נכנסים מטיסים מסחריים (מפעילים אוויריים) שרכשו באתר הארגון את הכרטיס ״בקשת אישורי טיסה״.") + renewLink() + '<br>הקלידו את המייל שבו רכשתם את הכרטיס — נשלח אליו קוד אימות. אחרי האימות בוחרים שם משתמש וסיסמה משלכם.</p>' +
       (memberRule() ? '<p class="small" id="rgMember"><b>האירוע לחברי האתר בלבד:</b> הכרטיס מזכה בהרשמה רק אם נרכש כשאתם מחוברים כחברים רשומים באתר הארגון. כרטיס שנרכש כאורח, בלי חשבון חבר, אינו מאפשר הרשמה — הירשמו כחברים באתר, התחברו אליו, ורק אז רכשו את הכרטיס.</p>' : "") +
       '<label class="f"><b>מייל הרכישה</b><input id="rgEmail" type="email" autocomplete="email" dir="ltr" value="' + esc(email || "") + '"></label>' +
-      '<button type="button" id="rgSend">שלחו לי קוד</button><div class="small" id="rgInfo" role="status"></div>' +
+      '<button type="button" id="rgSend">שלחו לי קוד</button> <button type="button" class="linkBtn" id="rgHave">יש לי כבר קוד מהמייל</button><div class="small" id="rgInfo" role="status"></div>' +
       '<div id="rgStep2" style="display:none"><label class="f"><b>קוד מהמייל (6 ספרות)</b><input id="rgCode" inputmode="numeric" autocomplete="one-time-code" dir="ltr" maxlength="8"></label>' +
       '<label class="f"><b>שם משתמש</b><input id="rgUser" type="text" autocomplete="username" dir="ltr"></label>' +
       '<label class="f"><b>סיסמה (לפחות 10 תווים)</b><input id="rgPass" type="password" autocomplete="new-password" dir="ltr"></label>' +
@@ -211,6 +211,12 @@
       '<button class="primary" id="rgGo" type="submit">אישור</button></div>' +
       '<div class="err" id="rgErr"></div><button type="button" class="linkBtn" id="rgBack">חזרה לכניסה</button>' + supportLine() + BACK_MAP + '</form>';
     $("rgBack").onclick = () => showCover();
+    // קוד שכבר קיבלו במייל (למשל הזמנה מהארגון): אותו מסך, בלי לשלוח קוד חדש (קוד חדש מבטל את הקודם)
+    $("rgHave").onclick = () => {
+      $("rgErr").textContent = "";
+      if (!$("rgEmail").value.trim()) { $("rgErr").textContent = "יש להקליד קודם את כתובת המייל שאליה נשלח הקוד."; $("rgEmail").focus(); return; }
+      $("rgInfo").textContent = "הקלידו את הקוד שקיבלתם במייל, ובחרו שם משתמש וסיסמה."; $("rgStep2").style.display = "block"; $("rgCode").focus();
+    };
     $("rgSend").onclick = async () => {
       $("rgErr").textContent = ""; $("rgInfo").textContent = "";
       const btn = $("rgSend"); btn.disabled = true;
@@ -346,7 +352,7 @@
     const m = modal('<h2>ניהול משתמשים</h2><div id="admBody">טוען…</div>');
     let filter = "", kindFilter = "";   // kindFilter: "" = הכול, "org" = הארגון, "pilot" = מטיסים (סינון בלקוח, על הבקשות שנטענו)
     const draw = async () => {
-      const [r, rq] = await Promise.all([call("listUsers"), call("listRequests", { user: filter || undefined, kind: kindFilter || undefined, limit: 100 })]);
+      const [r, rq, ri] = await Promise.all([call("listUsers"), call("listRequests", { user: filter || undefined, kind: kindFilter || undefined, limit: 100 }), call("listInvites")]);
       const body = $("admBody"); if (!body) return;
       if (!r.ok) { body.innerHTML = '<div class="err">' + esc(msg(r)) + "</div>"; return; }
       A.mailMode = r.mailMode || A.mailMode;
@@ -416,6 +422,9 @@
         (hasSvc ? '<div id="svcBox"><h3 style="margin:14px 0 6px">שירותים לכל מטיס</h3><div class="small">כל שירות נשלט בנפרד. הפסקה אינה חסימה: המטיס נשאר רשום והשירות השני שלו ממשיך. הפעלה אחרי הפסקה מחזירה את השירות. מפת הנוט״מים נשלטת באתר הארגון (Wix).</div>' +
           '<table class="svcTbl" id="svcTbl"><tr><th>משתמש</th><th>בקשות טיסה</th><th>הודעה על טיסה</th></tr>' +
           r.users.filter(u => u.role !== "admin").map(u => '<tr><td dir="ltr">' + esc(u.user) + '</td><td>' + svcCell(u, "requests") + '</td><td>' + svcCell(u, "notice") + '</td></tr>').join("") + "</table>" +
+          '<h3 style="margin:14px 0 6px">הזמנת מטיס להודעה על טיסה</h3><div class="small">המטיס מקבל מייל עם קוד והוראות, פותח את האפליקציה ובוחר בעצמו שם משתמש וסיסמה — בדיוק כמו מטיס שרכש כרטיס. הגישה להודעה על טיסה נפתחת עד התאריך שתבחרו. לשליחת קוד לנרשם מאפליקציית הצוות — ראו ההסבר ב-README.</div>' +
+          '<form id="invForm" class="row"><input id="ivE" type="email" placeholder="מייל המטיס" dir="ltr" autocomplete="off" style="flex:1 1 200px"><input id="ivN" type="text" placeholder="שם (לברכה)" autocomplete="off" style="flex:1 1 120px"><input id="ivT" type="tel" placeholder="טלפון לוואטסאפ (לא חובה)" dir="ltr" autocomplete="off" style="flex:1 1 150px"><label class="small">עד תאריך <input id="ivD" type="date" dir="ltr"></label><button type="submit">שלח הזמנה וקוד</button></form><div id="ivErr" class="err small" role="alert"></div><div id="ivOk" class="small" role="status"></div>' +
+          (ri && ri.ok && ri.invites.length ? '<table class="svcTbl" id="invTbl"><tr><th>מייל</th><th>שם</th><th>עד תאריך</th><th>נשלח</th><th>פעולות</th></tr>' + ri.invites.map(i => '<tr><td dir="ltr">' + esc(i.email) + '</td><td>' + esc(i.name || "—") + '</td><td>' + esc(fmtD(i.until)) + '</td><td>' + esc(fmt(i.sentAt)) + (i.by ? ' <span class="small">(' + esc(i.by) + ")</span>" : "") + '</td><td class="acts"><button type="button" data-ivre="' + esc(i.email) + '">שלח קוד שוב</button> <button type="button" data-ivdel="' + esc(i.email) + '">בטל הזמנה</button></td></tr>').join("") + "</table>" : '<div class="small" id="invNone">אין הזמנות פתוחות (מי שנרשם — עבר לרשימת המשתמשים).</div>') +
           '<h3 style="margin:14px 0 6px">הוספת מטיס בניסיון</h3><div class="small">גישה להודעה על טיסה בלבד, עד התאריך שתבחרו. אחרי התאריך הגישה נסגרת ונשלחת הודעת סיום עם קישור לחידוש.</div>' +
           '<form id="trialForm" class="row"><input id="trU" type="text" placeholder="שם משתמש (באנגלית)" dir="ltr" autocomplete="off" style="flex:1 1 150px"><input id="trP" type="password" placeholder="סיסמה (10+ תווים)" dir="ltr" autocomplete="new-password" style="flex:1 1 150px"><input id="trN" type="text" placeholder="שם לברכה" autocomplete="off" style="flex:1 1 120px"><input id="trE" type="email" placeholder="מייל" dir="ltr" autocomplete="off" style="flex:1 1 180px"><input id="trT" type="tel" placeholder="טלפון לוואטסאפ" dir="ltr" autocomplete="off" style="flex:1 1 140px"><label class="small">עד תאריך <input id="trD" type="date" dir="ltr"></label><button type="submit">הוסף לניסיון</button></form><div id="trErr" class="err small" role="alert"></div></div>' : "") +
         '<h3 style="margin:14px 0 6px">יומן בקשות' + (filter ? ' של <span dir="ltr">' + esc(filter) + '</span> <a href="#" id="admAll">(הצג את כולם)</a>' : " — כל המשתמשים") + '</h3>' +
@@ -450,6 +459,22 @@
         if (!on) { if (!confirm("להפסיק את " + name + " ל-" + who + "? המטיס לא נחסם, והשירות השני שלו ממשיך. אפשר להחזיר בכל רגע.")) return; }
         else if (b.dataset.need !== "0") { const v = prompt("עד איזה תאריך להפעיל את " + name + " ל-" + who + "? (YYYY-MM-DD)", ""); if (v === null) return; until = v.trim(); }
         const rr = await call("setService", Object.assign({ target: who, service: k, on: on }, until ? { until: until } : {})); rr.ok ? draw() : fail(rr);
+      });
+      if ($("invForm")) $("invForm").onsubmit = async ev => {
+        ev.preventDefault(); $("ivErr").textContent = ""; $("ivOk").textContent = "";
+        const email = $("ivE").value.trim(), btn = ev.submitter || $("invForm").querySelector("button[type=submit]"); if (btn) btn.disabled = true;
+        try {
+          const rr = await call("inviteUser", { email, name: $("ivN").value.trim(), phone: $("ivT").value.trim(), until: $("ivD").value });
+          if (rr.ok) { await draw(); const ok = $("ivOk"); if (ok) ok.textContent = "נשלח מייל עם קוד אל " + email + "."; } else fail(rr, "ivErr");
+        } finally { if (btn) btn.disabled = false; }
+      };
+      body.querySelectorAll("[data-ivre]").forEach(b => b.onclick = async () => {
+        const rr = await call("resendInvite", { email: b.dataset.ivre });
+        if (rr.ok) { await draw(); const ok = $("ivOk"); if (ok) ok.textContent = "נשלח קוד חדש אל " + b.dataset.ivre + "."; } else fail(rr, "ivErr");
+      });
+      body.querySelectorAll("[data-ivdel]").forEach(b => b.onclick = async () => {
+        if (!confirm("לבטל את ההזמנה של " + b.dataset.ivdel + "? הקוד שנשלח אליו יפסיק לעבוד.")) return;
+        const rr = await call("cancelInvite", { email: b.dataset.ivdel }); rr.ok ? draw() : fail(rr, "ivErr");
       });
       if ($("trialForm")) $("trialForm").onsubmit = async ev => {
         ev.preventDefault(); $("trErr").textContent = "";

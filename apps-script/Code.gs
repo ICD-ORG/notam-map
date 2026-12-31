@@ -127,6 +127,9 @@ var CFG = {
   },
   APP_URL: 'https://icd-org.github.io/notam-map/members-k38p/requests/',      // דף בקשות הטיסה (הקישור בהודעת הברוכים-הבאים)
   TRIAL_EVENT_ID: '',           // כרטיס השנתי לניסיון שהסתיים (150 ₪). ריק = עד שייווצר ב-Wix; כשנוצר — להוסיף אותו גם ל-WIX_EVENT_IDS ול-RENEW_URL_BY_EVENT
+  INVITE_CODE_HOURS: 72,         // תוקף הקוד שבמייל ההזמנה (שעות); קוד שנשלח בהרשמה עצמית נשאר CODE_TTL_MIN
+  INVITE_MAX_DAYS: 800,          // הזמנה אינה פותחת גישה ליותר מהמספר הזה של ימים מהיום
+  INVITE_RESEND_SEC: 60,         // הזמנה חוזרת לאותה כתובת — לא לפני שחלפה דקה (מניעת הצפה)
   NOTICE_PER_HOUR: 6,           // הודעות על טיסה לשעה לכל מטיס (CacheService)
   ENDED_NOTICE_DAYS: 14,        // הודעת "התקופה הסתיימה" נשלחת פעם אחת, ובתוך חלון הזה אחרי הסיום (לא למנויים שפקעו מזמן)
   // --- וואטסאפ (Meta Cloud API). כבוי כברירת מחדל. ההפעלה: Script Properties — WA_TOKEN, WA_PHONE_ID, WA_MODE ('off' | 'test' | 'live'), WA_TEST_TO (מספר בדיקה, למצב test). המפתח לעולם לא בקוד ולא ביומן.
@@ -618,6 +621,59 @@ function noTicketNoticeMail_(email) {
   return { to: email, name: CFG.SENDER_NAME, replyTo: sup || '', subject: 'לא נמצא כרטיס מפעיל אווירי על הכתובת הזו',
     body: head.join('\n') + '\n\n' + tail, htmlBody: rtlWrap_(htmlLines_(head) + htmlLines_(tail)) };
 }
+/* ---------- הזמנה לשירות: מטיס שהמנהל בוחר (למשל נרשם אצלנו כבר במקום אחר) ---------- */
+// אותו מסלול כמו הרשמה עצמית: מייל עם קוד ← פותחים את האפליקציה ← קוד + שם משתמש וסיסמה (שהמטיס בוחר בעצמו) ← טופס ״הודעה על טיסה״.
+// ההבדל היחיד: הזכאות באה מהזמנה (רשומה I:) ולא מכרטיס ב-Wix. ההזמנה פותחת גישה להודעה על טיסה בלבד, עד התאריך שהמנהל קבע.
+function inviteKey_(email) { return 'I:' + sha256Hex_(email).slice(0, 30); }
+function readInvite_(email) { return readJsonProp_(inviteKey_(email)); }
+function activeInvite_(email, t) { var i = readInvite_(email); return (i && Number(i.until) > t) ? i : null; }
+function invites_() {
+  var all = props_().getProperties(), out = [];
+  for (var k in all) if (k.indexOf('I:') === 0) { try { var o = JSON.parse(all[k]); if (o && o.email) out.push(o); } catch (e) { /* מדלגים על רשומה פגומה */ } }
+  return out;
+}
+function inviteMail_(inv, code) {
+  var lines = ['שלום' + (inv.name ? ' ' + inv.name : '') + ',', '',
+    'הארגון הישראלי לרחפנים פתח לך גישה לאפליקציית בקשות טיסה ICD (מסך ״הודעה על טיסה״), בתוקף עד ' + fmtDate_(inv.until) + '.', '',
+    'הקוד שלך להרשמה: ' + code + ' (תקף ל-' + Math.round(CFG.INVITE_CODE_HOURS / 24) + ' ימים).', '',
+    'איך מתחילים:',
+    '1. פותחים את האפליקציה (הכפתור למטה).',
+    '2. לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את כתובת המייל הזו.',
+    '3. לוחצים ״יש לי כבר קוד מהמייל״ ומקלידים את הקוד שלמעלה. אם הקוד כבר לא תקף — לוחצים ״שלחו לי קוד״ ומקבלים חדש.',
+    '4. בוחרים שם משתמש וסיסמה לבחירתכם, ולוחצים ״אישור״ — והאפליקציה נפתחת על טופס ההודעה על טיסה.',
+    '5. אחרי ההרשמה אפשר להוסיף את האפליקציה למסך הבית (ההסבר מופיע בתוך האפליקציה).', '',
+    'ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס.'];
+  var sup = normEmail_(CFG.SUPPORT_EMAIL); if (sup) lines.push('', 'לשאלות: ' + sup);
+  return pilotMail_({ email: inv.email }, 'הזמנה לאפליקציית בקשות טיסה ICD — קוד הרשמה: ' + code, lines, 'פתיחת האפליקציה', noticeAppUrl_());
+}
+// יוצר (או מחדש) הזמנה ושולח את המייל עם הקוד. by = מי הזמין (שם מנהל / מערכת הצוות)
+function inviteCore_(r, by) {
+  var t = now_(), em = normEmail_(r.email);
+  if (!em) return { ok: false, error: 'bad_email' };
+  var ut = parseUntil_(r.until);
+  if (!ut) return { ok: false, error: r.until ? 'bad_date' : 'need_date' };
+  if (ut <= t) return { ok: false, error: 'date_past' };
+  if (ut > t + CFG.INVITE_MAX_DAYS * 86400000) return { ok: false, error: 'date_far' };
+  if (emailUser_(em)) return { ok: false, error: 'email_exists' };      // כבר יש חשבון על המייל הזה: משנים לו תוקף/שירות במסך המנהל, לא מזמינים שוב
+  var ph = '';
+  if (r.phone != null && String(r.phone).trim() !== '') { ph = waPhone_(r.phone); if (!ph) return { ok: false, error: 'bad_phone' }; }
+  var name = (r.name != null) ? String(r.name).replace(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/g, ' ').trim().slice(0, 40) : '';
+  var ik = inviteKey_(em), prevInvRaw = props_().getProperty(ik), prevInv = readJsonProp_(ik);
+  if (prevInv && t - (Number(prevInv.sentAt) || 0) < CFG.INVITE_RESEND_SEC * 1000) return { ok: false, error: 'too_soon' };
+  if (!mailQuotaOk_(1, CFG.MAIL_QUOTA_RESERVE)) return quotaErr_();
+  var rk = regKey_(em), prevRegRaw = props_().getProperty(rk);
+  var code = ('000000' + (parseInt(randHex_(8), 16) % 1000000)).slice(-6), salt = randHex_(16);
+  var inv = { email: em, name: name, phone: ph, until: ut, by: String(by || '').slice(0, 60), created: prevInv ? (Number(prevInv.created) || t) : t, sentAt: t };
+  props_().setProperty(rk, JSON.stringify({ h: sha256Hex_(salt + ':' + code), s: salt, exp: t + CFG.INVITE_CODE_HOURS * 3600000, tries: 0, f: 0, fx: 0 }));
+  props_().setProperty(ik, JSON.stringify(inv));
+  try { MailApp.sendEmail(inviteMail_(inv, code)); }
+  catch (err) {
+    Logger.log('invite: שליחת מייל נכשלה — ' + String(err && err.message || err));
+    try { if (prevRegRaw) props_().setProperty(rk, prevRegRaw); else props_().deleteProperty(rk); if (prevInvRaw) props_().setProperty(ik, prevInvRaw); else props_().deleteProperty(ik); } catch (e2) { /* שמרני: ממשיכים */ }
+    return { ok: false, error: 'mail_failed' };
+  }
+  return { ok: true, sent: true, until: ut };
+}
 function subscriptionMail_(u, name, days, until) {
   var m = subscriptionMail0_(u, name, days, until);
   if (u && u.noreq) { var f = function (t) { return String(t).replace(/לבקשות טיסה/g, 'להודעה על טיסה').replace(/בקשות הטיסה/g, 'הודעה על טיסה'); }; m.subject = f(m.subject); m.body = f(m.body); }
@@ -769,7 +825,7 @@ function welcomeNotify_(name, u) {
 function installMode_() { var m = String(props_().getProperty('WELCOME_MAIL') || '').toLowerCase(); return (m === 'office' || m === 'live') ? m : 'off'; }
 function installMail_(u, name, mode) {
   var t = now_(), nm = noticeMode_(), reqOn = hasReq_(u, t), sup = normEmail_(CFG.SUPPORT_EMAIL);
-  var pw = u.source === 'ticket' ? 'הסיסמה היא זו שבחרתם בהרשמה.' : 'את הסיסמה קיבלתם מהארגון בנפרד.';
+  var pw = (u.source === 'ticket' || u.source === 'invite') ? 'הסיסמה היא זו שבחרתם בהרשמה.' : 'את הסיסמה קיבלתם מהארגון בנפרד.';
   var lines = [];
   if (mode === 'office') lines.push('שלב ניסיון: זהו המייל שיישלח למטיס (' + name + '). הוא נשלח למשרד בלבד.', '');
   lines.push(pilotHello_(u), '', 'נפתחה לך גישה לאפליקציית בקשות טיסה ICD של הארגון הישראלי לרחפנים — טופס קצר להודעה על טיסה (בתוקף עד ' + fmtDate_(u.nu) + ').', '',
@@ -1084,6 +1140,36 @@ var ACTIONS = {
     return { ok: true };
   },
 
+  // מנהל: הזמנת מטיס להודעה על טיסה. המטיס מקבל מייל עם קוד, ונרשם בעצמו (שם משתמש וסיסמה שהוא בוחר) — כמו מי שרכש כרטיס
+  inviteUser: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    return inviteCore_(r, a.name);
+  },
+  // אפליקציית הצוות (שרת לשרת): אותה הזמנה, בלי התחברות מנהל — עם מפתח סודי (Script Property בשם TEAM_INVITE_KEY, לפחות 24 תווים). בלי המפתח ב-Script Properties הפעולה כבויה
+  teamInvite: function (r) {
+    var key = String(props_().getProperty('TEAM_INVITE_KEY') || ''), given = String(r.key || '');
+    if (key.length < 24 || !safeEq_(given, key)) return { ok: false, error: 'unauthorized' };
+    var by = 'מערכת הצוות' + (r.by ? ' (' + String(r.by).replace(/[<>\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 40) + ')' : '');
+    return inviteCore_(r, by);
+  },
+  listInvites: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var t = now_();
+    return { ok: true, invites: invites_().filter(function (i) { return Number(i.until) > t; }).sort(function (x, y) { return (y.sentAt || 0) - (x.sentAt || 0); })
+      .map(function (i) { return { email: i.email, name: i.name || '', phone: waMask_(i.phone), until: i.until, created: i.created || null, sentAt: i.sentAt || null, by: i.by || '' }; }) };
+  },
+  cancelInvite: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var em = normEmail_(r.email); if (!em || !readInvite_(em)) return { ok: false, error: 'no_invite' };
+    props_().deleteProperty(inviteKey_(em)); props_().deleteProperty(regKey_(em));      // גם הקוד שנשלח אליו מפסיק לעבוד
+    return { ok: true };
+  },
+  resendInvite: function (r) {
+    var a = admin_(r); if (a.error) return { ok: false, error: a.error };
+    var em = normEmail_(r.email), inv = em ? readInvite_(em) : null; if (!inv) return { ok: false, error: 'no_invite' };
+    return inviteCore_({ email: em, name: inv.name, phone: inv.phone, until: inv.until }, a.name);
+  },
+
   setBlocked: function (r) {
     var a = admin_(r); if (a.error) return { ok: false, error: a.error };
     var u = getUser_(String(r.target || ''));
@@ -1251,8 +1337,9 @@ var ACTIONS = {
     if (regLocked_(prev)) return regOk_();
     // 'noticket' = שאילתת Wix הצליחה (כשל כבר חזר למעלה) ואין כרטיס זכאי ואין חשבון: הודעה מנומסת שמסבירה מה חסר (ראו noTicketMail_). כל ענף שלא נדחה בשקט שולח בדיוק מייל אחד
     var eu = emailUser_(email), fresh = eligibleOrders_(orders), mode = '';
+    var invOk = !(eu && eu.user) && !!activeInvite_(email, t0);       // הזמנה פעילה של המנהל (בלי חשבון): זכאי להירשם גם בלי כרטיס
     if (eu && eu.user) mode = fresh.length ? 'renew' : 'exists';
-    else mode = fresh.length ? 'register' : 'noticket';
+    else mode = (fresh.length || invOk) ? 'register' : 'noticket';
     var mk = mailRecKey_(email), mrec = readJsonProp_(mk), day = dayKey_(), codes = (mrec && mrec.d === day) ? Number(mrec.n) || 0 : 0, lastExists = Number(mrec && mrec.x) || 0;
     var msg, wroteReg = false, ntWrote = false, ntRaw = null;
     try {
@@ -1310,7 +1397,8 @@ var ACTIONS = {
     var orders;
     try { orders = wixPaidOrders_(email); } catch (e) { return { ok: false, error: wixErr_(e) }; }
     var eu = emailUser_(email), fresh = eligibleOrders_(orders);
-    if (!fresh.length) { props_().deleteProperty(rk); return { ok: false, error: 'no_ticket' }; }
+    var inv0 = (eu && eu.user) ? null : activeInvite_(email, now_());     // הזמנה פעילה של המנהל (רק לכתובת שעדיין בלי חשבון)
+    if (!fresh.length && !inv0) { props_().deleteProperty(rk); return { ok: false, error: 'no_ticket' }; }
     var t = now_();
     if (eu && eu.user) {                                              // חידוש
       var u = eu.user, reqF = fresh.filter(function (o) { return o.scope !== 'notice'; }), noteF = fresh.filter(function (o) { return o.scope === 'notice'; });
@@ -1331,6 +1419,17 @@ var ACTIONS = {
     if (!validName_(name)) return { ok: false, error: 'bad_user' };
     if (!validPass_(pass)) return { ok: false, error: 'weak_pass' };
     if (getUser_(name)) return { ok: false, error: 'exists' };
+    if (!fresh.length) {                       // הזמנה של המנהל (אין כרטיס): חשבון להודעה על טיסה בלבד, עד תאריך ההזמנה; שם המשתמש והסיסמה — שהמטיס בחר
+      var si = randHex_(24), ni = { role: 'user', org: false, blocked: false, tv: t, salt: si, hash: hashPass_(si, pass), created: t, changed: t, source: 'invite', email: email, displayName: inv0.name || '', until: inv0.until, nu: inv0.until, noreq: true, orders: [], reminded: {}, lastLogin: t };
+      if (inv0.phone) ni.phone = inv0.phone;
+      if (CFG.TRIAL_EVENT_ID) ni.ev = CFG.TRIAL_EVENT_ID;
+      putUser_(name, ni);
+      props_().setProperty(emailKey_(email), name);
+      props_().deleteProperty(inviteKey_(email)); props_().deleteProperty(rk);
+      welcomeNotify_(name, ni);
+      installNotify_(name, ni);
+      return loginOk_(name, ni);
+    }
     var reqN = fresh.filter(function (o) { return o.scope !== 'notice'; }), noteN = fresh.filter(function (o) { return o.scope === 'notice'; });
     var untilR = reqN.length ? applyOrders_(0, reqN) : 0, untilN = noteN.length ? applyOrders_(0, noteN) : 0, until = reqN.length ? untilR : untilN;
     if ((reqN.length && untilR <= t) || (noteN.length && untilN <= t)) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
@@ -1341,7 +1440,7 @@ var ACTIONS = {
     putUser_(name, nu2);
     props_().setProperty(emailKey_(email), name);
     fresh.forEach(function (o) { props_().setProperty(orderKey_(o.orderNumber), name); });
-    props_().deleteProperty(rk);
+    props_().deleteProperty(rk); props_().deleteProperty(inviteKey_(email));      // נרשם בכרטיס: גם הזמנה שהייתה לכתובת הזו הסתיימה
     welcomeNotify_(name, nu2);
     installNotify_(name, nu2);
     return loginOk_(name, nu2);
