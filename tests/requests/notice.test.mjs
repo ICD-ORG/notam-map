@@ -137,7 +137,7 @@ test("enabled: מפתח חסר = פעיל, false = כבוי", () => { assert.equ
 /* ===== חיבורים בדף ===== */
 test("wiring: index.html טוען notice.js ו-noticeui.js (?v=1) אחרי core/recheck ולפני ui.js; ui.js מחבר את החלון (hook) לניתוח ולהודעות; config.json features.notice בוליאני; הכפתור והכיסוי ב-auth.js", () => {
   const html = fs.readFileSync(path.join(ROOT, "members-k38p/requests/index.html"), "utf8"), srcs = [...html.matchAll(/<script\s+src="([^"]+)"/g)].map(m => m[1]), at = n => srcs.findIndex(s => s.startsWith("js/" + n + ".js"));
-  assert.ok(srcs.includes("js/notice.js?v=1") && srcs.includes("js/noticeui.js?v=1"), "תגי הסקריפט");
+  assert.ok(srcs.includes("js/notice.js?v=1") && srcs.includes("js/noticeui.js?v=2"), "תגי הסקריפט");
   assert.ok(at("core") < at("notice") && at("recheck") < at("notice") && at("recheckui") < at("noticeui") && at("notice") < at("noticeui") && at("noticeui") < at("ui"), "סדר הטעינה");
   const ui = fs.readFileSync(JS("ui.js"), "utf8");
   assert.ok(/window\.ReqNoticeUI\.hook\(\{ analyze: recheckAnalyze, advise: noticeAdvise, busy: myreqBusy \}\)/.test(ui), "hook ב-ui.js");

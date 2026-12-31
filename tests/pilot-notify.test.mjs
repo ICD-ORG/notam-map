@@ -268,7 +268,10 @@ test("ברוכים הבאים: אחרי הרשמה (וגם חידוש) יוצא 
   assert.equal(env.wa.calls.length, 1); const b = env.wa.calls[0].body;
   assert.equal(b.template.name, "icd_pilot_welcome"); assert.equal(b.to, "972501234567");
   const p = b.template.components[0].parameters.map(x => x.text);
-  assert.equal(p.length, 4); assert.equal(p[0], "דנה"); assert.equal(p[1], "אפליקציית ״הודעה על טיסה״"); assert.match(p[2], /^\d{2}\.\d{2}\.\d{4}$/); assert.ok(p[3].startsWith("https://"));
+  assert.equal(p.length, 4); assert.equal(p[0], "דנה"); assert.equal(p[1], "אפליקציית ״הודעה על טיסה״"); assert.match(p[2], /^\d{2}\.\d{2}\.\d{4}$/);
+  assert.equal(p[3], run(env, "CFG.APP_URL") + "?app=notice", "מטיס בלי מערכת בקשות הטיסה מקבל קישור לאפליקציה הנפרדת (הטופס בלבד)");
+  const eq = setup().env; waOn(eq); order(eq, { eventId: EV.main, tickets: ticketWithPhone("050-1234567") }); assert.ok(register(eq).ok);
+  const pq = eq.wa.calls[0].body.template.components[0].parameters.map(x => x.text); assert.equal(pq[1], "מערכת בקשות הטיסה"); assert.equal(pq[3], run(eq, "CFG.APP_URL"), "מי שיש לו בקשות טיסה — הקישור למערכת");
   order(env, { eventId: EV.pub, created: iso(env.now()) }); assert.ok(env.call({ action: "regStart", email: MAIL }).ok);
   assert.ok(env.call({ action: "regFinish", email: MAIL, code: codeOf(env) }).renewed); assert.equal(env.wa.calls.length, 2, "גם חידוש");
   const e2 = setup().env; waOn(e2); e2.wa.code = 500; order(e2, { tickets: ticketWithPhone("050-1234567") }); assert.ok(register(e2).ok, "כשל וואטסאפ לא מכשיל הרשמה");
@@ -415,4 +418,92 @@ test("הודעה על טיסה: ניסיון (הטבה) שנסגר — אחרי 
   assert.ok(fn(env, l.token).ok); assert.equal(env.mails[0].to, "trial@example.com");
   env.advance(5 * DAY); assert.notEqual(fn(env, l.token).ok, true, "האסימון הקיים אינו עובד אחרי הסיום");
   assert.equal(env.call({ action: "login", user: "trial.pilot", pass: "trial-pass-12345" }).error, "sub_expired");
+});
+
+/* ===== מייל התקנה והוראות (WELCOME_MAIL) ===== */
+const SUPPORT = env => run(env, "normEmail_(CFG.SUPPORT_EMAIL)");
+const installMails = env => env.mails.filter(m => /אפליקציית בקשות טיסה ICD/.test(m.subject));
+const trialAdd = (env, token, over) => env.call({ action: "addUser", token, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until: new Date(env.now() + 30 * DAY).toISOString().slice(0, 10), email: "trial@example.com", displayName: "דנה", ...over });
+
+test("מייל התקנה: כבוי כברירת מחדל; וגם כשהוא דלוק — בלי שירות זמין (הודעה על טיסה כבויה) אין מה לשלוח", () => {
+  const { env, token } = setup();
+  assert.equal(run(env, "installMode_()"), "off"); assert.ok(trialAdd(env, token).ok);
+  assert.equal(env.mails.length, 0, "ברירת מחדל: לא נשלח כלום");
+  env.props.WELCOME_MAIL = "bogus"; assert.equal(run(env, "installMode_()"), "off", "ערך לא מוכר = כבוי");
+  env.props.WELCOME_MAIL = "live"; assert.ok(trialAdd(env, token, { newUser: "trial.two", email: "two@example.com" }).ok);
+  assert.equal(env.mails.length, 0, "מטיס בניסיון כשההודעה על טיסה כבויה בשרת: אין לו שירות זמין, ולכן אין מייל");
+  assert.equal(rec(env, "trial.two").imAt, undefined);
+});
+
+test("מייל התקנה, שלב ניסיון (office): נשלח למשרד בלבד — לא למטיס; עם שלבי התקנה לאייפון ולאנדרואיד, שם משתמש, ובלי הסיסמה", () => {
+  const { env, token } = setup(); env.props.WELCOME_MAIL = "office"; env.props.NOTICE_MODE = "live";
+  assert.ok(trialAdd(env, token).ok);
+  const ms = installMails(env); assert.equal(ms.length, 1, JSON.stringify(env.mails.map(m => m.subject))); const m = ms[0];
+  assert.equal(m.to, orgOf(env)); assert.ok(!m.bcc && !m.cc); assert.ok(!JSON.stringify(m).includes("trial@example.com"), "המטיס לא בנמענים");
+  assert.match(m.subject, /^\[שלב ניסיון — למשרד בלבד\] הגישה שלך נפתחה — אפליקציית בקשות טיסה ICD$/);
+  assert.match(m.body, /שלב ניסיון: זהו המייל שיישלח למטיס \(trial\.pilot\)\. הוא נשלח למשרד בלבד\./);
+  for (const re of [/שלום דנה/, /אפליקציית בקשות טיסה ICD/, /באייפון:/, /Safari/, /באנדרואיד:/, /Chrome/, /"הוספה למסך הבית"/, /"התקנת אפליקציה"/, /אייקון בשם ״בקשות ICD״/, /שם משתמש: trial\.pilot\. את הסיסמה קיבלתם מהארגון בנפרד\./,
+    /טופס קצר להודעה על טיסה \(בתוקף עד \d{1,2}\.\d{1,2}\.\d{4}\)/, /ממלאים את פרטי הטיסה: תאריך, שעות, מיקום/, /"בדיקה ושליחת סיכום"/, /הבדיקה נעשית אוטומטית/, /נשלח אליכם במייל, ועותק ממנו נשלח לארגון/, /צוות הארגון עובר על ההודעה/,
+    /ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס\./, /צוות הארגון הישראלי לרחפנים/]) assert.match(m.body, re);
+  assert.ok(!m.body.replace(run(env, "noticeAppUrl_()"), "").includes(run(env, "CFG.APP_URL")), "חשבון בלי בקשות טיסה: הקישור היחיד הוא לאפליקציה הנפרדת (?app=notice), לא למערכת בקשות הטיסה");
+  assert.ok(!/מערכת בקשות הטיסה המלאה|המפה/.test(m.body), "בלי מערכת בקשות הטיסה והמפה");
+  assert.ok(!m.body.includes("trial-pass-12345") && !m.htmlBody.includes("trial-pass-12345"), "הסיסמה לא במייל");
+  assert.ok(!/אושר|מותר|אין איסור|מאושר/.test(m.body), "בלי ניסוח של אישור");
+  assert.equal(m.replyTo, SUPPORT(env)); assert.ok(m.body.includes("לשאלות: " + SUPPORT(env)));
+  assert.ok(m.htmlBody.includes('href="' + run(env, "noticeAppUrl_()") + '"') && m.body.includes("פתיחת האפליקציה: " + run(env, "noticeAppUrl_()")) && /\?app=notice$/m.test(m.body.split("פתיחת האפליקציה: ")[1].split("\n")[0]), "כפתור וקישור לאפליקציה הנפרדת");
+  assert.ok(!m.body.includes(orgOf(env)) && !m.htmlBody.includes(orgOf(env)), "כתובת המשרד לא בגוף");
+  assert.equal(rec(env, "trial.pilot").imAt, undefined, "בשלב ניסיון לא נרשם כנשלח למטיס");
+  env.props.NOTICE_MODE = "office"; env.mails.length = 0; assert.ok(trialAdd(env, token, { newUser: "trial.two", email: "two@example.com" }).ok);
+  assert.match(installMails(env)[0].body, /הסיכום מוצג על המסך ונשלח לארגון\./); assert.ok(!/נשלח אליכם במייל/.test(installMails(env)[0].body), "הנוסח מותאם למצב: בשלב ניסיון המטיס לא מקבל מייל");
+});
+
+test("מייל התקנה, חי: הרשמה בכרטיס מפעיל — למטיס, עם הסיסמה ״שבחרתם בהרשמה״, בלי BCC ובלי כתובת המשרד; הרשמה לבקשות טיסה בלבד — בלי מייל התקנה", () => {
+  const { env } = setup(); env.props.WELCOME_MAIL = "live"; env.props.NOTICE_MODE = "live";
+  order(env, { eventId: EV.pub }); assert.ok(register(env).ok);
+  const ms = installMails(env); assert.equal(ms.length, 1); const m = ms[0];
+  assert.equal(m.to, MAIL); assert.ok(!m.bcc && !m.cc); assert.equal(m.replyTo, SUPPORT(env)); assert.ok(!/^\[שלב ניסיון/.test(m.subject));
+  assert.match(m.body, /הסיסמה היא זו שבחרתם בהרשמה\./); assert.ok(!m.body.includes("dana-pass-1234") && !m.htmlBody.includes("dana-pass-1234"));
+  assert.ok(!m.body.includes(orgOf(env)) && !m.htmlBody.includes(orgOf(env)));
+  assert.ok(m.body.includes(run(env, "noticeAppUrl_()")), "קישור לאפליקציה הנפרדת");
+  assert.ok(rec(env).imAt > 0, "נרשם שנשלח");
+  const e2 = setup().env; e2.props.WELCOME_MAIL = "live"; e2.props.NOTICE_MODE = "live"; order(e2, { eventId: EV.main }); assert.ok(register(e2).ok);
+  assert.equal(installMails(e2).length, 0, "כרטיס בקשות טיסה בלבד: המערכת הרגילה, בלי אפליקציית ההודעה — אין מייל התקנה");
+});
+
+test("מייל התקנה: מנהל מפעיל שירות שלא היה פעיל — נשלח; שירות שכבר פעיל — לא; לחיצה כפולה בתוך 12 שעות — פעם אחת; אחרי 12 שעות — שוב", () => {
+  const { env, token } = setup(); env.props.WELCOME_MAIL = "live"; env.props.NOTICE_MODE = "live";
+  order(env, { eventId: EV.main }); assert.ok(register(env).ok); env.mails.length = 0;
+  const set = (service, on, until) => env.call({ action: "setService", token, target: "dana.pilot", service, on, ...(until ? { until } : {}) });
+  const d = new Date(env.now() + 90 * DAY).toISOString().slice(0, 10);
+  assert.ok(set("requests", true).ok); assert.equal(installMails(env).length, 0, "שירות שכבר פעיל: אין מייל");
+  assert.ok(set("notice", true, d).ok); assert.equal(installMails(env).length, 1, "שירות חדש שהמנהל הפעיל"); assert.match(installMails(env)[0].body, /טופס קצר להודעה על טיסה \(בתוקף עד/);
+  assert.ok(set("notice", false).ok); assert.ok(set("notice", true).ok); assert.equal(installMails(env).length, 1, "הפסקה והפעלה חוזרת באותה שעה: בלי כפילות");
+  assert.ok(set("requests", false).ok); assert.ok(set("requests", true).ok); assert.equal(installMails(env).length, 1, "הפעלת בקשות טיסה אינה מייל התקנה של אפליקציית ההודעה");
+  assert.ok(set("requests", false).ok); assert.ok(set("notice", false).ok); assert.ok(set("notice", true).ok); assert.equal(installMails(env).length, 2, "הרכב השירותים בעת השליחה השתנה (בלי בקשות טיסה) — מייל חדש");
+  setRec(env, u => { u.imAt = env.now() - 13 * 3600000; });
+  assert.ok(set("notice", false).ok); assert.ok(set("notice", true).ok); assert.equal(installMails(env).length, 3, "אחרי 12 שעות");
+  setRec(env, u => { u.blocked = true; u.imAt = 0; }); assert.ok(set("notice", false).ok); assert.ok(set("notice", true).ok); assert.equal(installMails(env).length, 3, "חשבון חסום: אין מייל");
+});
+
+test("מייל התקנה: רכישה שמוסיפה הודעה על טיסה לחשבון קיים — נשלח (עם הקישור גם למערכת בקשות הטיסה); חידוש של מה שכבר היה — לא", () => {
+  const { env } = setup(); env.props.WELCOME_MAIL = "live"; env.props.NOTICE_MODE = "live";
+  order(env, { eventId: EV.main }); assert.ok(register(env).ok); assert.equal(installMails(env).length, 0, "בקשות טיסה בלבד: אין מייל התקנה");
+  const again = () => { assert.ok(env.call({ action: "regStart", email: MAIL }).ok); return env.call({ action: "regFinish", email: MAIL, code: codeOf(env), user: "x", pass: "x-pass-1234567" }); };
+  order(env, { eventId: EV.pub }); assert.ok(again().ok);
+  assert.equal(installMails(env).length, 1, "נוסף שירות הודעה על טיסה: מייל התקנה"); const m = installMails(env)[0];
+  assert.match(m.body, /טופס קצר להודעה על טיסה \(בתוקף עד/); assert.ok(m.body.includes("מערכת בקשות הטיסה המלאה: " + run(env, "CFG.APP_URL")), "יש לו גם בקשות טיסה — גם הקישור אליהן");
+  assert.ok(m.htmlBody.includes('href="' + run(env, "noticeAppUrl_()") + '"'), "הכפתור — לאפליקציה הנפרדת");
+  order(env, { eventId: EV.pub }); assert.ok(again().ok); assert.equal(installMails(env).length, 1, "חידוש של שירות שכבר היה: בלי מייל התקנה");
+  order(env, { eventId: EV.main }); assert.ok(again().ok); assert.equal(installMails(env).length, 1, "חידוש בקשות טיסה: בלי מייל התקנה");
+});
+
+test("מייל התקנה: כשל במייל לא מכשיל הוספה / הפעלה / הרשמה; שם עוין בברכה — HTML בורח", () => {
+  const { env, token } = setup(); env.props.WELCOME_MAIL = "live"; env.props.NOTICE_MODE = "live"; env.fail.mail = true;
+  assert.ok(trialAdd(env, token).ok); assert.ok(rec(env, "trial.pilot")); assert.equal(rec(env, "trial.pilot").imAt, undefined, "לא נרשם כנשלח");
+  const r = env.call({ action: "setService", token, target: "trial.pilot", service: "notice", on: false }); assert.ok(r.ok);
+  assert.ok(env.call({ action: "setService", token, target: "trial.pilot", service: "notice", on: true }).ok);
+  env.fail.mail = false;
+  assert.ok(trialAdd(env, token, { newUser: "trial.evil", email: "evil@example.com", displayName: "<img src=x onerror=alert(1)>" }).ok);
+  const m = installMails(env).find(x => x.to === "evil@example.com"); assert.ok(m);
+  assert.ok(!m.htmlBody.includes("<img") && m.htmlBody.includes("&lt;img"), "HTML בורח");
 });

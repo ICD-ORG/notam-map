@@ -4,7 +4,7 @@
    כללי ברזל: (1) הכפתור והחלון זמינים רק כשהחשבון כולל את השירות (ReqAuth.canNotice: השרת מדווח "notice" וגם access.notice); (2) הניתוח הוא הניתוח הקיים
    של ui.js (recheckAnalyze) — בלי לגעת בטופס בקשת הטיסה ובלי לכתוב ל-S.res; (3) לא נשלח דבר אם הבדיקה לא הושלמה; (4) הערכים נכנסים ל-HTML רק דרך esc;
    (5) כתובת המייל של המשרד אינה מופיעה כאן — המסך אומר רק "למשרד הארגון" כשהשרת במצב ניסיון.
-   hook({analyze, advise, busy})  ui.js מחבר את הניתוח הטרי ואת ההודעות (advisory);  open() — פותח את החלון */
+   hook({analyze, advise, busy})  ui.js מחבר את הניתוח הטרי ואת ההודעות (advisory);  open() — פותח את החלון;  mount(el) — מציג את הטופס בתוך מסך (האפליקציה הנפרדת) */
 (function (root, factory) {
   if (typeof module === "object" && module.exports) module.exports = factory(require("./core.js"), require("./recheck.js"), require("./notice.js"));
   else root.ReqNoticeUI = factory(root.ReqCore, root.ReqRecheck, root.ReqNotice);
@@ -120,8 +120,18 @@
     $("ntForm").onsubmit = submit;
     return m;
   }
+  // האפליקציה הנפרדת (?app=notice): אותו טופס, אך בתוך מסך מלא ולא בחלון — המטיס רואה רק אותו (auth.js noticeAppGate). אותם כללים: רק כשהחשבון כולל את השירות
+  function mount(el) {
+    const A = A_();
+    if (!el || !A || !A.canNotice || !A.canNotice()) return false;
+    ensureStyle();
+    el.classList.add("nt"); el.innerHTML = formHtml(cfgOf());
+    ST.seq++; ST.modal = el; ST.last = null; ST.busy = false;
+    $("ntForm").onsubmit = submit;
+    return true;
+  }
   function reset() { ST.seq++; ST.modal = null; ST.last = null; ST.busy = false; }
   function hook(h) { ST.hooks = h && typeof h === "object" ? h : null; }
   if (typeof document !== "undefined") { document.addEventListener("req-logout", reset); document.addEventListener("req-auth", reset); }
-  return { STR, HELP, hook, open, reset, formHtml, state: () => ({ seq: ST.seq, busy: ST.busy, hasLast: !!ST.last }) };
+  return { STR, HELP, hook, open, mount, reset, formHtml, state: () => ({ seq: ST.seq, busy: ST.busy, hasLast: !!ST.last }) };
 });

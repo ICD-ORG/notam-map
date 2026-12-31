@@ -671,13 +671,16 @@ function waSendUser_(u, kind, params) {
 function waTest() {
   var to = waPhone_(props_().getProperty('WA_TEST_TO'));
   if (!to) { Logger.log('חסר WA_TEST_TO תקין ב-Script Properties'); return { ok: false, error: 'no_test_number' }; }
-  var r = waSend_(to, 'welcome', ['בדיקה', appName_({ noreq: true }), fmtDate_(now_() + 365 * 86400000), CFG.APP_URL]);
+  var r = waSend_(to, 'welcome', ['בדיקה', appName_({ noreq: true }), fmtDate_(now_() + 365 * 86400000), appUrl_({ noreq: true })]);
   Logger.log('waTest ' + JSON.stringify(r));
   return r;
 }
 // ----- מיילים למטיס: אותו נוסח כמו בהודעות הקיימות (subscriptionMail_), כפתור אחד, ובלי כתובת המשרד בגוף -----
 // שם השירות בהודעות: חשבון שיש לו רק את ההודעה על טיסה — האפליקציה החדשה; אחרת מערכת בקשות הטיסה
 function appName_(u) { return (u && u.noreq) ? 'אפליקציית ״הודעה על טיסה״' : 'מערכת בקשות הטיסה'; }
+// מטיס בלי מערכת בקשות הטיסה מקבל קישור לאפליקציה הנפרדת שמציגה רק את טופס ״הודעה על טיסה״ (אותו דף, בכתובת ?app=notice — הלקוח מציג בה רק את הטופס)
+function noticeAppUrl_() { return CFG.APP_URL + '?app=notice'; }
+function appUrl_(u) { return (u && u.noreq) ? noticeAppUrl_() : CFG.APP_URL; }
 // "בעוד …" בעברית תקנית לתבנית התזכורת: יום אחד / יומיים / N ימים
 function daysPhrase_(days) { return days <= 1 ? 'יום אחד' : days === 2 ? 'יומיים' : days + ' ימים'; }
 function pilotHello_(u) { var first = String(u && u.displayName || '').trim(); return first ? 'שלום ' + first + ',' : 'שלום,'; }
@@ -744,7 +747,51 @@ function endedMail_(u, name, until) {
 }
 // הודעת ברוכים הבאים אחרי הרשמה/חידוש — בוואטסאפ בלבד (במייל המטיס כבר קיבל את קוד ההרשמה והוא בתוך המערכת). כשל לעולם לא מכשיל את ההרשמה
 function welcomeNotify_(name, u) {
-  try { waSendUser_(u, 'welcome', [String(u.displayName || '').trim() || 'מטיס', appName_(u), fmtDate_(u.until), CFG.APP_URL]); } catch (e) { Logger.log('welcome wa failed'); }
+  try { waSendUser_(u, 'welcome', [String(u.displayName || '').trim() || 'מטיס', appName_(u), fmtDate_(u.until), appUrl_(u)]); } catch (e) { Logger.log('welcome wa failed'); }
+}
+/* ---------- מייל התקנה והוראות: נשלח כשנפתחת למטיס גישה לשירות ----------
+   מתי: הרשמה בכרטיס (חשבון חדש), רכישה שמוסיפה לחשבון קיים שירות שלא היה לו, הפעלת שירות על ידי מנהל, והוספת מטיס בניסיון.
+   מה: איך מתקינים את האפליקציה ״בקשות טיסה ICD״ (טופס ״הודעה על טיסה״ בלבד, בכתובת ?app=notice) במסך הבית (אייפון / אנדרואיד), ואיך משתמשים בה. בלי סיסמה במייל. נשלח רק למי שיש לו הודעה על טיסה.
+   WELCOME_MAIL (Script Property): off = כבוי (ברירת מחדל) | office = שלב ניסיון: המייל נשלח למשרד הארגון בלבד | live = למטיס. כשל בשליחה לעולם אינו מכשיל את ההרשמה / ההפעלה. */
+function installMode_() { var m = String(props_().getProperty('WELCOME_MAIL') || '').toLowerCase(); return (m === 'office' || m === 'live') ? m : 'off'; }
+function installMail_(u, name, mode) {
+  var t = now_(), nm = noticeMode_(), reqOn = hasReq_(u, t), sup = normEmail_(CFG.SUPPORT_EMAIL);
+  var pw = u.source === 'ticket' ? 'הסיסמה היא זו שבחרתם בהרשמה.' : 'את הסיסמה קיבלתם מהארגון בנפרד.';
+  var lines = [];
+  if (mode === 'office') lines.push('שלב ניסיון: זהו המייל שיישלח למטיס (' + name + '). הוא נשלח למשרד בלבד.', '');
+  lines.push(pilotHello_(u), '', 'נפתחה לך גישה לאפליקציית בקשות טיסה ICD של הארגון הישראלי לרחפנים — טופס קצר להודעה על טיסה (בתוקף עד ' + fmtDate_(u.nu) + ').', '',
+    'שם משתמש: ' + name + '. ' + pw, '',
+    'האפליקציה נפתחת ישירות ממסך הבית בטלפון, בלי לחפש באתר. ההתקנה נעשית פעם אחת ולוקחת כחצי דקה:', '',
+    'באייפון:', '1. פותחים את הקישור שבהמשך ב-Safari.', '2. לוחצים על כפתור השיתוף (ריבוע עם חץ כלפי מעלה).', '3. בוחרים "הוספה למסך הבית" ולוחצים "הוספה".', '',
+    'באנדרואיד:', '1. פותחים את הקישור שבהמשך ב-Chrome.', '2. לוחצים על שלוש הנקודות בפינה העליונה.', '3. בוחרים "התקנת אפליקציה" (או "הוספה למסך הבית") ומאשרים.', '',
+    'אחרי ההתקנה יופיע במסך הבית אייקון בשם ״בקשות ICD״.', '',
+    'איך משתמשים:', '1. פותחים את האפליקציה ומתחברים.', '2. ממלאים את פרטי הטיסה: תאריך, שעות, מיקום (קואורדינטות), רדיוס, גובה ומהות הטיסה.',
+    '3. לוחצים על "בדיקה ושליחת סיכום". הבדיקה נעשית אוטומטית, ובתוך דקה מתקבלים כל הממצאים.',
+    nm === 'live' ? '4. הסיכום מוצג על המסך ונשלח אליכם במייל, ועותק ממנו נשלח לארגון.' : '4. הסיכום מוצג על המסך ונשלח לארגון.',
+    '5. צוות הארגון עובר על ההודעה, ואם צריך — חוזר אליכם.', '');
+  if (reqOn) lines.push('לחשבון שלך גם מערכת בקשות הטיסה המלאה: ' + CFG.APP_URL, '');
+  lines.push(RESP_LINE_, '');
+  if (sup) lines.push('לשאלות: ' + sup);
+  lines.push('צוות הארגון הישראלי לרחפנים');
+  var m = pilotMail_(u, (mode === 'office' ? '[שלב ניסיון — למשרד בלבד] ' : '') + 'הגישה שלך נפתחה — אפליקציית בקשות טיסה ICD', lines, 'פתיחת האפליקציה', noticeAppUrl_());
+  if (mode === 'office') m.to = orgAddr_();
+  return m;
+}
+// שולח לפי WELCOME_MAIL. כפילות מהירה (לחיצה כפולה של מנהל, באותו הרכב שירותים) נחסמת ל-12 שעות. מחזיר { ok } או { skipped }
+function installNotify_(name, u) {
+  try {
+    var mode = installMode_();
+    if (mode === 'off') return { ok: false, skipped: 'off' };
+    if (!u || !u.email || u.blocked) return { ok: false, skipped: 'no_email' };
+    var t = now_(), reqOn = hasReq_(u, t), noteOn = noticeMode_() !== 'off' && hasNotice_(u, t), sig = (reqOn ? 'r' : '') + 'n';
+    if (!noteOn) return { ok: false, skipped: 'no_service' };       // המייל מיועד לאפליקציית ״הודעה על טיסה״: בלי השירות הזה (או כשהוא כבוי בשרת) אין מה להתקין
+    if (mode === 'live' && u.imAt && u.imSig === sig && t - Number(u.imAt) < 12 * 3600000) return { ok: false, skipped: 'recent' };     // אותו הרכב שירותים בתוך 12 שעות = כפילות
+    var m = installMail_(u, name, mode);
+    if (!m.to) return { ok: false, skipped: 'no_target' };
+    MailApp.sendEmail({ to: m.to, subject: m.subject, body: m.body, htmlBody: m.htmlBody, name: m.name, replyTo: m.replyTo });
+    if (mode === 'live') { u.imAt = t; u.imSig = sig; putUser_(name, u); }
+    return { ok: true };
+  } catch (e) { Logger.log('install mail failed'); return { ok: false, error: 'mail_failed' }; }
 }
 // בדיקה יומית (טריגר): תזכורות חודש ו-3 ימים לפני הסיום, וחסימת חשבון שהזמנתו בוטלה. להתקנה — להריץ פעם אחת installTrigger().
 // נעילת הסקריפט הגלובלית (שאותה לוקח כל doPost) אינה מוחזקת בזמן קריאות רשת: עד 200 שאילתות Wix ומאות מיילים הן דקות, ובהן כל מטיס היה מקבל "השרת עסוק".
@@ -1020,6 +1067,7 @@ var ACTIONS = {
     }
     putUser_(r.newUser, nu);
     if (em) props_().setProperty(emailKey_(em), r.newUser);       // כך רכישה ו"הרשמה / חידוש מנוי" באותו מייל מאריכות את אותו חשבון, ולא פותחות חדש
+    if (em && role === 'user') installNotify_(r.newUser, nu);       // מטיס שנוסף עם מייל (בניסיון): מייל התקנה והוראות
     return { ok: true };
   },
 
@@ -1144,7 +1192,7 @@ var ACTIONS = {
     if (!u) return { ok: false, error: 'no_user' };
     if (r.service !== 'requests' && r.service !== 'notice') return { ok: false, error: 'bad_service' };
     if (typeof r.on !== 'boolean') return { ok: false, error: 'bad_on' };
-    var t = now_(), isReq = r.service === 'requests', offKey = isReq ? 'reqOff' : 'noticeOff';
+    var t = now_(), isReq = r.service === 'requests', offKey = isReq ? 'reqOff' : 'noticeOff', wasOn = isReq ? hasReq_(u, t) : hasNotice_(u, t);
     if (r.on) {
       var cur = isReq ? (u.noreq ? 0 : Number(u.until)) : Number(u.nu);
       if (r.until != null && String(r.until).trim() !== '') {
@@ -1155,6 +1203,7 @@ var ACTIONS = {
       delete u[offKey];
     } else u[offKey] = true;
     putUser_(String(r.target), u);
+    if (r.on && !wasOn && !isReq && hasNotice_(u, t)) installNotify_(String(r.target), u);     // הפעלה על ידי מנהל של שירות שלא היה פעיל: מייל התקנה והוראות
     return { ok: true, service: r.service, active: isReq ? hasReq_(u, t) : hasNotice_(u, t), off: !!u[offKey], until: (isReq ? (u.noreq ? null : u.until) : u.nu) || null };
   },
 
@@ -1251,6 +1300,7 @@ var ACTIONS = {
     var t = now_();
     if (eu && eu.user) {                                              // חידוש
       var u = eu.user, reqF = fresh.filter(function (o) { return o.scope !== 'notice'; }), noteF = fresh.filter(function (o) { return o.scope === 'notice'; });
+      var newSvc = noteF.length && !Number(u.nu);          // שירות שלא היה לחשבון עד עכשיו — נשלח לו מייל התקנה והוראות
       var nu = reqF.length ? applyOrders_(u.noreq ? 0 : u.until, reqF) : 0, nn = noteF.length ? applyOrders_(u.nu, noteF) : 0;
       if ((reqF.length && nu <= t) || (noteF.length && nn <= t)) { props_().deleteProperty(rk); return { ok: false, error: 'ticket_expired' }; }
       if (reqF.length) { u.until = nu; delete u.noreq; delete u.reqOff; }                   // כרטיס של מערכת בקשות הטיסה: מאריך (או פותח) אותה
@@ -1259,6 +1309,7 @@ var ACTIONS = {
       fresh.forEach(function (o) { props_().setProperty(orderKey_(o.orderNumber), eu.name); });
       putUser_(eu.name, u); props_().deleteProperty(rk);
       welcomeNotify_(eu.name, u);
+      if (newSvc) installNotify_(eu.name, u);
       return { ok: true, renewed: true, until: u.until || u.nu };
     }
     var name = String(r.user || '').trim(), pass = String(r.pass || '');
@@ -1278,6 +1329,7 @@ var ACTIONS = {
     fresh.forEach(function (o) { props_().setProperty(orderKey_(o.orderNumber), name); });
     props_().deleteProperty(rk);
     welcomeNotify_(name, nu2);
+    installNotify_(name, nu2);
     return loginOk_(name, nu2);
   },
 

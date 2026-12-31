@@ -5,6 +5,8 @@
 (function () {
   "use strict";
   const KEY = "icdReqSession";
+  // האפליקציה הנפרדת ״בקשות טיסה ICD״ (כתובת ?app=notice, מהמייל ומאייקון מסך הבית): אותו דף ואותה התחברות, אך המטיס רואה בה רק את טופס ״הודעה על טיסה״ — בלי מערכת בקשות הטיסה, המפה והכלים. המנוע של הבדיקות ממשיך לרוץ מאחורי הקלעים ואינו מוצג.
+  const NOTICE_APP = typeof location !== "undefined" && /[?&]app=notice(?:&|#|$)/.test(String(location.search || ""));
   const A = { cfg: null, requireMember: undefined, token: "", user: "", role: "", exp: 0, mode: "login", mailMode: "test", mailTo: [], email: "", copyTo: "", copyToIsOwner: false, features: [], org: false, orgKnown: false, adv: false, advKnown: false, busy: false, until: null };
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
@@ -128,7 +130,7 @@
 
   /* ---------- מסך כניסה ---------- */
   // הכיסוי (position:fixed, מעל הכותרת) מסתיר את "← חזרה למפה" שבכותרת, ובאפליקציה מותקנת (standalone) אין כפתור חזרה של הדפדפן — לכן קישור משלו בתוך כל גרסה של הכיסוי (כניסה, הרשמה, שרת לא מוגדר). הכיסוי מרוחק מהאזורים הבטוחים (padding ב-index.html); גובה 44px ב-.backMap
-  const BACK_MAP = '<a class="backMap" href="../" id="auMap">← חזרה למפה</a>';
+  const BACK_MAP = NOTICE_APP ? "" : '<a class="backMap" href="../" id="auMap">← חזרה למפה</a>';   // באפליקציה הנפרדת אין מפה לחזור אליה
   function cover() {
     let c = $("authCover");
     if (!c) { c = document.createElement("div"); c.id = "authCover"; c.setAttribute("role", "dialog"); c.dir = "rtl"; document.body.appendChild(c); }
@@ -137,19 +139,19 @@
   function hideCover() { const c = $("authCover"); if (c) c.remove(); setLocked(false); }
   async function showCover(note) {
     setLocked(true);
-    const c = cover(); c.classList.remove("reqGate");
+    const c = cover(); c.classList.remove("reqGate", "ntApp");
     if (!A.cfg || !A.cfg.api_url) {
       c.innerHTML = '<div class="authBox"><h2>בקשות טיסה</h2><p class="err">שרת ההתחברות עדיין לא הוגדר, ולכן אי אפשר להשתמש בדף כרגע. נסו שוב מאוחר יותר, ואם זה נמשך פנו לתמיכה.</p>' + supportLine() + BACK_MAP + '</div>';
       return;
     }
     let boot = false;
     try { const r = await fetch(A.cfg.api_url, { redirect: "follow" }); const j = await r.json(); boot = !!j.needsBootstrap; if (typeof j.requireMember === "boolean") A.requireMember = j.requireMember; } catch (e) { note = note || "אין חיבור לשרת ההתחברות. בדקו את האינטרנט ונסו שוב."; }
-    c.innerHTML = '<form class="authBox" id="authForm" autocomplete="on"><h2>בקשות טיסה — כניסה</h2>' + (boot ? "" : buyBox()) +
+    c.innerHTML = '<form class="authBox" id="authForm" autocomplete="on"><h2>' + (NOTICE_APP ? "בקשות טיסה ICD — כניסה" : "בקשות טיסה — כניסה") + '</h2>' + (boot || NOTICE_APP ? "" : buyBox()) +
       (boot ? '<p class="small">הקמה ראשונה: הקלידו את קוד ההקמה שהוצג בהרצת <code>initialize()</code> ובחרו שם משתמש וסיסמה למנהל.</p><label class="f"><b>קוד הקמה</b><input id="auCode" type="text" autocomplete="off" dir="ltr"></label>' : '') +
       '<label class="f"><b>שם משתמש</b><input id="auUser" type="text" autocomplete="username" dir="ltr"></label>' +
       '<label class="f"><b>סיסמה' + (boot ? ' (לפחות 10 תווים)' : '') + '</b><input id="auPass" type="password" autocomplete="' + (boot ? "new-password" : "current-password") + '" dir="ltr"></label>' +
       '<div class="err" id="auErr">' + esc(note || "") + '</div><button class="primary" id="auGo" type="submit">' + (boot ? "הקם מנהל והיכנס" : "כניסה") + '</button>' +
-      (boot ? "" : '<button type="button" class="linkBtn" id="auReg">מטיס מסחרי? הרשמה / חידוש מנוי</button>') + supportLine() + BACK_MAP + '</form>';
+      (boot ? "" : '<button type="button" class="linkBtn" id="auReg">' + (NOTICE_APP ? "הרשמה / חידוש מנוי" : "מטיס מסחרי? הרשמה / חידוש מנוי") + '</button>') + supportLine() + BACK_MAP + '</form>';
     if ($("auReg")) $("auReg").onclick = () => showRegister();
     $("authForm").onsubmit = async ev => {
       ev.preventDefault();
@@ -195,8 +197,8 @@
   function showRegister(email) {
     setLocked(true);
     const c = cover();
-    c.innerHTML = '<form class="authBox" id="regForm" autocomplete="on"><h2>הרשמה / חידוש מנוי</h2>' + buyBox() +
-      '<p class="small">לבקשות טיסה נכנסים מטיסים מסחריים (מפעילים אוויריים) שרכשו באתר הארגון את הכרטיס ״בקשת אישורי טיסה״.' + renewLink() + '<br>הקלידו את המייל שבו רכשתם את הכרטיס — נשלח אליו קוד אימות. אחרי האימות בוחרים שם משתמש וסיסמה משלכם.</p>' +
+    c.innerHTML = '<form class="authBox" id="regForm" autocomplete="on"><h2>הרשמה / חידוש מנוי</h2>' + (NOTICE_APP ? "" : buyBox()) +
+      '<p class="small">' + (NOTICE_APP ? "האפליקציה מיועדת למטיסים שרכשו באתר הארגון כרטיס מפעיל אווירי." : "לבקשות טיסה נכנסים מטיסים מסחריים (מפעילים אוויריים) שרכשו באתר הארגון את הכרטיס ״בקשת אישורי טיסה״.") + renewLink() + '<br>הקלידו את המייל שבו רכשתם את הכרטיס — נשלח אליו קוד אימות. אחרי האימות בוחרים שם משתמש וסיסמה משלכם.</p>' +
       (memberRule() ? '<p class="small" id="rgMember"><b>האירוע לחברי האתר בלבד:</b> הכרטיס מזכה בהרשמה רק אם נרכש כשאתם מחוברים כחברים רשומים באתר הארגון. כרטיס שנרכש כאורח, בלי חשבון חבר, אינו מאפשר הרשמה — הירשמו כחברים באתר, התחברו אליו, ורק אז רכשו את הכרטיס.</p>' : "") +
       '<label class="f"><b>מייל הרכישה</b><input id="rgEmail" type="email" autocomplete="email" dir="ltr" value="' + esc(email || "") + '"></label>' +
       '<button type="button" id="rgSend">שלחו לי קוד</button><div class="small" id="rgInfo" role="status"></div>' +
@@ -256,12 +258,23 @@
   const noticeBtn = () => noticeOn() ? '<button type="button" id="ubNotice" class="ubBig">✈ הודעה על טיסה</button> ' : "";
   // חשבון בלי גישה למערכת בקשות הטיסה (הודעה על טיסה בלבד, או שהמנהל הפסיק אותה): הדף נשאר נעול, ומוצג כיסוי עם הדרך לשירות שכן פתוח
   function reqGate() {
+    if (NOTICE_APP) return noticeAppGate();
     if (hasReq()) return false;
     setLocked(true); const c = cover(); c.classList.add("reqGate");
     c.innerHTML = '<div class="authBox"><h2>בקשות טיסה</h2><p>' + (noticeOn() ? "החשבון שלך כולל גישה להודעה על טיסה בלבד, ולא למערכת בקשות הטיסה." : "הגישה למערכת בקשות הטיסה אינה פעילה בחשבון הזה.") + '</p>' +
       (noticeOn() ? '<button class="primary" id="gtNotice" type="button">✈ הודעה על טיסה</button>' : "") + '<button type="button" class="linkBtn" id="gtOut">התנתקות</button>' + supportLine() + BACK_MAP + '</div>';
     if ($("gtNotice")) $("gtNotice").onclick = openNotice;
     $("gtOut").onclick = () => logout();
+    return true;
+  }
+  // האפליקציה הנפרדת: מסך מלא אחד — שורת שם ויציאה, ומתחתיה טופס ״הודעה על טיסה״. הדף שמאחורי הכיסוי (מערכת בקשות הטיסה) נשאר נעול ובלתי נראה; חשבון בלי השירות מקבל הסבר בלבד
+  function noticeAppGate() {
+    setLocked(true); const c = cover(); c.classList.add("reqGate", "ntApp");
+    const ok = noticeOn();
+    c.innerHTML = '<div class="authBox wide"><div class="ntTop"><b>בקשות טיסה ICD</b><span class="small">מחובר: ' + esc(A.user) + '</span><span class="ntBtns"><button type="button" id="naPass">החלפת סיסמה</button> <button type="button" id="naOut">התנתקות</button></span></div>' +
+      (ok ? '<div id="naBody"></div>' : '<p class="err" role="alert">' + esc(A.hasFeature("notice") ? "לחשבון הזה אין גישה להודעה על טיסה, או שהשירות הופסק." : "שירות ההודעה על טיסה אינו פעיל כרגע.") + "</p>") + supportLine() + "</div>";
+    $("naOut").onclick = () => logout(); $("naPass").onclick = openPassword;
+    if (ok) { let mounted = false; try { mounted = !!(window.ReqNoticeUI && window.ReqNoticeUI.mount($("naBody"))); } catch (e) { mounted = false; } if (!mounted) $("naBody").innerHTML = '<p class="err" role="alert">הטופס לא נטען. רעננו את הדף ונסו שוב.</p>'; }
     return true;
   }
   function openNotice() { try { window.ReqNoticeUI.open(); } catch (e) { /* תוספת: כשל בה לא פוגע בשאר הדף */ } }
@@ -475,6 +488,7 @@
   /* ---------- ממשק ציבורי ---------- */
   A.init = async function (cfg) {
     A.cfg = cfg || {};
+    if (NOTICE_APP) document.body.classList.add("noticeApp");
     setLocked(true);
     const note = takeNote();   // הודעה מההתנתקות שקדמה לטעינה (פג תוקף, חסום...) — מוצגת בכיסוי; אם יש סשן תקף היא נזרקת
     if (A.cfg.api_url && restore()) {
@@ -502,6 +516,7 @@
   A.hasFeature = f => A.features.indexOf(f) >= 0;
   A.hasRequests = hasReq;                      // יש גישה למערכת בקשות הטיסה? (שרת ישן / בלי דיווח — כן)
   A.canNotice = () => noticeOn();             // יש גישה להודעה על טיסה, והשירות פעיל באתר?
+  A.isNoticeApp = () => NOTICE_APP;            // האפליקציה הנפרדת (?app=notice)?
   A.setMailModeValue = m => { A.mailMode = m === "live" ? "live" : "test"; };
   A.setBusy = b => { A.busy = !!b; };
   // מרענן מהשרת את מצב השליחה והנמענים (ואת תקפות ההתחברות); נכשל סגור — בלי תשובה תקינה אין שליחה

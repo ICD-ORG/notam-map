@@ -8029,6 +8029,7 @@ try {
       await page.waitForFunction(() => /regular\.pilot.*הופסק.*פעיל/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
       ck("הפעלה מחדש עד תאריך: השירות פעיל שוב", env.call({ action: "login", user: "regular.pilot", pass: "regular-pass-12345" }).ok === true, "");
       // טופס ניסיון
+      await page.waitForFunction(() => /regular\.pilot.*פעיל.*פעיל/.test(document.getElementById("svcTbl").textContent.replace(/\s+/g, " ")), null, { timeout: 10000 });
       await page.fill("#trU", "new.trial"); await page.fill("#trP", "short"); await page.fill("#trD", new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)); await page.fill("#trE", "new@example.com"); await page.fill("#trN", "יוסי");
       await page.click('#trialForm button[type="submit"]');
       await page.waitForFunction(() => document.getElementById("trErr").textContent.length > 0, null, { timeout: 8000 });
@@ -8037,6 +8038,43 @@ try {
       await page.waitForFunction(() => /new\.trial/.test(document.getElementById("svcTbl").textContent), null, { timeout: 10000 });
       const nt = JSON.parse(env.props["U:new.trial"]);
       ck("מטיס בניסיון נוסף: מייל, שם ותאריך סיום נשמרו, בלי גישה לבקשות טיסה", nt.source === "trial" && nt.noreq === true && nt.email === "new@example.com" && nt.displayName === "יוסי" && nt.nu === nt.until, JSON.stringify({ s: nt.source, n: nt.noreq }));
+      await ctx.close();
+    })();
+    /* (ה) האפליקציה הנפרדת ״בקשות טיסה ICD״ (?app=notice): המטיס רואה רק את הטופס, בלי מערכת בקשות הטיסה; נפתחת ממסך הבית; חשבון בלי השירות מקבל הסבר בלבד */
+    await (async () => {
+      const env = mkEnv(); env.props.NOTICE_MODE = "office";
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      const until = new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+      if (!env.call({ action: "addUser", token: admTok, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until, email: "trial@example.com", displayName: "דנה" }).ok) throw new Error("addUser trial");
+      if (!env.call({ action: "addUser", token: admTok, newUser: "req.only", newPass: "req-only-pass-12345", org: false, until }).ok) throw new Error("addUser req");
+      const { ctx, page } = await newPage(browser, { env, features: { notice: true } });
+      await page.goto(APP); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 });
+      const normal = await page.evaluate(() => ({ man: !!document.querySelector('link[rel="manifest"]'), title: document.title }));
+      ck("הדף הרגיל של בקשות הטיסה (בלי ?app=notice) לא השתנה: אין קובץ התקנה, והכותרת שלו כפי שהייתה", normal.man === false && /בקשות טיסה — בקשת סגירה אווירית/.test(normal.title), JSON.stringify(normal));
+      await page.goto(APP + "?app=notice"); await page.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await page.waitForSelector("#authForm", { timeout: 20000 });
+      const login = await page.textContent("#authCover");
+      ck("מסך הכניסה של האפליקציה: ״בקשות טיסה ICD — כניסה״, בלי הסבר על כרטיס בקשות הטיסה ובלי ״חזרה למפה״", /בקשות טיסה ICD — כניסה/.test(login) && !(await page.$("#buyBox")) && !(await page.$("#auMap")) && !/בקשת אישורי טיסה|מטיס מסחרי/.test(login), login.slice(0, 200));
+      const head = await page.evaluate(() => ({ man: (document.querySelector('link[rel="manifest"]') || {}).href || "", title: document.title, apple: !!document.querySelector('link[rel="apple-touch-icon"]') }));
+      ck("בכתובת ?app=notice: קובץ התקנה, אייקון מסך הבית וכותרת ״בקשות טיסה ICD״", /manifest-notice\.json$/.test(head.man) && head.apple && head.title === "בקשות טיסה ICD", JSON.stringify(head));
+      { const cdp = await ctx.newCDPSession(page), ie = await cdp.send("Page.getInstallabilityErrors"), am = await cdp.send("Page.getAppManifest"), mf = JSON.parse(am.data || "{}");
+        ck("האפליקציה ניתנת להתקנה במסך הבית: ל-Chromium אין שגיאות התקנה ואין שגיאות ב-manifest; שם ״בקשות טיסה ICD״, נפתחת על ?app=notice, מסך מלא", (ie.installabilityErrors || []).length === 0 && (am.errors || []).length === 0 && mf.name === "בקשות טיסה ICD" && mf.display === "standalone" && /\?app=notice$/.test(mf.start_url || "") && (mf.icons || []).length === 3, JSON.stringify({ e: ie.installabilityErrors, m: am.errors, s: mf.start_url })); }
+      await page.fill("#auUser", "trial.pilot"); await page.fill("#auPass", "trial-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#naBody #ntForm", { timeout: 20000 });
+      const st = await page.evaluate(() => { const c = document.getElementById("authCover"), r = c.getBoundingClientRect(), top = document.elementFromPoint(Math.min(40, innerWidth / 2), Math.min(200, innerHeight / 2)); return { cls: c.className, full: r.width >= innerWidth - 1 && r.height >= innerHeight - 1, covered: !!(top && c.contains(top)), body: document.body.classList.contains("noticeApp"), gt: !!document.getElementById("gtNotice"), txt: c.textContent }; });
+      ck("אחרי הכניסה: מסך מלא עם הטופס בלבד (בלי כפתור למערכת בקשות הטיסה), והדף שמאחוריו מכוסה", /ntApp/.test(st.cls) && st.full && st.covered && st.body && !st.gt && /מחובר: trial\.pilot/.test(st.txt) && /בקשות טיסה ICD/.test(st.txt) && /הודעה על טיסה/.test(st.txt), JSON.stringify({ c: st.cls, f: st.full, v: st.covered }));
+      await page.screenshot({ path: path.join(OUT, "noticeapp-1-form.png") });
+      const m0 = env.mails.length, o0 = page._calls.overpass;
+      await fillNotice(page); await page.click("#ntGo");
+      await page.waitForFunction(() => /הסיכום נשלח|שלב ניסיון: הסיכום נשלח/.test((document.getElementById("ntOut") || {}).textContent || ""), null, { timeout: 180000 });
+      ck("שליחה מהאפליקציה: הבדיקות רצו מאחורי הקלעים, הסיכום על המסך, ומייל אחד למשרד (שלב ניסיון) — בלי בקשת טיסה", page._calls.overpass > o0 && env.mails.length === m0 + 1 && env.mails[env.mails.length - 1].to === env.run("orgAddr_") && !page._calls.actions.includes("sendRequest"), String(env.mails.length - m0));
+      ck("כתובת המשרד אינה מופיעה בדף האפליקציה", !(await page.content()).includes(env.run("orgAddr_")), "");
+      await page.screenshot({ path: path.join(OUT, "noticeapp-2-result.png"), fullPage: true });
+      await page.click("#naOut"); await page.waitForSelector("#authForm", { timeout: 10000 });
+      ck("התנתקות מהאפליקציה: חוזרים למסך הכניסה של האפליקציה", /בקשות טיסה ICD — כניסה/.test(await page.textContent("#authCover")), "");
+      await page.fill("#auUser", "req.only"); await page.fill("#auPass", "req-only-pass-12345"); await page.click("#auGo");
+      await page.waitForSelector("#naOut", { timeout: 20000 });
+      const no = await page.evaluate(() => ({ form: !!document.getElementById("ntForm"), txt: document.getElementById("authCover").textContent }));
+      ck("חשבון בלי הודעה על טיסה שפתח את האפליקציה: הסבר והתנתקות בלבד — בלי טופס ובלי המנוע של בקשות הטיסה", !no.form && /אין גישה להודעה על טיסה|אינו פעיל/.test(no.txt), no.txt.slice(0, 160));
       await ctx.close();
     })();
   }
