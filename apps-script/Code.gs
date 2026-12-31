@@ -1335,6 +1335,36 @@ var ACTIONS = {
     var by = 'מערכת הצוות' + (r.by ? ' (' + String(r.by).replace(/[<>\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 40) + ')' : '');
     return inviteCore_(r, by);
   },
+  // אפליקציית הצוות (שרת לשרת): ספירות מצטברות בלבד — מספרים, בלי שמות, מיילים או טלפונים — באותו מפתח TEAM_INVITE_KEY (בלי מפתח תקף הפעולה כבויה).
+  // לכל שירות: total = נרשמו | active = פעילים עכשיו | soon = פעילים שמסתיימים ב-30 הימים הקרובים | ended = התקופה הסתיימה. חשבון מנהל / של הארגון אינו נספר; חשבון חסום נספר ב-blocked ואינו פעיל.
+  // invited = הזמנות מנהל שעדיין ממתינות להרשמה. נשמר 5 דקות במטמון, כך שפתיחה חוזרת של האפליקציה לא סורקת את כל החשבונות.
+  teamStats: function (r) {
+    var key = String(props_().getProperty('TEAM_INVITE_KEY') || ''), given = String(r.key || '');
+    if (key.length < 24 || !safeEq_(given, key)) return { ok: false, error: 'unauthorized' };
+    var cache = CacheService.getScriptCache(), hit = cache.get('teamStats');
+    if (hit) { try { var c = JSON.parse(hit); if (c && c.ok) return c; } catch (e) { /* מחשבים מחדש */ } }
+    var t = now_(), soonEnd = t + 30 * 86400000, us = users_(), blocked = 0;
+    var zero = function () { return { total: 0, active: 0, soon: 0, ended: 0 }; }, req = zero(), note = zero();
+    Object.keys(us).forEach(function (n) {
+      var u = us[n]; if (!u || isOrg_(u)) return;
+      var bl = !!u.blocked; if (bl) blocked++;
+      if (!u.noreq) {                                                 // מערכת בקשות הטיסה: ״until״ חסר = בלי הגבלה
+        var un = Number(u.until) || 0;
+        req.total++;
+        if (!bl && hasReq_(u, t)) { req.active++; if (un && un <= soonEnd) req.soon++; }
+        if (un && un <= t) req.ended++;
+      }
+      var nu = Number(u.nu) || 0;
+      if (nu) {                                                       // ״הודעה על טיסה״
+        note.total++;
+        if (!bl && hasNotice_(u, t)) { note.active++; if (nu <= soonEnd) note.soon++; }
+        if (nu <= t) note.ended++;
+      }
+    });
+    var out = { ok: true, req: req, notice: note, blocked: blocked, invited: invites_().filter(function (i) { return Number(i.exp) > t; }).length };
+    try { cache.put('teamStats', JSON.stringify(out), 300); } catch (e) { /* המטמון אינו חובה */ }
+    return out;
+  },
   listInvites: function (r) {
     var a = admin_(r); if (a.error) return { ok: false, error: a.error };
     var t = now_();
