@@ -65,3 +65,22 @@ test("חוזה מול השרת: הקישור בהודעות הוא האפליק�
   assert.ok(src.includes("אייקון בשם ״" + manifest.short_name + "״"), "שם האייקון במייל");
   assert.ok(src.includes("אפליקציית " + manifest.name), "שם האפליקציה במייל");
 });
+
+test("auth.js: הזמנה בחודשים, סוג גישה ולחצן מעבר למנוי בתשלום — מבנה הממשק (שילם / קופון / הטבה, כתובת https בלבד, חידוש בלי להתנתק)", () => {
+  for (const t of [
+    'id="ivM"', '<option value="1">חודש</option><option value="2">חודשיים</option><option value="3">3 חודשים</option>', 'months: Number($("ivM").value) || 0', 'call("inviteUser"', 'call("listInvites")', 'call("cancelInvite"', 'call("resendInvite"',
+    'id="rgHave"', "const accTag = u =>", 'data-acc="paid"', 'data-acc="coupon"', 'data-acc="benefit"', 'data-acc="unknown"', 'data-vacc="', 'call("verifyAcc"',
+    "const setAcc = r =>", "A.buyUrl = httpsUrl(r && r.buyUrl)", "const benefitBox = () =>", 'id="naBuy"', 'target="_blank" rel="noopener noreferrer">מעבר למנוי בתשלום</a>', 'id="naRenew"', "benefitBox() + (ok ? hint", "r.acc === \"benefit\"", "const leaveReg = () =>"
+  ]) assert.ok(auth.includes(t), t);
+  assert.ok(!auth.includes('id="ivD"'), "בחירת התאריך הוחלפה בבחירת חודשים");
+  assert.equal((auth.match(/setAcc\(r\);/g) || []).length, 4, "סוג הגישה נקלט בכניסה, בהרשמה, ב-me בעליית הדף וברענון");
+  assert.ok(!/\\u[0-9a-fA-F]{4}/.test(auth), "בלי רצפי \\uXXXX");
+  for (const c of [".benBox", ".accTag.paid", ".accTag.coupon", ".accTag.benefit"]) assert.ok(html.includes(c), c);
+  // מטיס בהטבה: הקישור הוא אל הכרטיס שהשרת מדווח ולא אל כרטיס בקשות הטיסה (config.json → renew_url)
+  assert.match(auth, /if \(r && r\.acc === "benefit"\) \{[^}]*ownRenew\(r\)/s);
+  // תיקוני הסקירה: ״רכשתי״ לא פועל באמצע בדיקה/שליחה (A.busy), אישור אחרי חידוש מתוך האפליקציה, הסבר למוזמנים, והודעת ״ההטבה הסתיימה״ גם באמצע שימוש
+  assert.ok(auth.includes('$("naRenew").onclick = () => { if (A.busy) return; showRegister('), "naRenew בודק A.busy");
+  assert.ok(auth.includes('id="naRenewed"') && auth.includes('"המנוי חודש עד "'), "אישור אחרי חידוש מתוך האפליקציה");
+  assert.ok(auth.includes("מוזמנים אינם צריכים לרכוש"), "הסבר למוזמנים");
+  assert.ok(auth.includes('res.error === "sub_expired" && A.acc === "benefit" ? "ההטבה הסתיימה.'), "פקיעת הטבה באמצע שימוש");
+});

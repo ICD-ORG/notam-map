@@ -8095,6 +8095,76 @@ try {
       ck("מטיס שנרשם בכרטיס מפעיל והמנוי הסתיים: ״המנוי הסתיים״ עם קישור החידוש של הכרטיס שלו, ולא של בקשות הטיסה", /המנוי הסתיים/.test(ex.t) && ex.h.length === 1 && /krtys-mywhd/.test(ex.h[0]) && !/bqst-yswry/.test(ex.h[0]), JSON.stringify(ex));
       await ctx.close();
     })();
+    /* (ו) הזמנה מהצוות בחודשים · סוג גישה (הטבה ← שילם) · לחצן המעבר למנוי בתשלום — בדפדפן אמיתי: המנהל מזמין, המטיס נרשם באפליקציה עם הקוד שבמייל (בלי לשלוח קוד חדש),
+       רואה ״הטבה עד״ ולחצן מעבר לתשלום, רוכש ומתחדש מתוך האפליקציה בלי להתנתק, ובמסך הניהול הסימון משתנה מ״הטבה״ ל״שילם״. ובכניסה אחרי שההטבה הסתיימה — הקישור לכרטיס השנתי. */
+    await (async () => {
+      const vm = (await import("node:vm")).default, BUY = "https://example.org/buy-notice", PEM = "invited.pilot@example.com";
+      const env = mkEnv(); env.props.NOTICE_MODE = "office"; env.props.WIX_API_KEY = "test-key"; vm.runInContext("CFG.NOTICE_BUY_URL = '" + BUY + "'", env.sandbox);
+      const admTok = env.call({ action: "login", user: ADMIN, pass: PASS }).token;
+      env.call({ action: "addUser", token: admTok, newUser: "old.benefit", newPass: "old-benefit-pass-12", org: false, trial: true, until: new Date(Date.now() + 5 * 86400000).toISOString().slice(0, 10), email: "old@example.com", displayName: "דנה" });
+      { const rcd = JSON.parse(env.props["U:old.benefit"]); rcd.until = rcd.nu = Date.now() - 3 * 86400000; env.props["U:old.benefit"] = JSON.stringify(rcd); }
+      const adm = await newPage(browser, { env, features: { notice: true }, viewport: { width: 1280, height: 1600 } }), ap = adm.page;
+      await ap.goto(APP); await ap.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await login(ap);
+      const openAdmin = async () => { if (await ap.$("#mdClose")) await ap.click("#mdClose"); await ap.click("#ubAdmin"); await ap.waitForSelector("#invForm", { timeout: 15000 }); };
+      await openAdmin();
+      const opts = await ap.$$eval("#ivM option", os => os.map(o => o.textContent.trim()));
+      ck("טופס ההזמנה: בחירת משך בחודשים (חודש / חודשיים / 3 חודשים), בלי בחירת תאריך", opts.join("|") === "בחרו…|חודש|חודשיים|3 חודשים" && !(await ap.$("#ivD")), JSON.stringify(opts));
+      const m0 = env.mails.length;
+      await ap.fill("#ivE", PEM); await ap.fill("#ivN", "דנה"); await ap.click('#invForm button[type="submit"]');
+      await ap.waitForFunction(() => document.getElementById("ivErr").textContent.length > 0, null, { timeout: 8000 });
+      ck("בלי בחירת משך: שגיאה ליד הטופס, ולא נשלח מייל", /משך הטבה/.test(await ap.textContent("#ivErr")) && env.mails.length === m0, await ap.textContent("#ivErr"));
+      await ap.selectOption("#ivM", "2"); await ap.click('#invForm button[type="submit"]');
+      await ap.waitForFunction(() => /נשלח מייל עם קוד/.test((document.getElementById("ivOk") || {}).textContent || ""), null, { timeout: 10000 });
+      const im = env.mails[env.mails.length - 1];
+      ck("הזמנה נשלחה: מייל אחד אל המטיס עם קוד בן 6 ספרות, משך ״חודשיים״ והוראות; ובטבלה — הכתובת והמשך", env.mails.length === m0 + 1 && im.to === PEM && /\d{6}/.test(im.subject) && /חודשיים/.test(im.body) && /יש לי כבר קוד מהמייל/.test(im.body) && /חודשיים/.test(await ap.textContent("#invTbl")) && (await ap.textContent("#invTbl")).includes(PEM), im.subject);
+      await ap.click("[data-ivre]"); await ap.waitForFunction(() => document.getElementById("ivErr").textContent.length > 0, null, { timeout: 8000 });
+      ck("שליחה חוזרת מיד אחרי ההזמנה: הודעה ״נשלחה הזמנה … הרגע״ ולא מייל נוסף", /הרגע/.test(await ap.textContent("#ivErr")) && env.mails.length === m0 + 1, await ap.textContent("#ivErr"));
+      await ap.screenshot({ path: path.join(OUT, "invite-1-admin.png"), fullPage: true });
+      // המטיס: אפליקציה נפרדת, הרשמה עם הקוד שבמייל (״יש לי כבר קוד״ — בלי לשלוח קוד חדש)
+      const pil = await newPage(browser, { env, features: { notice: true }, viewport: { width: 420, height: 900 } }), pg = pil.page;
+      await pg.goto(APP + "?app=notice"); await pg.waitForFunction(() => window.__REQ_READY === true, null, { timeout: 60000 }); await pg.waitForSelector("#authForm", { timeout: 20000 });
+      await pg.click("#auReg"); await pg.waitForSelector("#regForm"); await pg.fill("#rgEmail", PEM);
+      const rs0 = pg._calls.actions.filter(a => a === "regStart").length, mm = env.mails.length;
+      await pg.click("#rgHave"); await pg.waitForSelector("#rgStep2", { state: "visible" });
+      ck("״יש לי כבר קוד מהמייל״: נפתח שלב הקוד בלי לשלוח קוד חדש (קוד חדש היה מבטל את הקוד שבהזמנה)", pg._calls.actions.filter(a => a === "regStart").length === rs0 && env.mails.length === mm, "");
+      await pg.fill("#rgCode", /(\d{6})/.exec(im.subject)[1]); await pg.fill("#rgUser", "inv.pilot"); await pg.fill("#rgPass", "inv-pilot-pass-12345"); await pg.click("#rgGo");
+      await pg.waitForSelector("#naBody #ntForm", { timeout: 20000 });
+      const box = await pg.evaluate(() => { const b = document.getElementById("benBox"), a = document.getElementById("naBuy"); return { txt: b ? b.textContent.replace(/\s+/g, " ") : "", href: a ? a.href : "", rel: a ? a.rel : "", tg: a ? a.target : "", renew: !!document.getElementById("naRenew"), form: !!document.getElementById("ntForm") }; });
+      const rec0 = JSON.parse(env.props["U:inv.pilot"]);
+      ck("אחרי ההרשמה: טופס ההודעה על טיסה בלבד; חשבון הטבה ל-חודשיים; ובראש המסך ״הטבה עד …״ ולחצן ״מעבר למנוי בתשלום״ שנפתח בלשונית חדשה לכתובת שהוגדרה", box.form && /הטבה עד/.test(box.txt) && box.href === BUY && /noopener/.test(box.rel) && box.tg === "_blank" && box.renew && /מעבר למנוי בתשלום/.test(box.txt + (await pg.textContent("#naBuy"))) && rec0.acc === "benefit" && rec0.benefit.months === 2 && rec0.noreq === true, JSON.stringify({ box, acc: rec0.acc }));
+      ck("כתובת המשרד אינה מופיעה בדף האפליקציה של המוזמן", !(await pg.content()).includes(env.run("orgAddr_")), "");
+      await pg.screenshot({ path: path.join(OUT, "invite-2-benefit.png") });
+      // מסך הניהול: הסימון ״הטבה · חודשיים״
+      await openAdmin();
+      const tag1 = await ap.$$eval("table.admTbl tr", trs => trs.map(t => ({ t: t.textContent.replace(/\s+/g, " "), a: (t.querySelector(".accTag") || {}).dataset ? t.querySelector(".accTag").dataset.acc : "" })).filter(x => /inv\.pilot/.test(x.t)));
+      ck("מסך הניהול: ליד המטיס סימון ״הטבה · חודשיים״ (סוג גישה שהשרת קבע)", tag1.length === 1 && tag1[0].a === "benefit" && /הטבה · חודשיים/.test(tag1[0].t), JSON.stringify(tag1));
+      // חידוש מתוך האפליקציה בלי להתנתק: ״רכשתי — חידוש המנוי״ ← מסך ההרשמה ← חזרה למסך של האפליקציה (עדיין מחובר)
+      await pg.click("#naRenew"); await pg.waitForSelector("#regForm", { timeout: 10000 });
+      ck("מסך ההרשמה של האפליקציה מסביר למוזמן שאין צורך ברכישה — ״יש לי כבר קוד מהמייל״", /מוזמנים אינם צריכים לרכוש/.test(await pg.textContent("#regForm")) && !!(await pg.$("#rgHave")), "");
+      await pg.click("#rgBack"); await pg.waitForSelector("#naBody #ntForm", { timeout: 10000 });
+      ck("״חזרה לכניסה״ ממסך החידוש כשהמטיס מחובר: חוזר לטופס שלו (לא למסך הכניסה)", !(await pg.$("#authForm")) && !!(await pg.$("#naOut")), "");
+      // רכישה: כרטיס שנתי של ההודעה על טיסה (כאן — אחד מכרטיסי המפעיל), ואז חידוש מתוך האפליקציה
+      env.wix.orders.push({ orderNumber: "ORD-INV-1", status: "PAID", eventId: "9b5e4d48-22b3-4003-b2a3-5a6ceb92963b", created: new Date().toISOString(), email: PEM, firstName: "דנה", memberId: "m-7", tickets: [] });
+      await pg.click("#naRenew"); await pg.waitForSelector("#regForm"); await pg.fill("#rgEmail", PEM); await pg.click("#rgSend"); await pg.waitForSelector("#rgStep2", { state: "visible" });
+      await pg.fill("#rgCode", /(\d{6})/.exec(env.mails[env.mails.length - 1].subject)[1]); await pg.click("#rgGo");
+      await pg.waitForSelector("#naBody #ntForm", { timeout: 20000 });
+      await pg.waitForFunction(() => !document.getElementById("benBox"), null, { timeout: 10000 });
+      const rec1 = JSON.parse(env.props["U:inv.pilot"]);
+      ck("אחרי החידוש מתוך האפליקציה: נשאר מחובר, מופיע אישור ״המנוי חודש עד …״, ״הטבה עד״ והלחצן נעלמו, החשבון ״שילם״, והתקופה בתשלום נוספה אחרי סוף ההטבה", !!(await pg.$("#naOut")) && !(await pg.$("#authForm")) && /המנוי חודש עד/.test(await pg.textContent("#naRenewed")) && rec1.acc === "paid" && rec1.nu > rec0.nu + 330 * 86400000, JSON.stringify({ acc: rec1.acc, add: Math.round((rec1.nu - rec0.nu) / 86400000) }));
+      await openAdmin();
+      const tag2 = await ap.$$eval("table.admTbl tr", trs => trs.map(t => ({ t: t.textContent.replace(/\s+/g, " "), a: (t.querySelector(".accTag") || {}).dataset ? t.querySelector(".accTag").dataset.acc : "" })).filter(x => /inv\.pilot/.test(x.t)));
+      ck("מסך הניהול אחרי הרכישה: הסימון עבר ל-״שילם״", tag2.length === 1 && tag2[0].a === "paid" && /שילם/.test(tag2[0].t), JSON.stringify(tag2));
+      await ap.screenshot({ path: path.join(OUT, "invite-3-admin-paid.png"), fullPage: true });
+      await adm.ctx.close();
+      // הכניסה אחרי שההטבה הסתיימה: ״ההטבה הסתיימה״ עם קישור לכרטיס השנתי של האפליקציה (לא לכרטיס בקשות הטיסה)
+      await pg.click("#naOut"); await pg.waitForSelector("#authForm", { timeout: 10000 });
+      await pg.fill("#auUser", "old.benefit"); await pg.fill("#auPass", "old-benefit-pass-12"); await pg.click("#auGo");
+      await pg.waitForFunction(() => document.getElementById("auErr").textContent.length > 0, null, { timeout: 10000 });
+      const ex = await pg.evaluate(() => ({ t: document.getElementById("auErr").textContent, h: Array.from(document.querySelectorAll("#auErr a")).map(a => a.href) }));
+      ck("מטיס שההטבה שלו הסתיימה: ״ההטבה הסתיימה״ והקישור לכרטיס השנתי שהוגדר — לא לכרטיס בקשות הטיסה", /ההטבה הסתיימה/.test(ex.t) && ex.h.length === 1 && ex.h[0] === BUY, JSON.stringify(ex));
+      await pg.screenshot({ path: path.join(OUT, "invite-4-benefit-ended.png") });
+      await pil.ctx.close();
+    })();
   }
   /* NOTICE-END */
   check("שרת ההתחברות נקרא רק ב'בקשות פשוטות' (text/plain) — אפס OPTIONS ואפס Content-Type אחר (Apps Script אמיתי אינו תומך ב-preflight)", API_STATS.posts > 0 && API_STATS.preflight === 0 && API_STATS.nonSimple === 0, JSON.stringify(API_STATS));

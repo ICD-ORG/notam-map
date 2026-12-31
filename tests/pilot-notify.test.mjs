@@ -180,9 +180,10 @@ test("ניסיון (הטבה): המנהל מוסיף מטיס עם שם, מיי�
   const e2 = setup(); const t2 = e2.token;
   e2.env.call({ action: "addUser", token: t2, newUser: "trial.two", newPass: "trial-pass-12345", org: false, trial: true, until: new Date(e2.env.now() + DAY).toISOString().slice(0, 10), email: "two@example.com", displayName: "דנה" });
   e2.env.advance(3 * DAY);
+  run(e2.env, "CFG.NOTICE_BUY_URL = 'https://example.org/buy-notice'");      // הכרטיס השנתי של ההודעה על טיסה (150 ₪) — לשם מוביל מטיס בהטבה
   const before = e2.env.mails.length, st = e2.env.run("dailyCheck"); assert.equal(st.reminded, 1);
   const m = e2.env.mails[e2.env.mails.length - 1]; assert.equal(e2.env.mails.length, before + 1); assert.equal(m.to, "two@example.com");
-  assert.match(m.subject, /הודעה על טיסה/); assert.match(m.body, /הסתיימה/); assert.match(m.body, /הרשמה \/ חידוש מנוי/);
+  assert.match(m.subject, /הודעה על טיסה/); assert.match(m.body, /הסתיימה/); assert.match(m.body, /הרשמה \/ חידוש מנוי/); assert.ok(m.body.includes("https://example.org/buy-notice") || m.htmlBody.includes("https://example.org/buy-notice"), "קישור לכרטיס השנתי של ההודעה על טיסה");
   assert.equal(e2.env.call({ action: "login", user: "trial.two", pass: "trial-pass-12345" }).error, "sub_expired");
 });
 
@@ -550,4 +551,240 @@ test("חידוש מכרטיס הודעה על טיסה בלבד, בחשבון ש
   const r = env.call({ action: "regFinish", email: MAIL, code: codeOf(env) }); assert.ok(r.ok && r.renewed);
   assert.equal(r.until, rec(env).nu);
   assert.ok(rec(env).nu !== rec(env).until, "שני התאריכים שונים בחשבון הזה");
+});
+
+/* ===== הזמנה מהצוות · הטבה בחודשים · סוג גישה (שילם / קופון / הטבה) ===== */
+const setupN = () => { const x = setup(); x.env.props.NOTICE_MODE = "office"; return x; };      // הזמנות דורשות ששירות ההודעה על טיסה אינו כבוי בשרת
+const INV = "invited@example.com", BUY = "https://example.org/buy-notice", KEY = "team-invite-secret-0123456789";
+const codeFrom = m => /(\d{6})/.exec(m.subject)[1];
+const invite = (env, token, over) => env.call({ action: "inviteUser", token, email: INV, name: "דנה", months: 3, ...over });
+const finishInvite = (env, over) => env.call({ action: "regFinish", email: INV, code: codeFrom(env.mails[env.mails.length - 1]), user: "inv.pilot", pass: "inv-pass-12345", ...over });
+const plain = x => JSON.parse(JSON.stringify(x));
+const propKeys = (env, pre) => Object.keys(env.props).filter(k => k.startsWith(pre));
+
+test("הזמנה: רק משכי הטבה חוקיים (1/2/3 חודשים), חשבון קיים לא מוזמן שוב, המייל כולל קוד והוראות, והפעולה למנהל בלבד", () => {
+  const { env, token } = setupN();
+  for (const months of [0, 4, 1.5, "x", undefined]) assert.equal(invite(env, token, { months }).error, "bad_months", String(months));
+  assert.equal(invite(env, token, { email: "bad" }).error, "bad_email");
+  assert.equal(invite(env, token, { phone: "12" }).error, "bad_phone");
+  assert.equal(env.mails.length, 0, "בקשה לא תקינה לא שולחת מייל");
+  const r = invite(env, token, { phone: "050-7654321" }); assert.ok(r.ok && r.sent && r.months === 3, JSON.stringify(r));
+  assert.equal(env.mails.length, 1); const m = env.mails[0];
+  assert.equal(m.to, INV); assert.match(m.subject, /\d{6}/); assert.match(m.body, /3 חודשים/); assert.match(m.body, /יש לי כבר קוד מהמייל/); assert.match(m.body, /הרשמה \/ חידוש מנוי/);
+  assert.equal(invite(env, token).error, "too_soon", "אותה כתובת פעמיים בתוך דקה");
+  const li = env.call({ action: "listInvites", token }); assert.ok(li.ok); assert.equal(li.invites.length, 1); assert.equal(li.invites[0].months, 3);
+  assert.ok(!JSON.stringify(plain(li)).includes("972507654321"), "הטלפון מוסתר ברשימה");
+  order(env, { eventId: EV.main }); const p = register(env); assert.ok(p.ok);
+  assert.equal(env.call({ action: "inviteUser", token: p.token, email: "x@example.com", months: 1 }).error, "forbidden");
+  assert.equal(env.call({ action: "listInvites", token: p.token }).error, "forbidden");
+  assert.equal(env.call({ action: "cancelInvite", token: p.token, email: INV }).error, "forbidden");
+  assert.equal(invite(env, token, { email: MAIL }).error, "email_exists", "יש כבר חשבון על הכתובת");
+});
+
+test("הזמנה → הרשמה: אותו מסלול כמו כרטיס; חשבון הטבה להודעה על טיסה בלבד, מסומן ״הטבה״ ומתוארך מרגע ההרשמה (חודש / חודשיים / 3 חודשים)", () => {
+  for (const months of [1, 2, 3]) {
+    const { env, token } = setupN(); assert.ok(invite(env, token, { months }).ok);
+    env.advance(2 * DAY);        // נרשם יומיים אחרי ההזמנה: הספירה מההרשמה ולא מההזמנה
+    const t0 = env.now(), r = finishInvite(env); assert.ok(r.ok && r.token, JSON.stringify(r));
+    const u = rec(env, "inv.pilot");
+    assert.equal(u.source, "invite"); assert.equal(u.acc, "benefit"); assert.equal(u.noreq, true); assert.equal(u.nu, u.until); assert.equal(u.email, INV); assert.equal(u.displayName, "דנה"); assert.equal(u.benefit.months, months);
+    const days = (u.nu - t0) / DAY; assert.ok(days >= 28 * months && days <= 31 * months, months + " חודשים = " + days + " ימים");
+    assert.deepEqual(plain(r.access), { requests: false, notice: true }); assert.equal(r.acc, "benefit"); assert.equal(r.buyUrl, "");
+    assert.equal(env.call({ action: "myRequests", token: r.token }).error, "no_requests_access");
+    assert.equal(propKeys(env, "I:").length, 0, "ההזמנה נסגרה"); assert.equal(propKeys(env, "R:").length, 0, "הקוד נסגר");
+    assert.equal(finishInvite(env, { user: "second.pilot" }).error, "bad_code", "הקוד אינו משמש פעמיים");
+    assert.ok(env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" }).ok);
+    const me = env.call({ action: "me", token: r.token }); assert.equal(me.acc, "benefit");
+    const row = plain(env.call({ action: "listUsers", token: env.call({ action: "login", user: "itzik", pass: PASS }).token }).users).find(x => x.user === "inv.pilot"); assert.equal(row.acc, "benefit"); assert.equal(row.benefitMonths, months);
+  }
+});
+
+test("הזמנה: ״שלחו לי קוד״ בהרשמה עצמית עובד לכתובת מוזמנת (בלי כרטיס); לכתובת אחרת התשובה זהה ולא נשלח קוד ולא נפתח חשבון", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token, { months: 1 }).ok);
+  env.advance(2 * 60000); const n0 = env.mails.length;
+  const a = env.call({ action: "regStart", email: INV }), b = env.call({ action: "regStart", email: "stranger@example.com" });
+  assert.deepEqual(plain(a), plain(b), "אותה תשובה לכל כתובת");
+  const mine = env.mails.slice(n0).filter(m => m.to === INV); assert.equal(mine.length, 1); assert.match(mine[0].subject, /קוד הרשמה/);
+  assert.ok(!env.mails.slice(n0).some(m => m.to === "stranger@example.com" && /\d{6}/.test(m.subject)), "זר לא מקבל קוד");
+  assert.ok(env.call({ action: "regFinish", email: INV, code: codeFrom(mine[0]), user: "inv.pilot", pass: "inv-pass-12345" }).ok);
+  assert.equal(env.call({ action: "regFinish", email: "stranger@example.com", code: "123456", user: "x.pilot", pass: "inv-pass-12345" }).error, "bad_code");
+  assert.equal(Object.keys(env.props).filter(k => k.startsWith("U:")).length, 2, "מנהל + המוזמן בלבד");
+});
+
+test("הזמנה שפגה (30 יום) / בוטלה / נשלחה מחדש: הקוד והבקשה העצמית לא פותחים חשבון אחרי הפקיעה והביטול; שליחה חוזרת מחדשת", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token).ok); const first = codeFrom(env.mails[0]);
+  env.advance(31 * DAY);
+  assert.equal(env.call({ action: "regFinish", email: INV, code: first, user: "inv.pilot", pass: "inv-pass-12345" }).error, "bad_code");
+  const n = env.mails.length; assert.ok(env.call({ action: "regStart", email: INV }).ok);
+  assert.ok(!env.mails.slice(n).some(m => m.to === INV && /\d{6}/.test(m.subject)), "הזמנה שפגה: לא נשלח קוד");
+  const tk = env.call({ action: "login", user: "itzik", pass: PASS }).token;
+  assert.equal(env.call({ action: "listInvites", token: tk }).invites.length, 0, "הזמנה שפגה לא ברשימה");
+  const re = env.call({ action: "resendInvite", token: tk, email: INV }); assert.ok(re.ok, JSON.stringify(re));
+  assert.equal(env.call({ action: "resendInvite", token: tk, email: INV }).error, "too_soon");
+  assert.equal(env.call({ action: "listInvites", token: tk }).invites.length, 1);
+  const code2 = codeFrom(env.mails[env.mails.length - 1]);
+  assert.ok(env.call({ action: "cancelInvite", token: tk, email: INV }).ok); assert.equal(env.call({ action: "cancelInvite", token: tk, email: INV }).error, "no_invite");
+  assert.equal(env.call({ action: "regFinish", email: INV, code: code2, user: "inv.pilot", pass: "inv-pass-12345" }).error, "bad_code", "הקוד של הזמנה שבוטלה אינו עובד");
+  assert.equal(env.call({ action: "resendInvite", token: tk, email: INV }).error, "no_invite");
+});
+
+test("teamInvite: בלי מפתח בשרת / מפתח קצר / שגוי — נדחה; מפתח נכון — נשלחת הזמנה בשם מערכת הצוות, והמפתח לא יוצא בשום מייל או תשובה", () => {
+  const { env, token } = setupN(); const call = key => env.call({ action: "teamInvite", key, email: INV, name: "דנה", months: 2, by: "יוסי" });
+  assert.equal(call(KEY).error, "unauthorized", "בלי המפתח ב-Script Properties הפעולה כבויה");
+  env.props.TEAM_INVITE_KEY = "short"; assert.equal(call("short").error, "unauthorized");
+  env.props.TEAM_INVITE_KEY = KEY;
+  for (const k of ["", KEY + "x", KEY.slice(1), undefined]) assert.equal(call(k).error, "unauthorized");
+  assert.equal(env.mails.length, 0);
+  const r = call(KEY); assert.ok(r.ok && r.months === 2, JSON.stringify(r)); assert.equal(env.mails.length, 1);
+  assert.ok(!JSON.stringify(plain(r)).includes(KEY) && !JSON.stringify(env.mails).includes(KEY), "המפתח לא בתשובה ולא במייל");
+  const li = env.call({ action: "listInvites", token }); assert.match(li.invites[0].by, /^מערכת הצוות \(יוסי\)$/); assert.equal(li.invites[0].months, 2);
+  assert.ok(!JSON.stringify(plain(li)).includes(KEY));
+});
+
+test("מטיס בהטבה שרוכש את הכרטיס השנתי: אותו חשבון, ״שילם״, והתקופה בתשלום מתווספת אחרי סוף ההטבה (בלי לאבד ימים)", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token, { months: 1 }).ok); assert.ok(finishInvite(env).ok);
+  const before = rec(env, "inv.pilot"); assert.equal(before.acc, "benefit");
+  order(env, { eventId: EV.comm, email: INV, created: iso(env.now()) });
+  assert.ok(env.call({ action: "regStart", email: INV }).ok);
+  const r = env.call({ action: "regFinish", email: INV, code: codeOf(env) }); assert.ok(r.ok && r.renewed, JSON.stringify(r));
+  const u = rec(env, "inv.pilot"); assert.equal(u.acc, "paid"); assert.equal(u.until, u.nu); assert.ok(u.nu > before.nu + 330 * DAY, "נוסף אחרי סוף ההטבה");
+  assert.equal(Object.keys(env.props).filter(k => k.startsWith("U:")).length, 2, "לא נפתח חשבון שני");
+  const row = plain(env.call({ action: "listUsers", token }).users).find(x => x.user === "inv.pilot"); assert.equal(row.acc, "paid");
+  assert.equal(env.call({ action: "me", token: env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" }).token }).buyUrl, "", "מי ששילם לא מקבל כפתור מעבר לתשלום");
+});
+
+test("סוג גישה בהרשמה בכרטיס: ששולם = paid, וכרטיס שקופון הפך לחינם = coupon; שדרוג בלבד (benefit < coupon < paid), בלי הורדה", () => {
+  const a = setupN().env; order(a, { eventId: EV.comm }); assert.ok(register(a).ok); assert.equal(rec(a).acc, "paid");
+  const b = setupN().env; order(b, { eventId: EV.comm, status: "FREE", invoice: { discount: { amount: { value: "150.00" }, code: "X", couponId: "c-1" } } });
+  assert.ok(register(b).ok, "כרטיס קופון נרשם"); assert.equal(rec(b).acc, "coupon");
+  assert.equal(run(a, "accUp_('paid', 'coupon')"), "paid"); assert.equal(run(a, "accUp_('coupon', 'paid')"), "paid"); assert.equal(run(a, "accUp_('benefit', 'coupon')"), "coupon"); assert.equal(run(a, "accUp_(undefined, 'paid')"), "paid");
+  // חידוש בכרטיס ששולם אחרי קופון: coupon → paid
+  order(b, { eventId: EV.comm, created: iso(b.now()) }); assert.ok(b.call({ action: "regStart", email: MAIL }).ok);
+  assert.ok(b.call({ action: "regFinish", email: MAIL, code: codeOf(b) }).renewed); assert.equal(rec(b).acc, "paid");
+});
+
+test("הוספת מטיס בניסיון ידנית נרשמת כהטבה; verifyAcc קובע סוג גישה לחשבון ישן רק לפי הזמנות אמיתיות ב-Wix, ורק למנהל", () => {
+  const { env, token } = setupN();
+  assert.ok(env.call({ action: "addUser", token, newUser: "trial.pilot", newPass: "trial-pass-12345", org: false, trial: true, until: new Date(env.now() + 30 * DAY).toISOString().slice(0, 10), email: "trial@example.com" }).ok);
+  assert.equal(rec(env, "trial.pilot").acc, "benefit");
+  order(env, { eventId: EV.main }); const p = register(env); assert.ok(p.ok);
+  setRec(env, u => { delete u.acc; });                                   // חשבון ישן, לפני שהסימון נוסף
+  const row = () => plain(env.call({ action: "listUsers", token }).users).find(x => x.user === "dana.pilot");
+  assert.equal(row().acc, ""); assert.equal(row().source, "ticket");
+  assert.equal(env.call({ action: "verifyAcc", token: p.token, target: "dana.pilot" }).error, "forbidden");
+  const v = env.call({ action: "verifyAcc", token, target: "dana.pilot" }); assert.ok(v.ok); assert.equal(v.acc, "paid"); assert.equal(rec(env).acc, "paid");
+  setRec(env, u => { delete u.acc; }); const saved = env.wix.orders.splice(0);
+  assert.equal(env.call({ action: "verifyAcc", token, target: "dana.pilot" }).error, "not_found"); assert.equal(rec(env).acc, undefined, "בלי הזמנה אין ״שילם״");
+  env.wix.orders.push(...saved);
+  assert.equal(env.call({ action: "verifyAcc", token, target: "trial.pilot" }).error, "no_orders", "מי שבהטבה אינו יכול להיקבע ״שילם״ בלי הזמנה");
+  assert.equal(env.call({ action: "verifyAcc", token, target: "nobody" }).error, "no_user");
+});
+
+test("כתובת הרכישה למטיס בהטבה (NOTICE_BUY_URL): רק https תקין ורק למי שבהטבה — אחרת ריקה; כך גם בכניסה שנסגרה", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token, { months: 1 }).ok); assert.ok(finishInvite(env).ok);
+  const who = () => env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" });
+  assert.equal(who().buyUrl, "", "לא הוגדר: אין כפתור");
+  for (const bad of ["http://example.org/buy", "javascript:alert(1)", "https://user:pw@example.org/x", "https://exa mple.org"]) { run(env, "CFG.NOTICE_BUY_URL = " + JSON.stringify(bad)); assert.equal(who().buyUrl, "", bad); }
+  run(env, "CFG.NOTICE_BUY_URL = '" + BUY + "'"); assert.equal(who().buyUrl, BUY); assert.equal(who().renewUrl, BUY, "ההפניה לחידוש של מי שבהטבה היא לכרטיס השנתי ולא לכרטיס בקשות הטיסה");
+  env.advance(100 * DAY);
+  const closed = env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" });
+  assert.equal(closed.error, "sub_expired"); assert.equal(closed.acc, "benefit"); assert.equal(closed.renewUrl, BUY);
+  run(env, "CFG.NOTICE_BUY_URL = ''"); assert.equal(env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" }).renewUrl, "");
+});
+
+test("תזכורות וסיום למטיס בהטבה: נוסח ״הודעה על טיסה״ בלבד, הקישור לכרטיס השנתי; בלי כתובת רכישה — פנייה לתמיכה ובלי וואטסאפ", () => {
+  for (const withUrl of [true, false]) {
+    const { env, token } = setupN(); waOn(env); env.props.NOTICE_MODE = "live";
+    if (withUrl) run(env, "CFG.NOTICE_BUY_URL = '" + BUY + "'");
+    assert.ok(invite(env, token, { months: 1, phone: "050-7654321" }).ok); assert.ok(finishInvite(env).ok);
+    const reqUrl = run(env, "CFG.RENEW_URL"), sup = run(env, "normEmail_(CFG.SUPPORT_EMAIL)");
+    env.advance(5 * DAY);
+    let w0 = env.wa.calls.length, n = env.mails.length; assert.equal(env.run("dailyCheck").reminded, 1);
+    let m = env.mails[env.mails.length - 1]; assert.equal(env.mails.length, n + 1); assert.equal(m.to, INV);
+    assert.match(m.subject, /הגישה שלך להודעה על טיסה מסתיימת/); assert.doesNotMatch(m.subject + m.body, /בקשות הטיסה|לבקשות טיסה|אישורים/); assert.ok(!(m.body + (m.htmlBody || "")).includes(reqUrl), "בלי קישור לכרטיס בקשות הטיסה");
+    assert.match(m.body, /ההטבה שלכם/);
+    if (withUrl) { assert.ok((m.body + m.htmlBody).includes(BUY)); assert.match(m.body, /הרשמה \/ חידוש מנוי/); assert.equal(env.wa.calls.length, w0 + 1, "וואטסאפ עם קישור"); }
+    else { assert.match(m.body, /פנו אלינו/); assert.ok(m.body.includes(sup)); assert.doesNotMatch(m.body, /הרשמה \/ חידוש מנוי/); assert.equal(env.wa.calls.length, w0, "אין קישור — אין וואטסאפ"); }
+    env.advance(40 * DAY);
+    w0 = env.wa.calls.length; n = env.mails.length; assert.equal(env.run("dailyCheck").reminded, 1);
+    m = env.mails[env.mails.length - 1]; assert.equal(env.mails.length, n + 1); assert.match(m.subject, /הגישה שלך להודעה על טיסה הסתיימה/); assert.match(m.body, /ההטבה שלך/); assert.doesNotMatch(m.subject + m.body, /בקשות הטיסה|לבקשות טיסה/);
+    if (withUrl) { assert.ok((m.body + m.htmlBody).includes(BUY)); assert.match(m.body, /הרשמה \/ חידוש מנוי/); } else { assert.match(m.body, /פנו אלינו/); assert.doesNotMatch(m.body, /הרשמה \/ חידוש מנוי/); assert.equal(env.wa.calls.length, w0); }
+  }
+});
+
+test("תזכורת למטיס ששילם בכרטיס של הודעה על טיסה: נוסח משלה וקישור החידוש של הכרטיס שלו, בלי אזכור בקשות טיסה", () => {
+  const { env } = setupN(); order(env, { eventId: EV.comm, created: iso(env.now() - 340 * DAY) }); assert.ok(register(env).ok); assert.equal(rec(env).acc, "paid");
+  setRec(env, u => { u.nu = u.until = env.now() + 20 * DAY; });
+  assert.equal(env.run("dailyCheck").reminded, 1);
+  const m = env.mails[env.mails.length - 1]; assert.equal(m.to, MAIL); assert.match(m.subject, /הגישה שלך להודעה על טיסה מסתיימת/); assert.match(m.body, /הגישה שלכם/); assert.match(m.body, /לחידוש: /);
+  assert.doesNotMatch(m.subject + m.body, /בקשות הטיסה|לבקשות טיסה/); assert.ok(m.body.includes(run(env, "renewUrl_(" + JSON.stringify(rec(env)) + ")")), "הקישור לכרטיס שלו");
+});
+
+test("שינוי תוקף לחשבון של הודעה על טיסה בלבד מאריך את הגישה בפועל (nu) ולא רק את התאריך המוצג; מחיקת תאריך נדחית", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token, { months: 1 }).ok); assert.ok(finishInvite(env).ok);
+  assert.equal(env.call({ action: "setExpiry", token, target: "inv.pilot", until: "" }).error, "need_date");
+  const far = new Date(env.now() + 200 * DAY).toISOString().slice(0, 10);
+  assert.ok(env.call({ action: "setExpiry", token, target: "inv.pilot", until: far }).ok);
+  const u = rec(env, "inv.pilot"); assert.equal(u.nu, u.until); assert.ok(u.nu > env.now() + 150 * DAY);
+  env.advance(60 * DAY); assert.ok(env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" }).ok, "עדיין בתוך התקופה שהמנהל קבע");
+});
+
+test("פרטיות: כתובת המשרד אינה מופיעה בתשובות למנהל על הזמנות, ולא בתשובות המטיס (כניסה / me / הרשמה)", () => {
+  const { env, token } = setupN(); const org = run(env, "orgAddr_()"); assert.ok(org && org.includes("@"), "כתובת משרד מוגדרת בסביבת הבדיקה");
+  const out = [];
+  out.push(invite(env, token), env.call({ action: "listInvites", token }), env.call({ action: "regStart", email: INV }));
+  const r = finishInvite(env); out.push(r, env.call({ action: "me", token: r.token }), env.call({ action: "login", user: "inv.pilot", pass: "inv-pass-12345" }));
+  for (const x of out) assert.ok(!JSON.stringify(plain(x)).includes(org), "כתובת המשרד לא נחשפת");
+});
+
+test("הזמנה נדחית כשהשירות ״הודעה על טיסה״ כבוי בשרת (NOTICE_MODE=off) — כדי שלא תתחיל הטבה ולא תישלח הבטחה לשירות שאין בו מה לפתוח", () => {
+  const { env, token } = setup(); assert.equal(env.props.NOTICE_MODE, undefined);
+  assert.equal(invite(env, token).error, "notice_off"); assert.equal(env.mails.length, 0); assert.equal(propKeys(env, "I:").length, 0);
+  env.props.NOTICE_MODE = "office"; assert.ok(invite(env, token).ok);
+  const e2 = setup().env; e2.props.TEAM_INVITE_KEY = KEY; assert.equal(e2.call({ action: "teamInvite", key: KEY, email: INV, months: 1 }).error, "notice_off");
+});
+
+test("מייל ״כבר קיים חשבון״ לחשבון של הודעה על טיסה בלבד: נוסח משלו, כתובת תשובה של התמיכה (לא של המשרד), והקישור לכרטיס השנתי — או פנייה לתמיכה כשלא הוגדר", () => {
+  for (const withUrl of [true, false]) {
+    const { env, token } = setupN(); if (withUrl) run(env, "CFG.NOTICE_BUY_URL = '" + BUY + "'");
+    assert.ok(invite(env, token, { months: 1 }).ok); assert.ok(finishInvite(env).ok);
+    const org = run(env, "orgAddr_()"), sup = run(env, "normEmail_(CFG.SUPPORT_EMAIL)"), n = env.mails.length;
+    assert.ok(env.call({ action: "regStart", email: INV, app: "notice" }).ok);
+    const m = env.mails[env.mails.length - 1]; assert.equal(env.mails.length, n + 1); assert.equal(m.to, INV);
+    assert.match(m.subject, /כבר קיים חשבון להודעה על טיסה/); assert.doesNotMatch(m.subject + m.body, /בקשות טיסה|בקשות הטיסה/); assert.ok(m.body.includes("inv.pilot"), "שם המשתמש");
+    assert.equal(m.replyTo, sup, "כתובת התשובה: התמיכה"); assert.ok(!JSON.stringify(m).includes(org), "כתובת המשרד לא במייל");
+    assert.ok(!m.body.includes(run(env, "CFG.RENEW_URL")), "לא הקישור לכרטיס בקשות הטיסה");
+    if (withUrl) assert.ok(m.body.includes(BUY)); else assert.match(m.body, /פנו לתמיכה/);
+  }
+});
+
+test("מוזמן שמבקש קוד בדף הרגיל (בלי ?app=notice): מייל הקוד בנוסח של האפליקציה, עם כתובת התשובה של התמיכה", () => {
+  const { env, token } = setupN(); assert.ok(invite(env, token).ok); env.advance(2 * 60000);
+  const org = run(env, "orgAddr_()"), n = env.mails.length;
+  assert.ok(env.call({ action: "regStart", email: INV }).ok);     // בלי app: כמו הדף הרגיל
+  const m = env.mails[env.mails.length - 1]; assert.equal(env.mails.length, n + 1); assert.match(m.subject, /קוד הרשמה לאפליקציית בקשות טיסה ICD/); assert.doesNotMatch(m.body, /לבקשות טיסה:|להרשמה לבקשות טיסה/);
+  assert.equal(m.replyTo, run(env, "normEmail_(CFG.SUPPORT_EMAIL)")); assert.ok(!JSON.stringify(m).includes(org));
+});
+
+test("הטבה של N חודשים: סוף חודש קצר נקבע ליום האחרון שלו (31.1 + חודש = 28.2; 30.11 + 3 חודשים = 29.2 בשנה מעוברת), ולא גולש לחודש שאחריו", () => {
+  const { env } = setupN(), iso1 = (y, m, d, n) => new Date(run(env, "addMonthsClamp_(" + Date.UTC(y, m, d) + ", " + n + ")")).toISOString().slice(0, 10);
+  assert.equal(iso1(2027, 0, 31, 1), "2027-02-28"); assert.equal(iso1(2027, 10, 30, 3), "2028-02-29"); assert.equal(iso1(2027, 0, 15, 2), "2027-03-15"); assert.equal(iso1(2027, 11, 31, 2), "2028-02-29");
+  assert.equal(iso1(2027, 4, 31, 1), "2027-06-30");
+});
+
+test("verifyAcc לא משנה חשבון שכבר מסווג, ו״הטבה״ בחשבון ישן (ניסיון בלי סימון) נקבעת רק כשאין לו הזמנות", () => {
+  const { env, token } = setupN(); order(env, { eventId: EV.main }); assert.ok(register(env).ok); assert.equal(rec(env).acc, "paid");
+  const saved = env.wix.orders.splice(0), v = env.call({ action: "verifyAcc", token, target: "dana.pilot" }); assert.ok(v.ok && v.acc === "paid", "כבר מסווג: מוחזר כפי שהוא"); assert.equal(rec(env).acc, "paid"); env.wix.orders.push(...saved);
+  assert.equal(run(env, "isBenefit_({ source: 'trial', orders: [] })"), true); assert.equal(run(env, "isBenefit_({ source: 'trial', orders: ['N-9'] })"), false, "ניסיון ישן ששילם אינו הטבה");
+  assert.equal(run(env, "isBenefit_({ source: 'invite', acc: 'paid' })"), false); assert.equal(run(env, "isBenefit_({ source: 'ticket' })"), false);
+});
+
+test("הזמנות שפגו ולא נוצלו נמחקות בריצה היומית (גם שארית הקוד שלהן), והזמנה בתוקף נשארת", () => {
+  const { env, token } = setupN();
+  assert.ok(invite(env, token, { email: "old@example.com" }).ok); env.advance(40 * DAY);
+  const tk = env.call({ action: "login", user: "itzik", pass: PASS }).token; assert.ok(env.call({ action: "inviteUser", token: tk, email: "fresh@example.com", name: "דנה", months: 1 }).ok);
+  assert.equal(propKeys(env, "I:").length, 2); assert.equal(propKeys(env, "R:").length, 2);
+  env.run("dailyCheck");
+  assert.equal(propKeys(env, "I:").length, 1, "רק הטרייה נשארה"); assert.equal(propKeys(env, "R:").length, 1);
+  assert.equal(env.call({ action: "listInvites", token: tk }).invites.length, 1);
 });

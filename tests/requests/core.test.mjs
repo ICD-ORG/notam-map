@@ -3334,7 +3334,7 @@ test("הצג כנרשם רגיל (מנהל): auth.js — מצב בזיכרון �
   assert.match(au, /let preview = false;/);
   assert.match(au, /A\.getRole = \(\) => \(preview \? "user" : A\.role\);/);
   assert.match(au, /function togglePreview\(\) \{\s*if \(!A\.loggedIn\(\) \|\| A\.role !== "admin"\) return false;\s*const was = isAdv\(\); preview = !preview; renderBar\(\); notifyAdv\(was\);/);
-  assert.match(au, /A\.adv = false; A\.advKnown = false; preview = false;/, "התנתקות מאפסת");
+  assert.match(au, /A\.adv = false; A\.advKnown = false; A\.acc = ""; A\.buyUrl = ""; preview = false;/, "התנתקות מאפסת (כולל סוג הגישה וכתובת הרכישה)");
   assert.ok(!/sessionStorage\.setItem\([^)]*preview/.test(au), "המצב אינו נשמר בין טעינות");
   // הכפתור והתג רק בשורה של מנהל, עם ״!״ ושם נגיש
   assert.match(au, /\(A\.role === "admin" \? " " \+ withHelp\('<button type="button" id="ubPrev"'[^\n]*HELP\.prev, "הצג כנרשם רגיל"\)/);

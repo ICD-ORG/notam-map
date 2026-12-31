@@ -7,7 +7,7 @@
   const KEY = "icdReqSession";
   // האפליקציה הנפרדת ״בקשות טיסה ICD״ (כתובת ?app=notice, מהמייל ומאייקון מסך הבית): אותו דף ואותה התחברות, אך המטיס רואה בה רק את טופס ״הודעה על טיסה״ — בלי מערכת בקשות הטיסה, המפה והכלים. המנוע של הבדיקות ממשיך לרוץ מאחורי הקלעים ואינו מוצג.
   const NOTICE_APP = typeof location !== "undefined" && /[?&]app=notice(?:&|#|$)/.test(String(location.search || ""));
-  const A = { cfg: null, requireMember: undefined, token: "", user: "", role: "", exp: 0, mode: "login", mailMode: "test", mailTo: [], email: "", copyTo: "", copyToIsOwner: false, features: [], org: false, orgKnown: false, adv: false, advKnown: false, busy: false, until: null };
+  const A = { cfg: null, requireMember: undefined, token: "", user: "", role: "", exp: 0, mode: "login", mailMode: "test", mailTo: [], email: "", copyTo: "", copyToIsOwner: false, features: [], org: false, orgKnown: false, adv: false, advKnown: false, acc: "", buyUrl: "", busy: false, until: null };
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? "" : s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
   const ERR = {
@@ -19,7 +19,7 @@
     ticket_expired: "הכרטיס ישן מדי (מעבר לתקופת המנוי) — יש לרכוש כרטיס חדש.", not_configured: "ההרשמה עדיין לא הופעלה במערכת. יש לפנות למשרד הארגון.", wix_down: "לא ניתן לאמת כרגע את הכרטיס מול האתר — נסו שוב בעוד כמה דקות.", bad_date: "תאריך לא תקין (YYYY-MM-DD).", bad_name: "שם התיקייה אינו תקין.", bad_rid: "מזהה הבקשה אינו תקין — רעננו את הדף.", not_ready: "הבקשה לא נשמרה בשרת כמוכנה לשליחה — יש להשלים את הבדיקות ולשמור שוב בדרייב.", mode_changed: "מצב השליחה בשרת השתנה.", server: "שגיאת שרת.", bad_request: "בקשה לא תקינה.", bad_org: "סוג החשבון אינו תקין.", is_admin: "חשבון מנהל הוא תמיד חשבון ארגוני — לא ניתן לשנות את הסוג שלו.", bad_adv: "ערך התצוגה המתקדמת אינו תקין.", is_admin_adv: "חשבון מנהל תמיד רואה את התצוגה המתקדמת — לא ניתן לשנות אותה.", bad_action: "פעולה לא מוכרת.",
     service_off: "השירות הופסק על ידי הארגון. לפרטים פנו לתמיכה.", no_requests_access: "לחשבון הזה אין גישה למערכת בקשות הטיסה.", bad_service: "שירות לא מוכר.", bad_on: "פעולה לא תקינה.",
     notice_off: "שירות ההודעה על טיסה אינו פעיל כרגע.", no_notice_access: "אין לחשבון הזה גישה להודעה על טיסה.", no_email: "אין כתובת מייל בחשבון, ולכן אי אפשר לשלוח סיכום. יש לפנות לתמיכה.", bad_notice: "פרטי ההודעה אינם תקינים.",
-    need_date: "יש לבחור תאריך סיום.", date_past: "תאריך הסיום חייב להיות בעתיד.", date_far: "תאריך הסיום רחוק מדי.", too_soon: "נשלחה הזמנה לכתובת הזו הרגע — נסו שוב בעוד דקה.", mail_failed: "המייל לא נשלח. נסו שוב.", no_invite: "ההזמנה כבר לא קיימת.", trial_needs_date: "מטיס בניסיון חייב תאריך סיום.", bad_email: "כתובת מייל לא תקינה.", email_exists: "כתובת המייל כבר שייכת לחשבון אחר.", bad_phone: "מספר טלפון לא תקין.",
+    need_date: "יש לבחור תאריך סיום.", bad_months: "יש לבחור משך הטבה: חודש, חודשיים או שלושה חודשים.", no_orders: "אין בחשבון הזה הזמנות שאפשר לבדוק מול האתר.", not_found: "ההזמנות של החשבון לא נמצאו באתר.", date_past: "תאריך הסיום חייב להיות בעתיד.", date_far: "תאריך הסיום רחוק מדי.", too_soon: "נשלחה הזמנה לכתובת הזו הרגע — נסו שוב בעוד דקה.", mail_failed: "המייל לא נשלח. נסו שוב.", no_invite: "ההזמנה כבר לא קיימת.", trial_needs_date: "מטיס בניסיון חייב תאריך סיום.", bad_email: "כתובת מייל לא תקינה.", email_exists: "כתובת המייל כבר שייכת לחשבון אחר.", bad_phone: "מספר טלפון לא תקין.",
   };
   // הודעות שמפנות לפעולה של מנהל (שמירה בדרייב, README, שרת) מוצגות רק למנהל; למטיס רגיל — ניסוח ניטרלי שמפנה לתמיכה
   const ERR_PILOT = {
@@ -97,7 +97,7 @@
 
   function save() { try { sessionStorage.setItem(KEY, JSON.stringify({ token: A.token, user: A.user, role: A.role, exp: A.exp })); } catch (e) { /* ignore */ } }
   let preview = false;   // תצוגת ״נרשם רגיל״ למנהל (בזיכרון בלבד: טעינה מחדש והתנתקות מבטלות אותה) — משנה רק מה שמוצג, לא את החשבון בשרת
-  function clear() { A.token = ""; A.user = ""; A.role = ""; A.exp = 0; A.email = ""; A.copyTo = ""; A.copyToIsOwner = false; A.features = []; A.org = false; A.orgKnown = false; A.adv = false; A.advKnown = false; preview = false; try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
+  function clear() { A.token = ""; A.user = ""; A.role = ""; A.exp = 0; A.email = ""; A.copyTo = ""; A.copyToIsOwner = false; A.features = []; A.org = false; A.orgKnown = false; A.adv = false; A.advKnown = false; A.acc = ""; A.buyUrl = ""; preview = false; try { sessionStorage.removeItem(KEY); } catch (e) { /* ignore */ } }
   function restore() { try { const s = JSON.parse(sessionStorage.getItem(KEY) || "null"); if (s && s.token && s.exp > Date.now()) { A.token = s.token; A.user = s.user; A.role = s.role; A.exp = s.exp; return true; } } catch (e) { /* ignore */ } return false; }
 
   async function post(body) {
@@ -108,7 +108,10 @@
   // קריאה מאומתת: אסימון נשלח אוטומטית; אסימון פסול/פג/חסום מחזיר למסך הכניסה
   async function call(action, payload) {
     const res = await post(Object.assign({ action, token: A.token }, payload || {}));
-    if (!res.ok && (res.error === "auth" || res.error === "expired" || res.error === "blocked" || res.error === "sub_expired" || res.error === "service_off")) logout(msg(res));
+    if (!res.ok && (res.error === "auth" || res.error === "expired" || res.error === "blocked" || res.error === "sub_expired" || res.error === "service_off")) {
+      // ההטבה הסתיימה באמצע שימוש: הניסוח של מטיס בהטבה (הקישור לכרטיס מופיע בכניסה הבאה, ב-expiredNote)
+      logout(res.error === "sub_expired" && A.acc === "benefit" ? "ההטבה הסתיימה. להמשך השימוש רוכשים מנוי שנתי, ואז לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את המייל שבו קנו." : msg(res));
+    }
     return res;
   }
   // התנתקות (יזומה, פקיעת אסימון, חסימה או שגיאת auth) = איפוס מיידי ומלא: מנקים את הסשן, נועלים את הדף באמת (inert, לא רק CSS), ומודיעים ל-ui.js (req-logout) שמוחק את כל מצב הבקשה והדף וטוען את הדף מחדש.
@@ -160,7 +163,7 @@
         const body = boot ? { action: "bootstrap", code: $("auCode").value.trim(), user: $("auUser").value.trim(), pass: $("auPass").value } : { action: "login", user: $("auUser").value.trim(), pass: $("auPass").value };
         const r = await post(body);
         if (!r.ok) { if (r.error === "sub_expired") expiredNote(r); else $("auErr").textContent = msg(r); btn.disabled = false; return; }
-        A.token = r.token; A.user = r.user; A.role = r.role; A.exp = r.exp; A.until = r.until || null; applyMail(r, true); save();
+        A.token = r.token; A.user = r.user; A.role = r.role; A.exp = r.exp; A.until = r.until || null; setAcc(r); applyMail(r, true); save();
         if (!reqGate()) hideCover(); renderBar();
         document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } }));
       } catch (e) { $("auErr").textContent = "אין חיבור לשרת ההתחברות. נסו שוב."; btn.disabled = false; }
@@ -170,6 +173,7 @@
 
   // דרישת החברות (REQUIRE_MEMBER בשרת): הטקסט על חברות מוצג אלא אם השרת מדווח במפורש שהדרישה כבויה (requireMember === false בתשובת ה-GET הציבורית — שרת שאינו מדווח: מניחים שהדרישה פעילה). זה מידע כללי של המערכת, זהה לכל כתובת
   const memberRule = () => A.requireMember !== false;
+  const monthsWord = n => n === 1 ? "חודש" : n === 2 ? "חודשיים" : n + " חודשים";
   const fmtD = t => t ? new Date(t).toLocaleDateString("he-IL", { timeZone: "Asia/Jerusalem" }) : "";
   // כתובת רכישת הכרטיס (config.json → renew_url): נכנסת ל-href רק אחרי אימות — https בלבד, בלי רווחים / מירכאות / סוגריים משולשים, בלי שם משתמש וסיסמה בכתובת. כתובת שאינה עומדת בכך (חסרה, http, javascript:...) = אין קישור (נכשל סגור); שרת / הגדרות ישנים בלי renew_url — פשוט בלי כפתור
   const httpsUrl = s => {
@@ -178,6 +182,8 @@
     if (!/^https:\/\/[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?(?::\d{1,5})?(?:[\/?#][^\s"'<>\\`]*)?$/i.test(t)) return "";   // שרת ASCII בלבד (בלי @ ובלי רווח לפני הנתיב), ואחריו נתיב / שאילתה / עוגן בלי תווים מסוכנים
     try { const u = new URL(t); return u.protocol === "https:" && u.hostname && !u.username && !u.password ? u.href : ""; } catch (e) { return ""; }
   };
+  // סוג הגישה כפי שהשרת קבע (paid / coupon / benefit) וכתובת הכרטיס השנתי של ״הודעה על טיסה״ (רק למי שבהטבה, ורק כשהוגדרה בשרת). כתובת שאינה https תקינה = אין קישור
+  const setAcc = r => { A.acc = r && typeof r.acc === "string" ? r.acc : ""; A.buyUrl = httpsUrl(r && r.buyUrl); };
   const renewUrl = () => httpsUrl(A.cfg && A.cfg.renew_url);
   const renewLink = () => renewUrl() && !NOTICE_APP ? ' <a href="' + esc(renewUrl()) + '" target="_blank" rel="noopener">לרכישת כרטיס</a>' : "";   // באפליקציה הנפרדת אין קישור לכרטיס בקשות הטיסה (הוא ב-renew_url); הקישור לחידוש מגיע מהשרת לפי הכרטיס של המטיס (expiredNote)
   /* ---------- הסבר מראש על הכרטיס (נוסח מאושר בעל המערכת — לא לשנות): בראש מסך הכניסה ומסך ההרשמה, ואחרי ״שלחו לי קוד״ ---------- */
@@ -191,16 +197,29 @@
   // ההודעה אחרי ״שלחו לי קוד״: אותה הודעה בדיוק לכל כתובת (גם כשאין כרטיס, גם כשהכתובת רשומה, גם כשהכרטיס נרכש כאורח): אסור שהודעה כלשהי תגלה מי רכש כרטיס או מי רשום. לכן היא נגזרת רק מהגדרות המערכת (דרישת החברות), ולא מתשובת השרת
   const regSentMessage = () => NOTICE_APP ? withSupport("אם נמצא כרטיס מפעיל אווירי ששולם עבור הכתובת הזו — נשלח אליה קוד (תקף ל-15 דקות). לא הגיע? בדקו בספאם; ודאו שהכרטיס שולם ושהמייל שהקלדתם הוא מייל הרכישה" + (memberRule() ? ", ושהכרטיס נרכש כשאתם מחוברים כחברים רשומים באתר" : "") + ". אם הבעיה נמשכת — פנו לתמיכה.") : withSupport("אם נמצא כרטיס ששולם עבור הכתובת הזו — נשלח אליה קוד (תקף ל-15 דקות). לא הגיע? בדקו בספאם; ודאו שהכרטיס שולם, שהמייל שהקלדתם הוא מייל הרכישה" + (memberRule() ? ", ושהכרטיס נרכש כשאתם מחוברים כחברים רשומים באתר" : "") + ". " + NO_CODE + " אם הבעיה נמשכת — פנו לתמיכה.");   // (NOTICE_APP: הנוסח הקצר שלמעלה)
   function expiredNote(r) {
+    if (r && r.acc === "benefit") {       // ההטבה הסתיימה: הקישור הוא לכרטיס השנתי של ״הודעה על טיסה״ (כפי שהשרת מדווח), לא לכרטיס בקשות הטיסה. בלי כתובת מוגדרת — פנייה לתמיכה
+      const link = ownRenew(r);
+      $("auErr").innerHTML = esc("ההטבה הסתיימה" + (r.until ? " ב-" + fmtD(r.until) : "") + ". " + (link ? "להמשך השימוש רוכשים מנוי שנתי, ואז לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את המייל שבו קנו." : "להמשך השימוש יש לפנות לתמיכה.")) + link;
+      return;
+    }
     $("auErr").innerHTML = esc("המנוי הסתיים" + (r && r.until ? " ב-" + fmtD(r.until) : "") + ". לחידוש: רוכשים כרטיס חדש, ואז לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את המייל שבו קנו.") + (NOTICE_APP ? ownRenew(r) : renewLink());
   }
   // האפליקציה הנפרדת: הקישור לחידוש הוא של הכרטיס של המטיס עצמו, כפי שהשרת מדווח (renewUrl בתשובת הכניסה), ולא של כרטיס בקשות הטיסה
+  // מטיס בהטבה: שורה עם תאריך סיום ההטבה, ולחצן מעבר לרכישת המנוי השנתי (נפתח בלשונית חדשה) ולחצן ״רכשתי״ שפותח את מסך החידוש בלי להתנתק. בלי כתובת רכישה שהוגדרה בשרת — רק התאריך
+  const benefitBox = () => {
+    if (A.acc !== "benefit") return "";
+    const d = A.until ? Math.ceil((A.until - Date.now()) / 86400000) : null;
+    return '<div class="benBox" id="benBox" role="note"><span><b>הטבה</b>' + (A.until ? " עד " + esc(fmtD(A.until)) + (d !== null && d >= 0 && d <= 30 ? " (" + (d <= 1 ? "יום אחד" : d + " ימים") + ")" : "") : "") + "</span>" +
+      (A.buyUrl ? ' <a class="buyBtn" id="naBuy" href="' + esc(A.buyUrl) + '" target="_blank" rel="noopener noreferrer">מעבר למנוי בתשלום</a> <button type="button" id="naRenew">רכשתי — חידוש המנוי</button>' : "") + "</div>";
+  };
+  const wireBenefit = () => { if ($("naRenew")) $("naRenew").onclick = () => { if (A.busy) return; showRegister(A.email || ""); }; };     // באמצע בדיקה / שליחה של ״הודעה על טיסה״ אסור להחליף את המסך (כמו בהחלפת סיסמה)
   const ownRenew = r => { const h = httpsUrl(r && r.renewUrl); return h ? ' <a href="' + esc(h) + '" target="_blank" rel="noopener">לרכישת כרטיס</a>' : ""; };
   /* ---------- הרשמה וחידוש מנוי: רק למי שרכש כרטיס "בקשת אישורי טיסה" ששולם. שלבים: מייל -> קוד למייל -> שם משתמש וסיסמה ---------- */
   function showRegister(email) {
     setLocked(true);
-    const c = cover();
+    const c = cover(); c.classList.remove("reqGate", "ntApp");
     c.innerHTML = '<form class="authBox" id="regForm" autocomplete="on"><h2>הרשמה / חידוש מנוי</h2>' + (NOTICE_APP ? "" : buyBox()) +
-      '<p class="small">' + (NOTICE_APP ? "האפליקציה מיועדת למטיסים שרכשו באתר הארגון כרטיס מפעיל אווירי." : "לבקשות טיסה נכנסים מטיסים מסחריים (מפעילים אוויריים) שרכשו באתר הארגון את הכרטיס ״בקשת אישורי טיסה״.") + renewLink() + '<br>הקלידו את המייל שבו רכשתם את הכרטיס — נשלח אליו קוד אימות. אחרי האימות בוחרים שם משתמש וסיסמה משלכם.</p>' +
+      '<p class="small">' + (NOTICE_APP ? "האפליקציה מיועדת למטיסים שרכשו באתר הארגון כרטיס מפעיל אווירי, ולמי שהוזמן על ידי הארגון — מוזמנים אינם צריכים לרכוש: לוחצים ״יש לי כבר קוד מהמייל״ ומקלידים את הקוד שבמייל ההזמנה." : "לבקשות טיסה נכנסים מטיסים מסחריים (מפעילים אוויריים) שרכשו באתר הארגון את הכרטיס ״בקשת אישורי טיסה״.") + renewLink() + '<br>הקלידו את המייל שבו רכשתם את הכרטיס — נשלח אליו קוד אימות. אחרי האימות בוחרים שם משתמש וסיסמה משלכם.</p>' +
       (memberRule() ? '<p class="small" id="rgMember"><b>האירוע לחברי האתר בלבד:</b> הכרטיס מזכה בהרשמה רק אם נרכש כשאתם מחוברים כחברים רשומים באתר הארגון. כרטיס שנרכש כאורח, בלי חשבון חבר, אינו מאפשר הרשמה — הירשמו כחברים באתר, התחברו אליו, ורק אז רכשו את הכרטיס.</p>' : "") +
       '<label class="f"><b>מייל הרכישה</b><input id="rgEmail" type="email" autocomplete="email" dir="ltr" value="' + esc(email || "") + '"></label>' +
       '<button type="button" id="rgSend">שלחו לי קוד</button> <button type="button" class="linkBtn" id="rgHave">יש לי כבר קוד מהמייל</button><div class="small" id="rgInfo" role="status"></div>' +
@@ -210,7 +229,8 @@
       '<p class="small">אם כבר נרשמתם בעבר ואתם רק מחדשים מנוי — השאירו שם משתמש וסיסמה ריקים.</p>' +
       '<button class="primary" id="rgGo" type="submit">אישור</button></div>' +
       '<div class="err" id="rgErr"></div><button type="button" class="linkBtn" id="rgBack">חזרה לכניסה</button>' + supportLine() + BACK_MAP + '</form>';
-    $("rgBack").onclick = () => showCover();
+    const leaveReg = () => { if (A.loggedIn()) { if (!reqGate()) hideCover(); renderBar(); } else showCover(); };     // מחובר (חידוש מתוך האפליקציה): חוזרים למסך שלו, לא למסך הכניסה
+    $("rgBack").onclick = leaveReg;
     // קוד שכבר קיבלו במייל (למשל הזמנה מהארגון): אותו מסך, בלי לשלוח קוד חדש (קוד חדש מבטל את הקודם)
     $("rgHave").onclick = () => {
       $("rgErr").textContent = "";
@@ -238,8 +258,17 @@
       try {
         const r = await post({ action: "regFinish", email: $("rgEmail").value.trim(), code: $("rgCode").value.trim(), user: $("rgUser").value.trim(), pass: $("rgPass").value });
         if (!r.ok) { $("rgErr").textContent = msg(r); return; }
-        if (r.renewed) { showCover("המנוי חודש עד " + fmtD(r.until) + ". אפשר להיכנס."); return; }
-        A.token = r.token; A.user = r.user; A.role = r.role; A.exp = r.exp; A.until = r.until || null; applyMail(r, true); save();
+        if (r.renewed) {
+          if (A.loggedIn()) {        // מחובר: מרעננים את התקופה, מחזירים אותו למסך שלו ומציגים אישור
+            try { await A.refresh(); } catch (e) { /* הרענון נכשל: המסך יתעדכן בכניסה הבאה */ }
+            leaveReg();
+            const anchor = document.querySelector("#authCover .ntTop") || document.querySelector("#authCover .authBox h2");
+            if (anchor) anchor.insertAdjacentHTML("afterend", '<p class="small okMsg" id="naRenewed" role="status">' + esc("המנוי חודש עד " + fmtD(r.until) + ".") + "</p>");
+            return;
+          }
+          showCover("המנוי חודש עד " + fmtD(r.until) + ". אפשר להיכנס."); return;
+        }
+        A.token = r.token; A.user = r.user; A.role = r.role; A.exp = r.exp; A.until = r.until || null; setAcc(r); applyMail(r, true); save();
         if (!reqGate()) hideCover(); renderBar();
         document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } }));
       } catch (e) { $("rgErr").textContent = "אין חיבור לשרת. נסו שוב."; } finally { btn.disabled = false; }
@@ -270,8 +299,9 @@
     if (hasReq()) return false;
     setLocked(true); const c = cover(); c.classList.add("reqGate");
     c.innerHTML = '<div class="authBox"><h2>בקשות טיסה</h2><p>' + (noticeOn() ? "החשבון שלך כולל גישה להודעה על טיסה בלבד, ולא למערכת בקשות הטיסה." : "הגישה למערכת בקשות הטיסה אינה פעילה בחשבון הזה.") + '</p>' +
-      (noticeOn() ? '<button class="primary" id="gtNotice" type="button">✈ הודעה על טיסה</button>' : "") + '<button type="button" class="linkBtn" id="gtOut">התנתקות</button>' + supportLine() + BACK_MAP + '</div>';
+      (noticeOn() ? '<button class="primary" id="gtNotice" type="button">✈ הודעה על טיסה</button>' : "") + benefitBox() + '<button type="button" class="linkBtn" id="gtOut">התנתקות</button>' + supportLine() + BACK_MAP + '</div>';
     if ($("gtNotice")) $("gtNotice").onclick = openNotice;
+    wireBenefit();
     $("gtOut").onclick = () => logout();
     return true;
   }
@@ -285,8 +315,8 @@
     const noMsg = A.hasFeature("notice") ? "לחשבון הזה אין גישה להודעה על טיסה, או שהשירות הופסק." : "שירות ההודעה על טיסה אינו פעיל כרגע.";
     const toReq = hasReq() && A.hasFeature("notice") ? ' מערכת בקשות הטיסה של החשבון נפתחת <a href="./" id="naReq">בקישור הרגיל</a>.' : "";   // חשבון עם בקשות טיסה שפתח את האפליקציה הנפרדת
     c.innerHTML = '<div class="authBox wide"><div class="ntTop"><b>בקשות טיסה ICD</b><span class="small">מחובר: ' + esc(A.user) + '</span><span class="ntBtns"><button type="button" id="naPass">החלפת סיסמה</button> <button type="button" id="naOut">התנתקות</button></span></div>' +
-      (ok ? hint + '<div id="naBody"></div>' : '<p class="err" role="alert">' + esc(noMsg) + toReq + "</p>") + supportLine() + "</div>";
-    $("naOut").onclick = () => logout(); $("naPass").onclick = openPassword;
+      benefitBox() + (ok ? hint + '<div id="naBody"></div>' : '<p class="err" role="alert">' + esc(noMsg) + toReq + "</p>") + supportLine() + "</div>";
+    $("naOut").onclick = () => logout(); $("naPass").onclick = openPassword; wireBenefit();
     if (ok) { let mounted = false; try { mounted = !!(window.ReqNoticeUI && window.ReqNoticeUI.mount($("naBody"))); } catch (e) { mounted = false; } if (!mounted) $("naBody").innerHTML = '<p class="err" role="alert">הטופס לא נטען. רעננו את הדף ונסו שוב.</p>'; }
     return true;
   }
@@ -403,6 +433,15 @@
           : '<button type="button" data-svc="' + k + '" data-u="' + q + '" data-on="1" data-need="' + (st === "off" && until && until > Date.now() ? 0 : 1) + '">' + (st === "off" ? "הפעל מחדש" : "הפעל") + "</button>";
         return lbl + " " + btn;
       };
+      // סוג הגישה כפי שהשרת קבע (לא ניתן לשינוי ידני): שילם = הזמנה ששולמה באתר · קופון = כרטיס שהקופון הפך לחינם · הטבה = הזמנה של המנהל. חשבון ישן שנרשם בכרטיס וטרם סווג — עם כפתור בדיקה מול האתר
+      const accTag = u => {
+        if (u.role === "admin") return "";
+        if (u.acc === "paid") return ' <b class="accTag paid" data-acc="paid">שילם</b>';
+        if (u.acc === "coupon") return ' <b class="accTag coupon" data-acc="coupon">קופון</b>';
+        if (u.acc === "benefit") return ' <b class="accTag benefit" data-acc="benefit">הטבה' + (u.benefitMonths ? " · " + esc(monthsWord(u.benefitMonths)) : "") + "</b>";
+        if (u.source === "ticket") return ' <span class="accTag unk" data-acc="unknown">כרטיס — לא מסווג</span> <button type="button" data-vacc="' + esc(u.user) + '">בדוק מול האתר</button>';
+        return "";
+      };
       // ארבעת כפתורי הפעולה בשורת משתמש, כל אחד עם ״!״ משלו. בחסימה/פתיחה ההסבר נבחר לפי u.blocked (הכפתור משנה תווית): HELP.block מול HELP.unblock, כפי ש-setBlocked בשרת מתנהג בכל כיוון
       const actCell = u => {
         const un = u.blocked, q = esc(u.user);
@@ -417,14 +456,14 @@
         '<h3 style="margin:12px 0 6px">משתמשים — מי הגיש בקשות</h3>' +
         '<div class="small admHelp"><span>הסבר על הפעולות בעמודה האחרונה (גם ליד כל כפתור בשורה):</span>' + [["חסום מבקשות", HELP.block], ["פתח מחדש את הבקשות", HELP.unblock], ["איפוס סיסמה", HELP.rst], ["שינוי תוקף", HELP.exp], ["מחק", HELP.del]].map(([l, t]) => withHelp(esc(l), t, l)).join("") + '</div>' +
         '<table class="admTbl"><tr><th>משתמש</th><th>תפקיד</th>' + (split ? "<th>סוג</th>" : "") + '<th>מצב</th><th>מייל</th><th>תוקף מנוי</th><th>בקשות שנשמרו</th><th>נשלחו למשרד נוטאם</th><th>בקשה אחרונה</th><th>כניסה אחרונה</th>' + (advCol ? "<th>תצוגה מתקדמת</th>" : "") + '<th>פעולות</th></tr>' +
-        r.users.map(u => '<tr' + (u.blocked ? ' class="blocked"' : "") + '><td dir="ltr"><a href="#" data-flt="' + esc(u.user) + '">' + esc(u.user) + '</a></td><td>' + (u.role === "admin" ? "מנהל" : "משתמש") + '</td>' + (split ? "<td>" + typeCell(u) + "</td>" : "") + '<td>' + (u.blocked ? '<b class="err">חסום מבקשות</b>' + (u.blockedWhy ? ' <span class="small">(' + esc(u.blockedWhy) + ')</span>' : "") : "פעיל") + '</td><td dir="ltr">' + esc(u.email || "—") + '</td><td>' + (u.until ? (u.until < Date.now() ? '<b class="err">' + esc(fmtD(u.until)) + ' (הסתיים)</b>' : esc(fmtD(u.until))) : "ללא הגבלה") + '</td><td>' + u.requests + '</td><td>' + u.sent + '</td><td>' + esc(fmt(u.lastRequest)) + '</td><td>' + esc(fmt(u.lastLogin)) + '</td>' + (advCol ? "<td>" + advCell(u) + "</td>" : "") + '<td class="acts">' +
+        r.users.map(u => '<tr' + (u.blocked ? ' class="blocked"' : "") + '><td dir="ltr"><a href="#" data-flt="' + esc(u.user) + '">' + esc(u.user) + '</a></td><td>' + (u.role === "admin" ? "מנהל" : "משתמש") + '</td>' + (split ? "<td>" + typeCell(u) + "</td>" : "") + '<td>' + (u.blocked ? '<b class="err">חסום מבקשות</b>' + (u.blockedWhy ? ' <span class="small">(' + esc(u.blockedWhy) + ')</span>' : "") : "פעיל") + '</td><td dir="ltr">' + esc(u.email || "—") + '</td><td>' + (u.until ? (u.until < Date.now() ? '<b class="err">' + esc(fmtD(u.until)) + ' (הסתיים)</b>' : esc(fmtD(u.until))) : "ללא הגבלה") + accTag(u) + '</td><td>' + u.requests + '</td><td>' + u.sent + '</td><td>' + esc(fmt(u.lastRequest)) + '</td><td>' + esc(fmt(u.lastLogin)) + '</td>' + (advCol ? "<td>" + advCell(u) + "</td>" : "") + '<td class="acts">' +
           (u.user === A.user ? "—" : actCell(u)) + '</td></tr>').join("") + "</table>" +
         (hasSvc ? '<div id="svcBox"><h3 style="margin:14px 0 6px">שירותים לכל מטיס</h3><div class="small">כל שירות נשלט בנפרד. הפסקה אינה חסימה: המטיס נשאר רשום והשירות השני שלו ממשיך. הפעלה אחרי הפסקה מחזירה את השירות. מפת הנוט״מים נשלטת באתר הארגון (Wix).</div>' +
           '<table class="svcTbl" id="svcTbl"><tr><th>משתמש</th><th>בקשות טיסה</th><th>הודעה על טיסה</th></tr>' +
           r.users.filter(u => u.role !== "admin").map(u => '<tr><td dir="ltr">' + esc(u.user) + '</td><td>' + svcCell(u, "requests") + '</td><td>' + svcCell(u, "notice") + '</td></tr>').join("") + "</table>" +
-          '<h3 style="margin:14px 0 6px">הזמנת מטיס להודעה על טיסה</h3><div class="small">המטיס מקבל מייל עם קוד והוראות, פותח את האפליקציה ובוחר בעצמו שם משתמש וסיסמה — בדיוק כמו מטיס שרכש כרטיס. הגישה להודעה על טיסה נפתחת עד התאריך שתבחרו. לשליחת קוד לנרשם מאפליקציית הצוות — ראו ההסבר ב-README.</div>' +
-          '<form id="invForm" class="row"><input id="ivE" type="email" placeholder="מייל המטיס" dir="ltr" autocomplete="off" style="flex:1 1 200px"><input id="ivN" type="text" placeholder="שם (לברכה)" autocomplete="off" style="flex:1 1 120px"><input id="ivT" type="tel" placeholder="טלפון לוואטסאפ (לא חובה)" dir="ltr" autocomplete="off" style="flex:1 1 150px"><label class="small">עד תאריך <input id="ivD" type="date" dir="ltr"></label><button type="submit">שלח הזמנה וקוד</button></form><div id="ivErr" class="err small" role="alert"></div><div id="ivOk" class="small" role="status"></div>' +
-          (ri && ri.ok && ri.invites.length ? '<table class="svcTbl" id="invTbl"><tr><th>מייל</th><th>שם</th><th>עד תאריך</th><th>נשלח</th><th>פעולות</th></tr>' + ri.invites.map(i => '<tr><td dir="ltr">' + esc(i.email) + '</td><td>' + esc(i.name || "—") + '</td><td>' + esc(fmtD(i.until)) + '</td><td>' + esc(fmt(i.sentAt)) + (i.by ? ' <span class="small">(' + esc(i.by) + ")</span>" : "") + '</td><td class="acts"><button type="button" data-ivre="' + esc(i.email) + '">שלח קוד שוב</button> <button type="button" data-ivdel="' + esc(i.email) + '">בטל הזמנה</button></td></tr>').join("") + "</table>" : '<div class="small" id="invNone">אין הזמנות פתוחות (מי שנרשם — עבר לרשימת המשתמשים).</div>') +
+          '<h3 style="margin:14px 0 6px">הזמנת מטיס להודעה על טיסה</h3><div class="small">המטיס מקבל מייל עם קוד והוראות, פותח את האפליקציה ובוחר בעצמו שם משתמש וסיסמה — בדיוק כמו מטיס שרכש כרטיס. ההטבה נפתחת למשך הזמן שתבחרו, ונספרת מהרגע שהמטיס נרשם בפועל; הזמנה שלא נוצלה פגה אחרי 30 יום. לשליחת קוד לנרשם מאפליקציית הצוות — ראו ההסבר ב-README.</div>' +
+          '<form id="invForm" class="row"><input id="ivE" type="email" placeholder="מייל המטיס" dir="ltr" autocomplete="off" style="flex:1 1 200px"><input id="ivN" type="text" placeholder="שם (לברכה)" autocomplete="off" style="flex:1 1 120px"><input id="ivT" type="tel" placeholder="טלפון לוואטסאפ (לא חובה)" dir="ltr" autocomplete="off" style="flex:1 1 150px"><label class="small">משך ההטבה <select id="ivM" autocomplete="off"><option value="" selected disabled>בחרו…</option><option value="1">חודש</option><option value="2">חודשיים</option><option value="3">3 חודשים</option></select></label><button type="submit">שלח הזמנה וקוד</button></form><div id="ivErr" class="err small" role="alert"></div><div id="ivOk" class="small" role="status"></div>' +
+          (ri && ri.ok && ri.invites.length ? '<table class="svcTbl" id="invTbl"><tr><th>מייל</th><th>שם</th><th>הטבה</th><th>ההזמנה תקפה עד</th><th>נשלח</th><th>פעולות</th></tr>' + ri.invites.map(i => '<tr><td dir="ltr">' + esc(i.email) + '</td><td>' + esc(i.name || "—") + '</td><td>' + esc(monthsWord(i.months)) + '</td><td>' + esc(fmtD(i.exp)) + '</td><td>' + esc(fmt(i.sentAt)) + (i.by ? ' <span class="small">(' + esc(i.by) + ")</span>" : "") + '</td><td class="acts"><button type="button" data-ivre="' + esc(i.email) + '">שלח קוד שוב</button> <button type="button" data-ivdel="' + esc(i.email) + '">בטל הזמנה</button></td></tr>').join("") + "</table>" : '<div class="small" id="invNone">אין הזמנות פתוחות (מי שנרשם — עבר לרשימת המשתמשים).</div>') +
           '<h3 style="margin:14px 0 6px">הוספת מטיס בניסיון</h3><div class="small">גישה להודעה על טיסה בלבד, עד התאריך שתבחרו. אחרי התאריך הגישה נסגרת ונשלחת הודעת סיום עם קישור לחידוש.</div>' +
           '<form id="trialForm" class="row"><input id="trU" type="text" placeholder="שם משתמש (באנגלית)" dir="ltr" autocomplete="off" style="flex:1 1 150px"><input id="trP" type="password" placeholder="סיסמה (10+ תווים)" dir="ltr" autocomplete="new-password" style="flex:1 1 150px"><input id="trN" type="text" placeholder="שם לברכה" autocomplete="off" style="flex:1 1 120px"><input id="trE" type="email" placeholder="מייל" dir="ltr" autocomplete="off" style="flex:1 1 180px"><input id="trT" type="tel" placeholder="טלפון לוואטסאפ" dir="ltr" autocomplete="off" style="flex:1 1 140px"><label class="small">עד תאריך <input id="trD" type="date" dir="ltr"></label><button type="submit">הוסף לניסיון</button></form><div id="trErr" class="err small" role="alert"></div></div>' : "") +
         '<h3 style="margin:14px 0 6px">יומן בקשות' + (filter ? ' של <span dir="ltr">' + esc(filter) + '</span> <a href="#" id="admAll">(הצג את כולם)</a>' : " — כל המשתמשים") + '</h3>' +
@@ -464,10 +503,14 @@
         ev.preventDefault(); $("ivErr").textContent = ""; $("ivOk").textContent = "";
         const email = $("ivE").value.trim(), btn = ev.submitter || $("invForm").querySelector("button[type=submit]"); if (btn) btn.disabled = true;
         try {
-          const rr = await call("inviteUser", { email, name: $("ivN").value.trim(), phone: $("ivT").value.trim(), until: $("ivD").value });
+          const rr = await call("inviteUser", { email, name: $("ivN").value.trim(), phone: $("ivT").value.trim(), months: Number($("ivM").value) || 0 });
           if (rr.ok) { await draw(); const ok = $("ivOk"); if (ok) ok.textContent = "נשלח מייל עם קוד אל " + email + "."; } else fail(rr, "ivErr");
         } finally { if (btn) btn.disabled = false; }
       };
+      body.querySelectorAll("[data-vacc]").forEach(b => b.onclick = async () => {
+        b.disabled = true; const rr = await call("verifyAcc", { target: b.dataset.vacc });
+        if (rr.ok) draw(); else { b.disabled = false; fail(rr); }
+      });
       body.querySelectorAll("[data-ivre]").forEach(b => b.onclick = async () => {
         const rr = await call("resendInvite", { email: b.dataset.ivre });
         if (rr.ok) { await draw(); const ok = $("ivOk"); if (ok) ok.textContent = "נשלח קוד חדש אל " + b.dataset.ivre + "."; } else fail(rr, "ivErr");
@@ -526,7 +569,7 @@
     if (A.cfg.api_url && restore()) {
       try {
         const r = await post({ action: "me", token: A.token });
-        if (r.ok) { A.user = r.user; A.role = r.role; A.until = r.until || null; applyMail(r, true); if (!reqGate()) hideCover(); renderBar(); document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } })); return; }
+        if (r.ok) { A.user = r.user; A.role = r.role; A.until = r.until || null; setAcc(r); applyMail(r, true); if (!reqGate()) hideCover(); renderBar(); document.dispatchEvent(new CustomEvent("req-auth", { detail: { user: A.user, role: A.role } })); return; }
       } catch (e) { /* אין רשת — מציגים כניסה */ }
       clear();
     }
@@ -555,7 +598,7 @@
   A.refresh = async () => {
     try {
       const r = await call("me");
-      if (r.ok) { const was = isAdv(); applyMail(r, true); A.user = r.user; A.role = r.role; A.until = r.until || null; notifyAdv(was); }
+      if (r.ok) { const was = isAdv(); applyMail(r, true); A.user = r.user; A.role = r.role; A.until = r.until || null; setAcc(r); notifyAdv(was); }
       return r;
     } catch (e) { return { ok: false, error: "network", message: "אין חיבור לשרת" }; }
   };
