@@ -640,7 +640,9 @@ function noTicketNoticeMail_(email) {
 // ההבדל היחיד: הזכאות באה מהזמנה (רשומה I:) ולא מכרטיס ב-Wix. ההזמנה פותחת גישה להודעה על טיסה בלבד, עד התאריך שהמנהל קבע.
 function inviteKey_(email) { return 'I:' + sha256Hex_(email).slice(0, 30); }
 function readInvite_(email) { return readJsonProp_(inviteKey_(email)); }
-function activeInvite_(email, t) { var i = readInvite_(email); return (i && Number(i.exp) > t && CFG.INVITE_MONTHS.indexOf(Number(i.months)) >= 0) ? i : null; }
+function activeInvite_(email, t) { var i = readInvite_(email); return (i && Number(i.exp) > t && (CFG.INVITE_MONTHS.indexOf(Number(i.months)) >= 0 || GRANT_MONTHS_.indexOf(Number(i.months)) >= 0 || GRANT_MONTHS_.indexOf(Number(i.reqMonths)) >= 0)) ? i : null; }
+// הטבות מאפליקציית הצוות (teamGrant): חודש עד שנה, לכל אחד משני השירותים בנפרד. בהזמנה: months = הודעה על טיסה, reqMonths = מערכת בקשות הטיסה
+var GRANT_MONTHS_ = [1, 2, 3, 6, 12];
 function monthsWord_(n) { return n === 1 ? 'חודש' : n === 2 ? 'חודשיים' : n + ' חודשים'; }
 function invites_() {
   var all = props_().getProperties(), out = [];
@@ -657,27 +659,29 @@ function buyUrl_() { return safeHttpsUrl_(CFG.NOTICE_BUY_URL) || ''; }
 function accInfo_(u) { return { acc: u.acc || (isBenefit_(u) ? 'benefit' : ''), buyUrl: isBenefit_(u) ? buyUrl_() : '' }; }
 function inviteMail_(inv, code) {
   var lines = ['שלום' + (inv.name ? ' ' + inv.name : '') + ',', '',
-    'הארגון הישראלי לרחפנים פתח לך גישה בהטבה לאפליקציית בקשות טיסה ICD (מסך ״הודעה על טיסה״), למשך ' + monthsWord_(inv.months) + ' מרגע ההרשמה. ההזמנה תקפה עד ' + fmtDate_(inv.exp) + '.', '',
+    (inv.reqMonths ? 'הארגון הישראלי לרחפנים פתח לך גישה ללא עלות למערכת בקשות הטיסה, למשך ' + monthsWord_(inv.reqMonths) + ' מרגע ההרשמה' + (inv.months ? ', ולאפליקציית ״הודעה על טיסה״, למשך ' + monthsWord_(inv.months) : '') + '.'
+      : 'הארגון הישראלי לרחפנים פתח לך גישה בהטבה לאפליקציית בקשות טיסה ICD (מסך ״הודעה על טיסה״), למשך ' + monthsWord_(inv.months) + ' מרגע ההרשמה.') + ' ההזמנה תקפה עד ' + fmtDate_(inv.exp) + '.', '',
     'הקוד שלך להרשמה: ' + code + ' (תקף ל-' + Math.round(CFG.INVITE_CODE_HOURS / 24) + ' ימים).', '',
     'איך מתחילים:',
     '1. פותחים את האפליקציה (הקישור למטה).',
     '2. לוחצים על ״הרשמה / חידוש מנוי״ ומקלידים את כתובת המייל הזו.',
     '3. לוחצים ״יש לי כבר קוד מהמייל״ ומקלידים את הקוד שלמעלה. אם הקוד כבר לא תקף — לוחצים ״שלחו לי קוד״ ומקבלים חדש.',
-    '4. בוחרים שם משתמש וסיסמה לבחירתכם, ולוחצים ״אישור״ — והאפליקציה נפתחת על טופס ההודעה על טיסה.',
+    '4. בוחרים שם משתמש וסיסמה לבחירתכם, ולוחצים ״אישור״' + (inv.reqMonths ? '.' : ' — והאפליקציה נפתחת על טופס ההודעה על טיסה.'),
     '5. אחרי ההרשמה אפשר להוסיף את האפליקציה למסך הבית (ההסבר מופיע בתוך האפליקציה).', '',
     'ביצוע הטיסה באחריות המטיס בלבד, ויש לפעול בהתאם לתקנות הטיס.'];
   var sup = normEmail_(CFG.SUPPORT_EMAIL); if (sup) lines.push('', 'לשאלות: ' + sup);
-  return pilotMail_({ email: inv.email }, 'הזמנה לאפליקציית בקשות טיסה ICD — קוד הרשמה: ' + code, lines, 'פתיחת האפליקציה', noticeAppUrl_());
+  return pilotMail_({ email: inv.email }, 'הזמנה לאפליקציית בקשות טיסה ICD — קוד הרשמה: ' + code, lines, 'פתיחת האפליקציה', inv.reqMonths ? CFG.APP_URL : noticeAppUrl_());
 }
 // יוצר (או מחדש) הזמנה ושולח את המייל עם הקוד. by = מי הזמין (שם מנהל / מערכת הצוות)
 function inviteCore_(r, by) {
   var t = now_(), em = normEmail_(r.email);
   if (!em) return { ok: false, error: 'bad_email' };
-  if (noticeMode_() === 'off') return { ok: false, error: 'notice_off' };       // השירות כבוי בשרת: הזמנה הייתה מתחילה לספור הטבה ולשלוח הבטחה למטיס בלי שיש מה לפתוח
+  var gr = r.grant === true, rqm = gr ? Number(r.reqMonths) || 0 : 0;       // grant מגיע רק מ-teamGrant (בקוד), לעולם לא מהבקשה עצמה
+  if (noticeMode_() === 'off' && !(gr && !r.months)) return { ok: false, error: 'notice_off' };       // השירות כבוי בשרת: הזמנה הייתה מתחילה לספור הטבה ולשלוח הבטחה למטיס בלי שיש מה לפתוח
   var mo = r.months;        // מספר שלם מהרשימה בלבד (או ספרות בלבד במחרוזת). true / מערך / 1.5 / ״0x2״ — נדחים
   if (typeof mo === 'string' && /^\s*\d{1,2}\s*$/.test(mo)) mo = Number(mo);
   var months = (typeof mo === 'number' && isFinite(mo) && Math.floor(mo) === mo) ? mo : 0;
-  if (CFG.INVITE_MONTHS.indexOf(months) < 0) return { ok: false, error: 'bad_months' };
+  if (gr ? !((months === 0 || GRANT_MONTHS_.indexOf(months) >= 0) && (rqm === 0 || GRANT_MONTHS_.indexOf(rqm) >= 0) && (months || rqm)) : CFG.INVITE_MONTHS.indexOf(months) < 0) return { ok: false, error: 'bad_months' };
   if (emailUser_(em)) return { ok: false, error: 'email_exists' };      // כבר יש חשבון על המייל הזה: משנים לו תוקף/שירות במסך המנהל, לא מזמינים שוב
   var ph = '';
   if (r.phone != null && String(r.phone).trim() !== '') { ph = waPhone_(r.phone); if (!ph) return { ok: false, error: 'bad_phone' }; }
@@ -688,6 +692,8 @@ function inviteCore_(r, by) {
   var rk = regKey_(em), prevRegRaw = props_().getProperty(rk);
   var code = ('000000' + (parseInt(randHex_(8), 16) % 1000000)).slice(-6), salt = randHex_(16);
   var inv = { email: em, name: name, phone: ph, months: months, exp: t + CFG.INVITE_VALID_DAYS * 86400000, by: String(by || '').slice(0, 60), created: prevInv ? (Number(prevInv.created) || t) : t, sentAt: t };
+  if (gr) inv.tg = 1;
+  if (rqm) inv.reqMonths = rqm; else if (!gr && prevInv && prevInv.reqMonths && Number(prevInv.exp) > t) inv.reqMonths = prevInv.reqMonths;       // שליחה חוזרת / הזמנה רגילה לא מוחקות הטבה של השירות השני
   props_().setProperty(rk, JSON.stringify({ h: sha256Hex_(salt + ':' + code), s: salt, exp: t + CFG.INVITE_CODE_HOURS * 3600000, tries: 0, f: 0, fx: 0 }));
   props_().setProperty(ik, JSON.stringify(inv));
   try { MailApp.sendEmail(inviteMail_(inv, code)); }
@@ -1106,6 +1112,8 @@ function reminderStep_(u, now) {
   var rem = u.reminded || {};
   if (Number(u.until) < now) return (!rem.end && now - Number(u.until) <= CFG.ENDED_NOTICE_DAYS * 86400000) ? 'end' : '';
   var days = Math.ceil((u.until - now) / 86400000);
+  var gf = u.gift && u.gift[u.noreq ? 'notice' : 'requests'];
+  if (gf && Number(gf.until) === Number(u.until)) return '';       // הטבה מאפליקציית הצוות: התזכורת (אחת, 14 יום לפני) יוצאת משם. הודעת הסיום נשארת כאן
   var step = days <= CFG.REMIND_DAYS[1] ? 'd3' : days <= CFG.REMIND_DAYS[0] ? 'd30' : '';
   return (step && !rem[step] && !(step === 'd30' && rem.d3)) ? step : '';
 }
@@ -1333,7 +1341,52 @@ var ACTIONS = {
     var key = String(props_().getProperty('TEAM_INVITE_KEY') || ''), given = String(r.key || '');
     if (key.length < 24 || !safeEq_(given, key)) return { ok: false, error: 'unauthorized' };
     var by = 'מערכת הצוות' + (r.by ? ' (' + String(r.by).replace(/[<>\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 40) + ')' : '');
-    return inviteCore_(r, by);
+    return inviteCore_({ email: r.email, name: r.name, phone: r.phone, months: r.months }, by);
+  },
+  // אפליקציית הצוות (שרת לשרת, אותו מפתח): מתן הטבה ללא עלות לשירות אחד — 'requests' (בקשות טיסה) או 'notice' (הודעה על טיסה) — ל-1/2/3/6/12 חודשים.
+  // יש חשבון: התקופה מתווספת לסוף התקופה הקיימת (או מהיום), אף פעם לא מקצרת ולא סוגרת גישה שנרכשה; השירות השני לא משתנה. אין חשבון: הזמנה במייל עם קוד, והזמן נספר מההרשמה.
+  // op = מזהה הפעולה: אותה פעולה שנשלחה פעמיים (ניתוק) לא מוסיפה תקופה שנייה. התקופה נסגרת לבד בתאריך הסיום, כמו כל מנוי.
+  teamGrant: function (r) {
+    var key = String(props_().getProperty('TEAM_INVITE_KEY') || ''), given = String(r.key || '');
+    if (key.length < 24 || !safeEq_(given, key)) return { ok: false, error: 'unauthorized' };
+    var em = normEmail_(r.email), isReq = r.service === 'requests', mo = Number(r.months), t = now_(), op = String(r.op || '').slice(0, 60);
+    if (!em) return { ok: false, error: 'bad_email' };
+    if (!isReq && r.service !== 'notice') return { ok: false, error: 'bad_service' };
+    if (GRANT_MONTHS_.indexOf(mo) < 0) return { ok: false, error: 'bad_months' };
+    if (!isReq && noticeMode_() === 'off') return { ok: false, error: 'notice_off' };
+    var by = 'מערכת הצוות' + (r.by ? ' (' + String(r.by).replace(/[<>\u0000-\u001f\u007f-\u009f]/g, ' ').trim().slice(0, 40) + ')' : '');
+    var eu = emailUser_(em);
+    if (!eu || !eu.user) {
+      var prev = activeInvite_(em, t) || {};
+      var j = inviteCore_({ email: em, name: r.name, phone: waPhone_(r.phone) ? r.phone : '', months: isReq ? (Number(prev.months) || 0) : mo, reqMonths: isReq ? mo : (Number(prev.reqMonths) || 0), grant: true }, by);
+      return j.ok ? { ok: true, active: false, sent: true } : j;
+    }
+    var u = eu.user, k = isReq ? 'requests' : 'notice';
+    if (u.blocked) return { ok: false, error: 'blocked' };
+    if (isOrg_(u) || (isReq && !u.noreq && !u.reqOff && !Number(u.until))) return { ok: false, error: 'unlimited' };
+    u.gift = u.gift || {};
+    if (op && u.gift[k] && u.gift[k].op === op) return { ok: true, active: true, from: u.gift[k].from, until: u.gift[k].until };
+    var cur = isReq ? (u.noreq ? 0 : Number(u.until) || 0) : Number(u.nu) || 0, was = isReq ? hasReq_(u, t) : hasNotice_(u, t);
+    var start = cur > t ? cur : t, end = addMonthsClamp_(start, mo);
+    if (isReq) { u.until = end; delete u.noreq; delete u.reqOff; } else { u.nu = end; delete u.noticeOff; if (u.noreq) u.until = end; }
+    u.gift[k] = { from: start, until: end, months: mo, by: by, at: t, op: op };
+    u.acc = accUp_(u.acc, 'benefit'); u.reminded = {};
+    putUser_(eu.name, u);
+    if (!was && !isReq) installNotify_(eu.name, u);
+    return { ok: true, active: true, from: start, until: end };
+  },
+  // אפליקציית הצוות: מצב שני השירותים לפי מייל (עד 20 בקריאה): פעיל, עד מתי, והאם התקופה הנוכחית היא הטבה. בלי שמות, טלפונים או שם משתמש
+  teamStatus: function (r) {
+    var key = String(props_().getProperty('TEAM_INVITE_KEY') || ''), given = String(r.key || '');
+    if (key.length < 24 || !safeEq_(given, key)) return { ok: false, error: 'unauthorized' };
+    var t = now_(), L = Array.isArray(r.emails) ? r.emails.slice(0, 20) : [];
+    return { ok: true, rows: L.map(function (e) {
+      var em = normEmail_(e), eu = em ? emailUser_(em) : null, u = eu && eu.user, g = (u && u.gift) || {}, free = !!u && u.acc === 'benefit', iv = (em && !u && activeInvite_(em, t)) || null, op = String(r.op || '');
+      var x = function (k) { return { opDone: !!(op && g[k] && g[k].op === op), from: (g[k] && g[k].from) || null, invited: !!iv && !!Number(k === 'requests' ? iv.reqMonths : iv.months) }; }, xr = x('requests'), xn = x('notice');
+      return { email: em, account: !!u, invited: !!em && !u && !!activeInvite_(em, t),
+        requests: { opDone: xr.opDone, from: xr.from, invited: xr.invited, active: !!u && !u.blocked && hasReq_(u, t), until: (u && !u.noreq && Number(u.until)) || null, gift: free || !!(u && g.requests && g.requests.until === Number(u.until)) },
+        notice: { opDone: xn.opDone, from: xn.from, invited: xn.invited, active: !!u && !u.blocked && hasNotice_(u, t), until: (u && Number(u.nu)) || null, gift: free || !!(u && g.notice && g.notice.until === Number(u.nu)) } };
+    }) };
   },
   // אפליקציית הצוות (שרת לשרת): ספירות מצטברות בלבד — מספרים, בלי שמות, מיילים או טלפונים — באותו מפתח TEAM_INVITE_KEY (בלי מפתח תקף הפעולה כבויה).
   // לכל שירות: total = נרשמו | active = פעילים עכשיו | soon = פעילים שמסתיימים ב-30 הימים הקרובים | ended = התקופה הסתיימה. חשבון מנהל / של הארגון אינו נספר; חשבון חסום נספר ב-blocked ואינו פעיל.
@@ -1380,7 +1433,7 @@ var ACTIONS = {
   resendInvite: function (r) {
     var a = admin_(r); if (a.error) return { ok: false, error: a.error };
     var em = normEmail_(r.email), inv = em ? readInvite_(em) : null; if (!inv) return { ok: false, error: 'no_invite' };
-    return inviteCore_({ email: em, name: inv.name, phone: inv.phone, months: inv.months }, a.name);
+    return inviteCore_({ email: em, name: inv.name, phone: inv.phone, months: inv.months, grant: !!inv.tg || !!inv.reqMonths || CFG.INVITE_MONTHS.indexOf(Number(inv.months)) < 0, reqMonths: inv.reqMonths }, a.name);
   },
 
   setBlocked: function (r) {
@@ -1639,6 +1692,15 @@ var ACTIONS = {
     if (getUser_(name)) return { ok: false, error: 'exists' };
     if (!fresh.length) {                       // הזמנה של המנהל (אין כרטיס): חשבון להודעה על טיסה בלבד, עד תאריך ההזמנה; שם המשתמש והסיסמה — שהמטיס בחר
       var si = randHex_(24), ni = { role: 'user', org: false, blocked: false, tv: t, salt: si, hash: hashPass_(si, pass), created: t, changed: t, source: 'invite', acc: 'benefit', benefit: { months: inv0.months, from: t, by: inv0.by || '' }, email: email, displayName: inv0.name || '', until: addMonthsClamp_(t, inv0.months), nu: addMonthsClamp_(t, inv0.months), noreq: true, orders: [], reminded: {}, lastLogin: t };
+      if (inv0.reqMonths) {       // הטבה למערכת בקשות הטיסה (לבד או יחד עם ההודעה על טיסה)
+        ni.until = addMonthsClamp_(t, Number(inv0.reqMonths)); delete ni.noreq; ni.benefit.reqMonths = inv0.reqMonths;
+        if (!Number(inv0.months)) delete ni.nu;
+      }
+      if (inv0.tg || inv0.reqMonths) {       // הוזמן מכרטיס ההטבות: התקופה מסומנת כהטבה, כמו אצל מי שכבר היה לו חשבון
+        ni.gift = {};
+        if (inv0.tg && Number(inv0.months)) ni.gift.notice = { from: t, until: ni.nu, months: inv0.months, by: inv0.by || '', at: t };
+        if (inv0.reqMonths) ni.gift.requests = { from: t, until: ni.until, months: inv0.reqMonths, by: inv0.by || '', at: t };
+      }
       if (inv0.phone) ni.phone = inv0.phone;
       if (CFG.TRIAL_EVENT_ID) ni.ev = CFG.TRIAL_EVENT_ID;
       putUser_(name, ni);
